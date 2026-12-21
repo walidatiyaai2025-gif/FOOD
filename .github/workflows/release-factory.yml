@@ -455,23 +455,43 @@ jobs:
           mkdir -p backend/app/ThirdParty/tcpdf
           rsync -a --exclude='.git' --exclude='examples' --exclude='tests' --exclude='test' .foodex-thirdparty/tcpdf-source/ backend/app/ThirdParty/tcpdf/
           test -f backend/app/ThirdParty/tcpdf/tcpdf.php
-      - name: Set up PHP for signed dependency runtime and Dashboard ZIP acceptance
+      - name: Set up PHP for dependency runtime and Dashboard ZIP acceptance
         if: needs.plan.outputs.version == '1.0.127' || needs.plan.outputs.version == '1.0.128' || needs.plan.outputs.version == '1.0.129'
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, pdo_mysql, mysqli, zip, sodium, gd
+          extensions: mbstring, pdo_mysql, mysqli, zip, gd, openssl
           tools: composer:v2
           coverage: none
-      - name: Stage signed production dependency runtime (PDF fonts, QR)
+      - name: Stage production dependency runtime (PDF fonts, QR)
         if: needs.plan.outputs.version == '1.0.129'
         shell: bash
-        env:
-          FOODEX_RUNTIME_SIGNING_KEY: ${{ secrets.FOODEX_RUNTIME_SIGNING_KEY }}
         run: |
           set -euo pipefail
           python3 scripts/stage-dependency-runtime.py
-          test -s backend/deps-1.0.129/runtime.lock.sig
+          test -s backend/deps-1.0.129/runtime.lock.json
+      - name: Attest runtime lock with GitHub Sigstore keyless provenance
+        id: lock-attest
+        if: needs.plan.outputs.version == '1.0.129'
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: backend/deps-1.0.129/runtime.lock.json
+      - name: Embed and verify runtime lock provenance
+        if: needs.plan.outputs.version == '1.0.129'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.lock-attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" backend/deps-1.0.129/runtime.lock.sigstore.json
+          gh attestation trusted-root > backend/deps-1.0.129/sigstore-trusted-root.jsonl
+          test -s backend/deps-1.0.129/sigstore-trusted-root.jsonl
+          gh attestation verify backend/deps-1.0.129/runtime.lock.json \
+            --bundle backend/deps-1.0.129/runtime.lock.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-factory.yml" \
+            --deny-self-hosted-runners
       - name: Build delta update
         shell: bash
         env:
@@ -506,11 +526,11 @@ jobs:
         if: needs.plan.outputs.version == '1.0.128'
         shell: bash
         run: bash scripts/ci-128-upgrade.sh
-      - name: Verify 128 to 129 signed runtime activation, PDF/QR, data preservation and recovery
+      - name: Verify 128 to 129 provenance, activation, PDF/QR, data preservation and rollback
         if: needs.plan.outputs.version == '1.0.129'
         shell: bash
         env:
-          FOODEX_RUNTIME_TRUST_PUBKEY: ${{ vars.FOODEX_RUNTIME_TRUST_PUBKEY }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci-129-upgrade.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -642,6 +662,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Sign Setup ZIP, Update ZIP and APK provenance from exact release SHA
+        id: release-attest
         uses: actions/attest-build-provenance@v3
         with:
           subject-path: |
@@ -652,6 +673,27 @@ jobs:
             Release/FOODEX-Customer-${{ needs.plan.outputs.version }}.apk
             Release/FOODEX-Driver-${{ needs.plan.outputs.version }}.apk
             Release/FOODEX-Van-${{ needs.plan.outputs.version }}.apk
+      - name: Verify Sigstore provenance (repository, signer workflow, digest) of every artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.release-attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          for artifact in Release/FOODEX-Laravel-Setup.zip Release/Updates/FOODEX-Update.zip \
+              "Release/FOODEX-Setup-v$CURRENT_VERSION.zip" "Release/FOODEX-Update-v$CURRENT_VERSION.zip" \
+              "Release/FOODEX-Customer-$CUSTOMER_VERSION.apk" "Release/FOODEX-Driver-$CURRENT_VERSION.apk" "Release/FOODEX-Van-$CURRENT_VERSION.apk"; do
+            gh attestation verify "$artifact" --bundle "$BUNDLE" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-factory.yml" \
+              --deny-self-hosted-runners
+          done
+          cp "$BUNDLE" "Release/FOODEX-v$CURRENT_VERSION.sigstore.json"
+      - name: Require protected main for publication
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        shell: bash
+        run: |
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Publication is only allowed from refs/heads/main."; exit 1; }
       - name: Publish generated bundle branch
         if: ${{ github.event_name == 'push' || inputs.publish }}
         shell: bash
@@ -705,7 +747,7 @@ jobs:
           else
             gh release create "$tag" --target "$SOURCE_COMMIT" --title "FOODEX $CURRENT_VERSION" --notes-file Release/RELEASE_NOTES.md
           fi
-          gh release upload "$tag"             "Release/FOODEX-Customer-$CUSTOMER_VERSION.apk"             Release/FOODEX-Driver-$CURRENT_VERSION.apk             Release/FOODEX-Van-$CURRENT_VERSION.apk             Release/FOODEX-Laravel-Setup.zip             Release/LATEST_RELEASE.json             Release/BUILD_INFO.json             Release/Updates/FOODEX-Update.zip             Release/Updates/FOODEX-Update.json             Release/Updates/FOODEX-Update.sha256.txt             Release/Updates/FOODEX-Update.files.txt             "Release/FOODEX-Setup-v$CURRENT_VERSION.zip"             "Release/FOODEX-Setup-v$CURRENT_VERSION.sha256.txt"             "Release/FOODEX-Update-v$CURRENT_VERSION.zip"             "Release/FOODEX-Update-v$CURRENT_VERSION.sha256.txt"             Release/RELEASE_NOTES.md             --clobber
+          gh release upload "$tag"             "Release/FOODEX-Customer-$CUSTOMER_VERSION.apk"             Release/FOODEX-Driver-$CURRENT_VERSION.apk             Release/FOODEX-Van-$CURRENT_VERSION.apk             Release/FOODEX-Laravel-Setup.zip             Release/LATEST_RELEASE.json             Release/BUILD_INFO.json             Release/Updates/FOODEX-Update.zip             Release/Updates/FOODEX-Update.json             Release/Updates/FOODEX-Update.sha256.txt             Release/Updates/FOODEX-Update.files.txt             "Release/FOODEX-Setup-v$CURRENT_VERSION.zip"             "Release/FOODEX-Setup-v$CURRENT_VERSION.sha256.txt"             "Release/FOODEX-Update-v$CURRENT_VERSION.zip"             "Release/FOODEX-Update-v$CURRENT_VERSION.sha256.txt"             "Release/FOODEX-v$CURRENT_VERSION.sigstore.json"             Release/RELEASE_NOTES.md             --clobber
 
       - name: Synchronize Dashboard update through protected main
         if: ${{ github.event_name == 'push' || inputs.publish }}
