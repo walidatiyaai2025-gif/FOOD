@@ -33,7 +33,7 @@ final class ArkanDirectSqlSource implements ArkanReadSource
             FROM sys.tables t
             JOIN sys.columns c ON c.object_id = t.object_id
             JOIN sys.types ty ON ty.user_type_id = c.user_type_id
-            WHERE t.name IN ('wh_Customers', 'wh_Items', 'wh_PriceTypes', 'wh_ItemBarCodes',
+            WHERE SCHEMA_NAME(t.schema_id) = 'dbo' AND t.name IN ('wh_Customers', 'wh_Items', 'wh_PriceTypes', 'wh_ItemBarCodes',
                 'wh_Stores', 'wh_TransHeader', 'wh_TransDetails', 'wh_SalesReps')
             ORDER BY t.name, c.column_id";
         $statement = $pdo->query($sql);
