@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\AppPreviewConfigurationController;
 use App\Http\Controllers\Admin\AppPreviewController;
 use App\Http\Controllers\Admin\AppPreviewInvalidationController;
 use App\Http\Controllers\Admin\AppVersionController;
+use App\Http\Controllers\Admin\ArkanDiscoveryController;
 use App\Http\Controllers\Admin\ArkanIntegrationController;
 use App\Http\Controllers\Admin\AssistantActionController;
 use App\Http\Controllers\Admin\AssistantController;
@@ -357,6 +358,7 @@ Route::prefix('admin')
         Route::get('/settings/arkan', [ArkanIntegrationController::class, 'index'])->name('arkan-integration.index');
         Route::put('/settings/arkan', [ArkanIntegrationController::class, 'update'])->middleware('throttle:10,1')->name('arkan-integration.update');
         Route::post('/settings/arkan/test', [ArkanIntegrationController::class, 'test'])->middleware('throttle:5,1')->name('arkan-integration.test');
+        Route::post('/settings/arkan/discovery', [ArkanDiscoveryController::class, 'download'])->middleware('throttle:2,1')->name('arkan-integration.discovery');
         Route::post('/settings/arkan/schema', [ArkanIntegrationController::class, 'schema'])->middleware('throttle:5,1')->name('arkan-integration.schema');
         Route::post('/settings/arkan/sync', [ArkanIntegrationController::class, 'sync'])->middleware('throttle:2,1')->name('arkan-integration.sync');
         Route::put('/settings/arkan/schedules', [ArkanIntegrationController::class, 'saveSchedule'])->middleware('throttle:10,1')->name('arkan-integration.schedules.update');
