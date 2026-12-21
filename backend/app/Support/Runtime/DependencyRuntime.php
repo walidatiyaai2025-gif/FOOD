@@ -2,26 +2,23 @@
 
 namespace App\Support\Runtime;
 
+use Closure;
 use RuntimeException;
 
 /**
  * Verifies, activates and recovers the bundled dependency runtime.
  *
- * Trust model (reuses the existing FOODEX release chain, no extra keys):
- *  1. Release Factory builds FOODEX-Update.zip on a GitHub-hosted runner and
- *     signs it with Sigstore build provenance (actions/attest-build-provenance).
- *  2. The authorized operator (Gate system.update) uploads the ZIP with the
- *     published SHA-256; the installed 1.0.128 UpdatePackageValidator rejects
- *     any byte difference (hash_equals) before extraction.
- *  3. runtime.lock.json travels inside that authenticated ZIP. Activation is
- *     only allowed while an UpdateHistory run is in progress for the lock's
- *     target version, binding the lock to the verified package hash.
- *  4. Every runtime file is re-hashed against the lock before activation.
+ * Authentication: Sigstore keyless provenance of runtime.lock.json (Release
+ * Factory workflow identity on main, GitHub OIDC issuer, Fulcio chain, digest),
+ * then per-file SHA-256 of every runtime file against the authenticated lock.
+ * Authorization: an in-progress Dashboard UpdateHistory run for the version.
  */
 final class DependencyRuntime
 {
+    /** @param Closure(string):array<string,mixed> $provenance verifies the lock file, throws on failure */
     public function __construct(
         private readonly string $basePath,
+        private readonly Closure $provenance,
         private readonly string $phpBinary = PHP_BINARY,
     ) {}
 
@@ -31,7 +28,7 @@ final class DependencyRuntime
     }
 
     /**
-     * @param  array{to_version:string,package_hash:string,status:string}|null  $authorization  running updater record
+     * @param  array{to_version:string,package_hash:string,status:string}|null  $authorization
      * @return array<string,mixed>
      */
     public function verify(string $directory, ?array $authorization): array
@@ -42,13 +39,14 @@ final class DependencyRuntime
         if ($authorization === null || ($authorization['status'] ?? null) !== 'running'
             || ($authorization['to_version'] ?? null) !== $m[1]
             || preg_match('/^[a-f0-9]{64}$/', (string) ($authorization['package_hash'] ?? '')) !== 1) {
-            throw new RuntimeException('No authorized, hash-verified Dashboard update is in progress for '.$m[1].'.');
+            throw new RuntimeException('No authorized Dashboard update is in progress for '.$m[1].'.');
         }
         $dir = $this->basePath.'/'.$directory;
         $lockFile = $dir.'/runtime.lock.json';
         if (! is_file($lockFile)) {
             throw new RuntimeException('Runtime lock missing.');
         }
+        $provenance = ($this->provenance)($lockFile);
         $lockBytes = (string) file_get_contents($lockFile);
         $lock = json_decode($lockBytes, true, 512, JSON_THROW_ON_ERROR);
         if (($lock['directory'] ?? null) !== $directory || ($lock['version'] ?? null) !== $m[1]
@@ -73,7 +71,11 @@ final class DependencyRuntime
             }
         }
 
-        return $lock + ['lock_sha256' => hash('sha256', $lockBytes), 'package_hash' => $authorization['package_hash']];
+        return $lock + [
+            'lock_sha256' => hash('sha256', $lockBytes),
+            'package_hash' => $authorization['package_hash'],
+            'provenance' => $provenance,
+        ];
     }
 
     /** @return array{ok:bool,output:string} */
@@ -107,15 +109,13 @@ final class DependencyRuntime
         $pointer = $this->pointerPath();
         @mkdir(dirname($pointer), 0775, true);
         $backup = is_file($pointer) ? (string) file_get_contents($pointer) : null;
-        if ($backup !== null) {
-            file_put_contents($pointer.'.bak', $backup, LOCK_EX);
-        }
         $payload = json_encode([
+            'app_version' => $lock['version'],
             'directory' => $directory,
             'lock_sha256' => $lock['lock_sha256'],
             'package_sha256' => $lock['package_hash'],
+            'signer' => $lock['provenance']['identity'] ?? null,
             'activated_at' => gmdate('c'),
-            'previous' => $backup !== null ? json_decode($backup, true) : 'legacy-vendor',
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         file_put_contents($pointer.'.tmp', $payload, LOCK_EX);
         if (! rename($pointer.'.tmp', $pointer)) {
@@ -124,7 +124,7 @@ final class DependencyRuntime
         $post = $this->probe($directory);
         if (! $post['ok']) {
             $this->recover($backup);
-            throw new RuntimeException('Post-activation probe failed; recovered. '.$post['output']);
+            throw new RuntimeException('Post-activation probe failed; pointer restored. '.$post['output']);
         }
         @touch($this->basePath.'/storage/framework/foodex-queue-restart');
 
