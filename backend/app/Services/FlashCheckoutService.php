@@ -12,6 +12,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\StockMovement;
 use App\Models\User;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -71,7 +72,7 @@ final class FlashCheckoutService
             throw new HttpException(409, 'FLASH_RESERVATION_EXPIRED');
         }
 
-        $result = DB::transaction(function () use (
+        $checkout = function (Connection $connection) use (
             $request,
             $reservation,
             $user,
@@ -83,7 +84,7 @@ final class FlashCheckoutService
             $paymentMethod,
             $idempotencyKey,
             $requestHash,
-        ): array {
+        ): FlashCheckoutResult {
             $locked = FlashReservation::query()
                 ->whereKey((string) $reservation->getKey())
                 ->lockForUpdate()
@@ -102,7 +103,7 @@ final class FlashCheckoutService
                     'Flash reservation is already attached to a different checkout request.',
                 );
 
-                return [$existing, false];
+                return new FlashCheckoutResult($existing, false);
             }
 
             abort_unless($locked->status === 'active', 409, 'Flash reservation is not active.');
@@ -121,7 +122,7 @@ final class FlashCheckoutService
                     'Idempotency key was already used for a different checkout request.',
                 );
 
-                return [$existing, false];
+                return new FlashCheckoutResult($existing, false);
             }
 
             $offerProduct = FlashOfferProduct::query()
@@ -346,10 +347,12 @@ final class FlashCheckoutService
                 $request,
             );
 
-            return [$order->fresh(), true];
-        }, 3);
+            return new FlashCheckoutResult($order->refresh(), true);
+        };
 
-        [$order, $created] = $result;
+        $result = DB::transaction($checkout, 3);
+        $order = $result->order;
+        $created = $result->created;
         if ($created) {
             $this->notifier->orderCreated($order, 'customer_app');
         }

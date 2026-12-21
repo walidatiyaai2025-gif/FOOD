@@ -233,9 +233,9 @@ final class VanOrderReadService
                 'display_invoice_number' => DisplayNumber::reference($invoice->getKey()),
                 'status' => (string) $invoice->status,
                 'currency' => (string) $invoice->currency,
-                'total' => (float) ($invoiceAmounts['invoice_total'] ?? $invoice->total),
-                'paid_amount' => (float) ($invoiceAmounts['paid_amount'] ?? 0),
-                'outstanding_amount' => (float) ($invoiceAmounts['outstanding_amount'] ?? $invoice->total),
+                'total' => (float) $invoiceAmounts['invoice_total'],
+                'paid_amount' => (float) $invoiceAmounts['paid_amount'],
+                'outstanding_amount' => (float) $invoiceAmounts['outstanding_amount'],
                 'issued_at' => $invoice->issued_at === null
                     ? null
                     : CarbonImmutable::parse((string) $invoice->issued_at)->toAtomString(),

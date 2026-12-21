@@ -2,21 +2,18 @@
 
 namespace App\Services;
 
+use Com\Tecnick\Barcode\Barcode;
 use RuntimeException;
 
 final class SmartOrderingQrAssetService
 {
     public function svg(string $publicUrl): string
     {
-        $this->loadRuntime();
+        $barcode = new Barcode;
 
-        if (! class_exists(\TCPDF2DBarcode::class)) {
-            throw new RuntimeException('QR generation is temporarily unavailable.');
-        }
-
-        $barcode = new \TCPDF2DBarcode($publicUrl, 'QRCODE,H');
-
-        return $barcode->getBarcodeSVGcode(5, 5, 'black');
+        return $barcode->getBarcodeObj('QRCODE,H', $publicUrl, -5, -5, 'black', [-4, -4, -4, -4])
+            ->setBackgroundColor('white')
+            ->getSvgCode();
     }
 
     public function pdf(string $publicUrl, string $label): string
@@ -49,7 +46,7 @@ final class SmartOrderingQrAssetService
 
     private function loadRuntime(): void
     {
-        if (class_exists(\TCPDF::class) && class_exists(\TCPDF2DBarcode::class)) {
+        if (class_exists(\TCPDF::class)) {
             return;
         }
 

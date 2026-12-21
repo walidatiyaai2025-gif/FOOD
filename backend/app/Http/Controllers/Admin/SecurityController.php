@@ -270,7 +270,7 @@ final class SecurityController extends Controller
             ? $globalCandidates
             : $globalCandidates
                 ->reject(fn (Role $role): bool => $role->code === 'SUPER_ADMIN')
-                ->filter(fn (Role $role): bool => $role->permissions->pluck('code')->diff($grantablePermissionCodes ?? collect())->isEmpty())
+                ->filter(fn (Role $role): bool => $role->permissions->pluck('code')->diff($grantablePermissionCodes)->isEmpty())
                 ->values();
 
         $allowedRetailGlobalRoles = array_values((array) config('admin.channels.b2c.global_roles', []));
@@ -321,7 +321,7 @@ final class SecurityController extends Controller
             : $roles
                 ->filter(fn (Role $role): bool => $role->permissions
                     ->pluck('code')
-                    ->diff($grantablePermissionCodes ?? collect())
+                    ->diff($grantablePermissionCodes)
                     ->isNotEmpty())
                 ->pluck('id')
                 ->map(static fn ($id): int => (int) $id)
@@ -341,7 +341,7 @@ final class SecurityController extends Controller
                     return false;
                 }
 
-                return $role->permissions->pluck('code')->diff($grantablePermissionCodes ?? collect())->isEmpty();
+                return $role->permissions->pluck('code')->diff($grantablePermissionCodes)->isEmpty();
             })
             ->pluck('id')
             ->map(static fn ($id): int => (int) $id)

@@ -33,7 +33,7 @@ final class FlashOfferAudienceService
                 : array_values(array_intersect($eligible, $resolved));
         }
 
-        return $configured ? ($eligible ?? []) : null;
+        return $configured ? $eligible : null;
     }
 
     public function isEligible(FlashOffer $offer, int $userId): bool

@@ -7,6 +7,7 @@ use App\Models\OrderVanAssignment;
 use App\Models\OrderVanExecutionEvent;
 use App\Models\OrderVanExecutionState;
 use App\Models\User;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -239,7 +240,7 @@ final class VanDeliveryExecutionService
         $proofPath = null;
 
         try {
-            [$assignment, $state, $order, $proofEvent, $replayed] = DB::transaction(function () use (
+            $uploadProof = function (Connection $connection) use (
                 $actor,
                 $runtime,
                 $orderId,
@@ -249,7 +250,7 @@ final class VanDeliveryExecutionService
                 $normalizedKey,
                 $fingerprint,
                 &$proofPath,
-            ): array {
+            ): VanProofUploadResult {
                 [$assignment, $state, $order] = $this->ownedExecution(
                     $actor,
                     $runtime,
@@ -280,7 +281,7 @@ final class VanDeliveryExecutionService
                             $fingerprint,
                         );
 
-                        return [$assignment, $state, $order, $prior, true];
+                        return new VanProofUploadResult($assignment, $state, $order, $prior, true);
                     }
                 }
 
@@ -340,8 +341,15 @@ final class VanDeliveryExecutionService
                     'van.delivery.proof_uploaded',
                 );
 
-                return [$assignment, $state->fresh(), $order, $event, false];
-            }, 3);
+                return new VanProofUploadResult($assignment, $state->refresh(), $order, $event, false);
+            };
+
+            $result = DB::transaction($uploadProof, 3);
+            $assignment = $result->assignment;
+            $state = $result->state;
+            $order = $result->order;
+            $proofEvent = $result->event;
+            $replayed = $result->replayed;
         } catch (\Throwable $exception) {
             if ($proofPath !== null) {
                 Storage::disk('public')->delete($proofPath);

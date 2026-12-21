@@ -315,10 +315,11 @@ final class CampaignService
         }
 
         $campaign = DB::table('whats_app_campaigns')->where('id', $recipient->campaign_id)->first();
-        $template = $campaign === null ? null : $this->templates->approved((int) $campaign->template_id);
-        if ($campaign === null || $template === null) {
+        if ($campaign === null) {
             return false;
         }
+
+        $template = $this->templates->approved((int) $campaign->template_id);
 
         $conversationId = $this->campaignConversation((int) $recipient->platform_customer_id);
         $now = now();
