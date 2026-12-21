@@ -12,6 +12,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\StockMovement;
 use App\Models\User;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -71,7 +72,7 @@ final class FlashCheckoutService
             throw new HttpException(409, 'FLASH_RESERVATION_EXPIRED');
         }
 
-        $result = DB::transaction(function () use (
+        $result = DB::transaction(function (Connection $connection) use (
             $request,
             $reservation,
             $user,

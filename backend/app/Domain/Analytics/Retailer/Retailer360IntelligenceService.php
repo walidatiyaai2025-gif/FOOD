@@ -384,7 +384,7 @@ final readonly class Retailer360IntelligenceService
         $status = 'no_history';
         if ($last instanceof CarbonImmutable && $averageInterval === null) {
             $status = 'first_reorder_pending';
-        } elseif ($averageInterval !== null && $daysSince !== null) {
+        } elseif ($averageInterval !== null) {
             $status = $daysSince > max(1.0, $averageInterval * 1.5) ? 'overdue' : 'on_cadence';
         }
 

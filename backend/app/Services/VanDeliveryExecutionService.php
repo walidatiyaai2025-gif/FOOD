@@ -7,6 +7,7 @@ use App\Models\OrderVanAssignment;
 use App\Models\OrderVanExecutionEvent;
 use App\Models\OrderVanExecutionState;
 use App\Models\User;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -239,7 +240,7 @@ final class VanDeliveryExecutionService
         $proofPath = null;
 
         try {
-            [$assignment, $state, $order, $proofEvent, $replayed] = DB::transaction(function () use (
+            [$assignment, $state, $order, $proofEvent, $replayed] = DB::transaction(function (Connection $connection) use (
                 $actor,
                 $runtime,
                 $orderId,
