@@ -1,0 +1,30 @@
+name: Release 1.0.129 one-shot patch apply
+
+on:
+  push:
+    branches:
+      - feat/4431-release-129-bundled-composer-runtime
+    paths:
+      - tools/release-129/patch.py
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/4431-release-129-bundled-composer-runtime
+      - name: Apply anchor-checked in-place edits
+        run: python3 tools/release-129/patch.py tools/release-129/CHANGELOG_ENTRY.md
+      - name: Commit result and remove tooling
+        run: |
+          set -euo pipefail
+          git rm -r -q tools/release-129
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat(release): apply 1.0.129 version promotion and updater integration edits (#4431)"
+          git push origin HEAD:feat/4431-release-129-bundled-composer-runtime
