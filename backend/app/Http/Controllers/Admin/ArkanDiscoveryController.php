@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Arkan\ArkanDatabaseDiscovery;
 use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanSourceCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 final class ArkanDiscoveryController extends Controller
@@ -17,7 +19,7 @@ final class ArkanDiscoveryController extends Controller
         Request $request,
         ArkanIntegrationSettings $settings,
         ArkanDatabaseDiscovery $discovery,
-    ): \Symfony\Component\HttpFoundation\Response {
+    ): Response {
         $user = $request->user();
         abort_unless($user instanceof User && $user->hasRole('SUPER_ADMIN') && $user->is_active, 403);
         $input = $request->validate(['environment' => ['required', 'in:local,production']]);
@@ -37,6 +39,7 @@ final class ArkanDiscoveryController extends Controller
         }
 
         $json = json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
         return response($json, 200, [
             'Content-Type' => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="FOODEX-Arkan-Database-Discovery.json"',
@@ -125,8 +128,9 @@ final class ArkanDiscoveryController extends Controller
             $safe['is_primary_key'] = ($index['is_primary_key'] ?? false) === true || ($index['is_primary_key'] ?? 0) === 1;
             $indexes[] = $safe;
         }
-        $expected = \App\Services\Arkan\ArkanSourceCatalog::tables();
+        $expected = ArkanSourceCatalog::tables();
         $available = array_column($tables, 'name');
+
         return [
             'format' => 'foodex-arkan-discovery-v1',
             'generated_at_utc' => now('UTC')->toIso8601String(),
