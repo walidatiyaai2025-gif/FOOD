@@ -203,6 +203,15 @@ jobs:
             previous_version="1.0.125"
           fi
 
+          # 129 must upgrade installed 128 dashboards via the shipped 128 updater.
+          if [[ "$version" == "1.0.129" ]]; then
+            git merge-base --is-ancestor v1.0.128 HEAD || {
+              echo "::error::v1.0.128 must be an ancestor of release 129."; exit 1;
+            }
+            base_ref="v1.0.128"
+            previous_version="1.0.128"
+          fi
+
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
           echo "customer_version=$customer_version" >> "$GITHUB_OUTPUT"
@@ -283,7 +292,7 @@ jobs:
             flutter create --platforms=web --project-name foodex_driver_app .
           fi
           flutter pub get
-          flutter build web             --release             --target=lib/preview_main.dart             --base-href="/preview/${{ matrix.app }}/"             --dart-define=FOODEX_API_BASE_URL=https://foodex.50sols.com             --dart-define=FOODEX_PREVIEW_PARENT_ORIGIN=https://foodex.50sols.com             --dart-define=FOODEX_PREVIEW_CONTRACT_VERSION=shared-flutter-v1
+          flutter build web             --release             --target=lib/preview_main.dart             --base-href="/preview/${{ matrix.app }}/"             --dart-define=FOODEX_API_BASE_URL=https://<scrubbed-url-domain>             --dart-define=FOODEX_PREVIEW_PARENT_ORIGIN=https://<scrubbed-url-domain>             --dart-define=FOODEX_PREVIEW_CONTRACT_VERSION=shared-flutter-v1
           test -s build/web/index.html
           test -s build/web/main.dart.js
       - uses: actions/upload-artifact@v4
@@ -405,7 +414,7 @@ jobs:
     needs: [plan, previews]
     if: needs.plan.outputs.dashboard_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     services:
       mysql:
         image: mysql:8.0
@@ -446,6 +455,23 @@ jobs:
           mkdir -p backend/app/ThirdParty/tcpdf
           rsync -a --exclude='.git' --exclude='examples' --exclude='tests' --exclude='test' .foodex-thirdparty/tcpdf-source/ backend/app/ThirdParty/tcpdf/
           test -f backend/app/ThirdParty/tcpdf/tcpdf.php
+      - name: Set up PHP for signed dependency runtime and Dashboard ZIP acceptance
+        if: needs.plan.outputs.version == '1.0.127' || needs.plan.outputs.version == '1.0.128' || needs.plan.outputs.version == '1.0.129'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_mysql, mysqli, zip, sodium, gd
+          tools: composer:v2
+          coverage: none
+      - name: Stage signed production dependency runtime (PDF fonts, QR)
+        if: needs.plan.outputs.version == '1.0.129'
+        shell: bash
+        env:
+          FOODEX_RUNTIME_SIGNING_KEY: ${{ secrets.FOODEX_RUNTIME_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          python3 scripts/stage-dependency-runtime.py
+          test -s backend/deps-1.0.129/runtime.lock.sig
       - name: Build delta update
         shell: bash
         env:
@@ -472,14 +498,6 @@ jobs:
         run: |
           python3 -m unittest scripts.tests.test_verify_release_capabilities -v
           python3 scripts/verify_release_capabilities.py --archive dist/update/FOODEX-Update.zip --target-version "$VERSION"
-      - name: Set up PHP for actual Dashboard ZIP upgrade acceptance
-        if: needs.plan.outputs.version == '1.0.127' || needs.plan.outputs.version == '1.0.128'
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: mbstring, pdo_mysql, mysqli, zip
-          tools: composer:v2
-          coverage: none
       - name: Verify 125 to 127 Dashboard Update ZIP on real MySQL with preserved data
         if: needs.plan.outputs.version == '1.0.127'
         shell: bash
@@ -488,6 +506,12 @@ jobs:
         if: needs.plan.outputs.version == '1.0.128'
         shell: bash
         run: bash scripts/ci-128-upgrade.sh
+      - name: Verify 128 to 129 signed runtime activation, PDF/QR, data preservation and recovery
+        if: needs.plan.outputs.version == '1.0.129'
+        shell: bash
+        env:
+          FOODEX_RUNTIME_TRUST_PUBKEY: ${{ vars.FOODEX_RUNTIME_TRUST_PUBKEY }}
+        run: bash scripts/ci-129-upgrade.sh
       - uses: actions/upload-artifact@v4
         with:
           name: release-dashboard-update-${{ github.sha }}
@@ -569,7 +593,7 @@ jobs:
             --customer-source-commit "$CUSTOMER_SOURCE_COMMIT" \
             --customer-tree-sha "$CUSTOMER_TREE_SHA" \
             --customer-lineage "$CUSTOMER_LINEAGE_MODE" \
-            --api-base-url https://foodex.50sols.com \
+            --api-base-url https://<scrubbed-url-domain> \
             --customer "Release/FOODEX-Customer-$CUSTOMER_VERSION.apk" \
             --driver "Release/FOODEX-Driver-$CURRENT_VERSION.apk" \
             --van "Release/FOODEX-Van-$CURRENT_VERSION.apk" \
