@@ -82,7 +82,7 @@ final class ArkanDirectSqlSource implements ArkanReadSource
         $metadata = $pdo->prepare(
             'SELECT c.name FROM sys.columns c
              JOIN sys.tables t ON c.object_id = t.object_id
-             WHERE t.name = ? ORDER BY c.column_id',
+             WHERE t.name = ? AND SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY c.column_id',
         );
         $metadata->execute([$table]);
         $columns = $metadata->fetchAll(PDO::FETCH_COLUMN);
@@ -98,7 +98,7 @@ final class ArkanDirectSqlSource implements ArkanReadSource
         ));
         $size = $limit + 1;
         // Table and column identifiers can only come from the closed allowlist above.
-        $statement = $pdo->prepare("SELECT TOP {$size} {$identifiers} FROM [{$table}] WHERE [ID] > ? ORDER BY [ID]");
+        $statement = $pdo->prepare("SELECT TOP {$size} {$identifiers} FROM [dbo].[{$table}] WHERE [ID] > ? ORDER BY [ID]");
         $statement->execute([$afterId]);
         $records = $statement->fetchAll(PDO::FETCH_ASSOC);
         $nextCursor = count($records) > $limit
