@@ -240,7 +240,8 @@ final class VanDeliveryExecutionService
         $proofPath = null;
 
         try {
-            [$assignment, $state, $order, $proofEvent, $replayed] = DB::transaction(function (Connection $connection) use (
+            /** @var \Closure(Connection): array{OrderVanAssignment, OrderVanExecutionState|null, Order, OrderVanExecutionEvent, bool} $uploadProof */
+            $uploadProof = function (Connection $connection) use (
                 $actor,
                 $runtime,
                 $orderId,
@@ -342,7 +343,9 @@ final class VanDeliveryExecutionService
                 );
 
                 return [$assignment, $state->fresh(), $order, $event, false];
-            }, 3);
+            };
+
+            [$assignment, $state, $order, $proofEvent, $replayed] = DB::transaction($uploadProof, 3);
         } catch (\Throwable $exception) {
             if ($proofPath !== null) {
                 Storage::disk('public')->delete($proofPath);

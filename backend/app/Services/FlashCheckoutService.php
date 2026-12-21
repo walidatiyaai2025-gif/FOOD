@@ -72,7 +72,8 @@ final class FlashCheckoutService
             throw new HttpException(409, 'FLASH_RESERVATION_EXPIRED');
         }
 
-        $result = DB::transaction(function (Connection $connection) use (
+        /** @var \Closure(Connection): array{Order|null, bool} $checkout */
+        $checkout = function (Connection $connection) use (
             $request,
             $reservation,
             $user,
@@ -348,9 +349,9 @@ final class FlashCheckoutService
             );
 
             return [$order->fresh(), true];
-        }, 3);
+        };
 
-        [$order, $created] = $result;
+        [$order, $created] = DB::transaction($checkout, 3);
         if ($created) {
             $this->notifier->orderCreated($order, 'customer_app');
         }

@@ -320,9 +320,6 @@ final class CampaignService
         }
 
         $template = $this->templates->approved((int) $campaign->template_id);
-        if ($template === null) {
-            return false;
-        }
 
         $conversationId = $this->campaignConversation((int) $recipient->platform_customer_id);
         $now = now();
