@@ -1,13 +1,14 @@
 # Dependency runtime upgrade (1.0.129)
 
-| Stage | Mechanism |
-|---|---|
-| Build | `scripts/stage-dependency-runtime.py` (GitHub-hosted runner) installs `--no-dev` deps into `backend/deps-<v>/`, writes `runtime.lock.json` (file hashes, packages, PHP/ext platform) and signs it with secret `FOODEX_RUNTIME_SIGNING_KEY`. |
-| Trust | Public key from `FOODEX_RUNTIME_TRUST_PUBKEY` (`config/foodex_runtime_trust.php`). Empty key = activation refused. |
-| Delivery | Normal Dashboard Update ZIP; no `vendor/` paths, compatible with the 1.0.128 updater. |
-| Activation | Migration `2026_12_21_090000_activate_bundled_dependency_runtime` inside the updater's rollback envelope. |
-| Selection | `bootstrap/foodex-autoload.php` used by `public/index.php` and `artisan`; verifies pointer lock hash, sets `COMPOSER_VENDOR_DIR`, else legacy `vendor/`. |
-| Recovery | Pointer backup + atomic rename; post-swap probe failure restores previous; `FOODEX_FORCE_LEGACY_VENDOR=1` emergency override; `migrate:rollback` removes pointer. |
-| Acceptance | `scripts/ci-129-upgrade.sh` in Release Factory on real v1.0.128 + MySQL. |
+## Trust chain (reused, no new keys or secrets)
+The installed v1.0.128 updater has no public-key verifier: `UpdatePackageValidator` authenticates a package by `hash_equals` against the SHA-256 the authorized operator (Gate `system.update`) supplies from the published release, and Release Factory signs the ZIP with Sigstore build provenance (`actions/attest-build-provenance`, keyless OIDC). A separate Ed25519 key would add nothing: its public key could only reach a 1.0.128 server inside that same hash-authenticated ZIP, so its trust root would be identical. 1.0.129 therefore reuses the existing chain:
 
-No separate bridge ZIP is needed: the 1.0.128 updater already extracts non-vendor paths and runs migrations, which is sufficient to deliver and activate the runtime.
+1. `runtime.lock.json` (per-file SHA-256, packages, platform) ships inside the attested, hash-verified ZIP.
+2. Activation runs only during an in-progress `UpdateHistory` run for 1.0.129; the pointer records that run's package SHA-256.
+3. Every runtime file is re-hashed before activation; fresh-process Laravel + PDF + QR probes run before and after the atomic switch.
+
+## Recovery
+Pointer backup + atomic rename; failed post-switch probe restores the previous pointer; mismatched or missing pointer falls back to legacy `vendor/`; `FOODEX_FORCE_LEGACY_VENDOR=1` emergency override; `vendor/` is never modified. If the 1.0.128 health check fails, its own file/database rollback applies and the selector falls back automatically.
+
+## Acceptance
+`scripts/ci-129-upgrade.sh` drives the real v1.0.128 `UpdateManager` on MySQL in Release Factory.

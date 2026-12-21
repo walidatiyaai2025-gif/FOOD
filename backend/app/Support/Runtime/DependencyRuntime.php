@@ -7,15 +7,21 @@ use RuntimeException;
 /**
  * Verifies, activates and recovers the bundled dependency runtime.
  *
- * Activation order: signature -> per-file integrity -> fresh-process probe ->
- * backup current pointer -> atomic pointer swap -> post-swap fresh-process probe
- * -> rollback to the previous pointer on any failure. vendor/ is never modified.
+ * Trust model (reuses the existing FOODEX release chain, no extra keys):
+ *  1. Release Factory builds FOODEX-Update.zip on a GitHub-hosted runner and
+ *     signs it with Sigstore build provenance (actions/attest-build-provenance).
+ *  2. The authorized operator (Gate system.update) uploads the ZIP with the
+ *     published SHA-256; the installed 1.0.128 UpdatePackageValidator rejects
+ *     any byte difference (hash_equals) before extraction.
+ *  3. runtime.lock.json travels inside that authenticated ZIP. Activation is
+ *     only allowed while an UpdateHistory run is in progress for the lock's
+ *     target version, binding the lock to the verified package hash.
+ *  4. Every runtime file is re-hashed against the lock before activation.
  */
 final class DependencyRuntime
 {
     public function __construct(
         private readonly string $basePath,
-        private readonly string $publicKeyB64,
         private readonly string $phpBinary = PHP_BINARY,
     ) {}
 
@@ -24,32 +30,29 @@ final class DependencyRuntime
         return $this->basePath.'/storage/app/system/dependency-runtime.json';
     }
 
-    /** @return array<string,mixed> verified lock */
-    public function verify(string $directory): array
+    /**
+     * @param  array{to_version:string,package_hash:string,status:string}|null  $authorization  running updater record
+     * @return array<string,mixed>
+     */
+    public function verify(string $directory, ?array $authorization): array
     {
-        if (preg_match('/^deps-[0-9]+\.[0-9]+\.[0-9]+$/', $directory) !== 1) {
+        if (preg_match('/^deps-([0-9]+\.[0-9]+\.[0-9]+)$/', $directory, $m) !== 1) {
             throw new RuntimeException('Invalid runtime directory name.');
+        }
+        if ($authorization === null || ($authorization['status'] ?? null) !== 'running'
+            || ($authorization['to_version'] ?? null) !== $m[1]
+            || preg_match('/^[a-f0-9]{64}$/', (string) ($authorization['package_hash'] ?? '')) !== 1) {
+            throw new RuntimeException('No authorized, hash-verified Dashboard update is in progress for '.$m[1].'.');
         }
         $dir = $this->basePath.'/'.$directory;
         $lockFile = $dir.'/runtime.lock.json';
-        $sigFile = $dir.'/runtime.lock.sig';
-        if (! is_file($lockFile) || ! is_file($sigFile)) {
-            throw new RuntimeException('Runtime lock or signature missing.');
-        }
-        if (! function_exists('sodium_crypto_sign_verify_detached')) {
-            throw new RuntimeException('libsodium is unavailable; refusing unsigned activation.');
-        }
-        $key = base64_decode($this->publicKeyB64, true);
-        $sig = base64_decode(trim((string) file_get_contents($sigFile)), true);
-        if ($key === false || strlen($key) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES || $sig === false) {
-            throw new RuntimeException('Runtime trust key or signature malformed.');
+        if (! is_file($lockFile)) {
+            throw new RuntimeException('Runtime lock missing.');
         }
         $lockBytes = (string) file_get_contents($lockFile);
-        if (! sodium_crypto_sign_verify_detached($sig, $lockBytes, $key)) {
-            throw new RuntimeException('Runtime signature verification failed.');
-        }
         $lock = json_decode($lockBytes, true, 512, JSON_THROW_ON_ERROR);
-        if (($lock['directory'] ?? null) !== $directory || ! is_array($lock['files'] ?? null) || $lock['files'] === []) {
+        if (($lock['directory'] ?? null) !== $directory || ($lock['version'] ?? null) !== $m[1]
+            || ! is_array($lock['files'] ?? null) || $lock['files'] === []) {
             throw new RuntimeException('Runtime lock does not describe this directory.');
         }
         if (version_compare(PHP_VERSION, (string) ($lock['platform']['php_min'] ?? '8.2.0'), '<')) {
@@ -70,7 +73,7 @@ final class DependencyRuntime
             }
         }
 
-        return $lock + ['lock_sha256' => hash('sha256', $lockBytes)];
+        return $lock + ['lock_sha256' => hash('sha256', $lockBytes), 'package_hash' => $authorization['package_hash']];
     }
 
     /** @return array{ok:bool,output:string} */
@@ -93,10 +96,10 @@ final class DependencyRuntime
         return ['ok' => $code === 0 && is_array($json) && ($json['ok'] ?? false) === true, 'output' => (string) $out];
     }
 
-    /** Activates or throws; on failure the previous pointer (or legacy vendor) is restored. */
-    public function activate(string $directory): array
+    /** @param array{to_version:string,package_hash:string,status:string}|null $authorization */
+    public function activate(string $directory, ?array $authorization): array
     {
-        $lock = $this->verify($directory);
+        $lock = $this->verify($directory, $authorization);
         $pre = $this->probe($directory);
         if (! $pre['ok']) {
             throw new RuntimeException('Pre-activation probe failed: '.$pre['output']);
@@ -110,12 +113,12 @@ final class DependencyRuntime
         $payload = json_encode([
             'directory' => $directory,
             'lock_sha256' => $lock['lock_sha256'],
+            'package_sha256' => $lock['package_hash'],
             'activated_at' => gmdate('c'),
             'previous' => $backup !== null ? json_decode($backup, true) : 'legacy-vendor',
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        $tmp = $pointer.'.tmp';
-        file_put_contents($tmp, $payload, LOCK_EX);
-        if (! rename($tmp, $pointer)) {
+        file_put_contents($pointer.'.tmp', $payload, LOCK_EX);
+        if (! rename($pointer.'.tmp', $pointer)) {
             throw new RuntimeException('Atomic pointer swap failed.');
         }
         $post = $this->probe($directory);

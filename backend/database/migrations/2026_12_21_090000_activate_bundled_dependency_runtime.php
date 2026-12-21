@@ -1,14 +1,15 @@
 <?php
 
+use App\Models\UpdateHistory;
 use App\Support\Runtime\DependencyRuntime;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\Log;
 
 /*
- * Runs inside the installed updater's migrate step (and its rollback envelope).
- * Fail-safe: if the signed runtime cannot be verified or probed, the legacy
- * vendor/ runtime stays active and the update is NOT failed, so business data
- * and the 1.0.128-compatible runtime remain intact. Status is recorded.
+ * Runs inside the installed 1.0.128 UpdateManager migrate stage, after its
+ * UpdatePackageValidator has hash-verified the uploaded ZIP. Authorization is
+ * the in-progress UpdateHistory row created by that authorized Dashboard run.
+ * Fail-safe: refusal keeps legacy vendor/ active and does not fail the update.
  */
 return new class extends Migration
 {
@@ -16,12 +17,14 @@ return new class extends Migration
     {
         $status = ['version' => '1.0.129', 'at' => gmdate('c')];
         try {
-            if (! config('foodex_runtime_trust.allow_activation', true)) {
-                throw new RuntimeException('Activation disabled by FOODEX_ALLOW_RUNTIME_ACTIVATION.');
-            }
-            $runtime = new DependencyRuntime(base_path(), (string) config('foodex_runtime_trust.public_key', ''));
-            $lock = $runtime->activate('deps-1.0.129');
-            $status += ['state' => 'active', 'lock_sha256' => $lock['lock_sha256']];
+            $run = UpdateHistory::query()->where('status', 'running')->latest('id')->first();
+            $authorization = $run === null ? null : [
+                'status' => (string) $run->status,
+                'to_version' => (string) $run->to_version,
+                'package_hash' => strtolower((string) $run->package_hash),
+            ];
+            $lock = (new DependencyRuntime(base_path()))->activate('deps-1.0.129', $authorization);
+            $status += ['state' => 'active', 'lock_sha256' => $lock['lock_sha256'], 'package_sha256' => $lock['package_hash']];
         } catch (Throwable $e) {
             $status += ['state' => 'legacy-vendor', 'reason' => $e->getMessage()];
             Log::warning('FOODEX dependency runtime not activated', $status);
