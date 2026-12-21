@@ -67,6 +67,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab' => 'connection']) }}" @if($activeTab==='connection') aria-current="page" @endif>{{ __('arkan_integration.tab_connection') }}</a>
 <a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab' => 'schedules']) }}" @if($activeTab==='schedules') aria-current="page" @endif>{{ __('arkan_integration.tab_schedules') }}</a>
 <a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab' => 'reports']) }}" @if($activeTab==='reports') aria-current="page" @endif>{{ __('arkan_integration.tab_reports') }}</a>
+<a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab' => 'discovery']) }}" @if($activeTab==='discovery') aria-current="page" @endif>{{ __('arkan_integration.tab_discovery') }}</a>
 </nav>
 @if($activeTab==='connection')
 <section class="arkan-card" aria-labelledby="arkan-config-title">
@@ -224,6 +225,24 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 </div>
 </section>
 
+@elseif($activeTab==='discovery')
+<section class="arkan-card" aria-labelledby="arkan-discovery-title" data-arkan-discovery>
+<h2 id="arkan-discovery-title">{{ __('arkan_integration.discovery_title') }}</h2>
+<p>{{ __('arkan_integration.discovery_description') }}</p>
+<div class="arkan-notice" role="note">{{ __('arkan_integration.discovery_privacy') }}</div>
+@if(!config('arkan.allow_real_source_trials', false))
+<p role="status">{{ __('arkan_integration.sync_unavailable') }}</p>
+@endif
+<form method="post" action="{{ route('admin.arkan-integration.discovery') }}" class="arkan-actions" data-mutation-lock>
+@csrf
+<label>{{ __('arkan_integration.environment') }}
+<select name="environment" required>
+<option value="local" @selected($state['environment']==='local')>{{ __('arkan_integration.local') }}</option>
+<option value="production" @selected($state['environment']==='production')>{{ __('arkan_integration.production') }}</option>
+</select></label>
+<button class="foodex-primary" type="submit" @disabled(!config('arkan.allow_real_source_trials', false))>{{ __('arkan_integration.discovery_download') }}</button>
+</form>
+</section>
 @elseif($activeTab==='schedules')
 <section class="arkan-card" aria-labelledby="arkan-schedule-heading">
 <h2 id="arkan-schedule-heading">{{ __('arkan_integration.schedule_title') }}</h2>
