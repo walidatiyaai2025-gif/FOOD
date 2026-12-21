@@ -240,7 +240,6 @@ final class VanDeliveryExecutionService
         $proofPath = null;
 
         try {
-            /** @return array{OrderVanAssignment, OrderVanExecutionState|null, Order, OrderVanExecutionEvent, bool} */
             $uploadProof = function (Connection $connection) use (
                 $actor,
                 $runtime,
@@ -251,7 +250,7 @@ final class VanDeliveryExecutionService
                 $normalizedKey,
                 $fingerprint,
                 &$proofPath,
-            ): array {
+            ): VanProofUploadResult {
                 [$assignment, $state, $order] = $this->ownedExecution(
                     $actor,
                     $runtime,
@@ -282,7 +281,7 @@ final class VanDeliveryExecutionService
                             $fingerprint,
                         );
 
-                        return [$assignment, $state, $order, $prior, true];
+                        return new VanProofUploadResult($assignment, $state, $order, $prior, true);
                     }
                 }
 
@@ -342,10 +341,15 @@ final class VanDeliveryExecutionService
                     'van.delivery.proof_uploaded',
                 );
 
-                return [$assignment, $state->fresh(), $order, $event, false];
+                return new VanProofUploadResult($assignment, $state->refresh(), $order, $event, false);
             };
 
-            [$assignment, $state, $order, $proofEvent, $replayed] = DB::transaction($uploadProof, 3);
+            $result = DB::transaction($uploadProof, 3);
+            $assignment = $result->assignment;
+            $state = $result->state;
+            $order = $result->order;
+            $proofEvent = $result->event;
+            $replayed = $result->replayed;
         } catch (\Throwable $exception) {
             if ($proofPath !== null) {
                 Storage::disk('public')->delete($proofPath);
