@@ -103,7 +103,7 @@ try {
             FROM sys.tables t
             JOIN sys.columns c ON c.object_id = t.object_id
             JOIN sys.types ty ON ty.user_type_id = c.user_type_id
-            ORDER BY t.name, c.column_id",
+            WHERE SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY t.name, c.column_id",
         )->fetchAll(PDO::FETCH_ASSOC);
         $tables = [];
         foreach ($rows as $row) {
@@ -138,7 +138,7 @@ try {
 
     $raw = $pdo->prepare(
         "SELECT c.name FROM sys.columns c JOIN sys.tables t ON c.object_id = t.object_id
-        WHERE t.name = ? ORDER BY c.column_id",
+        WHERE t.name = ? AND SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY c.column_id",
     );
     $raw->execute([$table]);
     $available = $raw->fetchAll(PDO::FETCH_COLUMN);
@@ -150,7 +150,7 @@ try {
     $names = implode(', ', array_map(static fn (string $name): string => '['.$name.']', $selected));
     $top = $limit + 1;
     $query = $pdo->prepare(
-        "SELECT TOP {$top} {$names} FROM [{$table}] WHERE [ID] > ? ORDER BY [ID]",
+        "SELECT TOP {$top} {$names} FROM [dbo].[{$table}] WHERE [ID] > ? ORDER BY [ID]",
     );
     $query->execute([$after]);
     $rows = $query->fetchAll(PDO::FETCH_ASSOC);
