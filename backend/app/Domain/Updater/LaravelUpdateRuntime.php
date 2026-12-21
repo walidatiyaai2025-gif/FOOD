@@ -3,6 +3,7 @@
 namespace App\Domain\Updater;
 
 use App\Services\SchedulerRuntime;
+use App\Support\Runtime\DependencyRuntime;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use JsonException;
@@ -300,6 +301,24 @@ final class LaravelUpdateRuntime implements UpdateRuntime
         $version = trim((string) @file_get_contents(base_path('../VERSION')));
         if ($version === '') {
             throw new RuntimeException('Updated release version could not be read.');
+        }
+
+        $this->assertDependencyRuntimeHealthy();
+    }
+
+    private function assertDependencyRuntimeHealthy(): void
+    {
+        $runtime = DependencyRuntime::forApplication();
+        $pin = $runtime->pin();
+
+        if ($pin === null) {
+            return;
+        }
+
+        $runtime->activatePinned();
+        $pointer = $runtime->activePointer();
+        if (($pointer['lock_sha256'] ?? null) !== ($pin['lock_sha256'] ?? null)) {
+            throw new RuntimeException('Bundled dependency runtime is not active after the update.');
         }
     }
 

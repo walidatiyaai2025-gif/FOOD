@@ -26,3 +26,5 @@ apps/*/.flutter-plugins
 apps/*/.flutter-plugins-dependencies
 apps/*/android/.gradle/
 apps/*/ios/Pods/
+backend/bootstrap/foodex-runtime-pin.php
+backend/deps-*/
