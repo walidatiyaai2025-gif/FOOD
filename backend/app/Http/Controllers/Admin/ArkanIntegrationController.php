@@ -34,7 +34,7 @@ final class ArkanIntegrationController extends Controller
     {
         $user = $this->authorizeSuperAdmin($request);
         App::setLocale(in_array($user->locale, ['ar', 'en'], true) ? $user->locale : 'ar');
-        $activeTab = in_array($request->query('tab'), ['schedules', 'reports'], true)
+        $activeTab = in_array($request->query('tab'), ['schedules', 'reports', 'discovery'], true)
             ? $request->query('tab') : 'connection';
 
         $schedulesQuery = DB::table('arkan_sync_schedules')
