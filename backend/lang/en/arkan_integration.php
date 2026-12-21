@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'tab_discovery' => 'Database Discovery',
+    'discovery_title' => 'Arkan database structure analysis',
+    'discovery_description' => 'Inspect table and column names, data types, keys, relationships, indexes and estimated row counts. Export a JSON integration discovery report.',
+    'discovery_privacy' => 'No customer or order rows, passwords, or connection strings are included. Review table and column names before sharing outside your organization.',
+    'discovery_download' => 'Download database report',
     'schedule_first_run' => 'First run (Kuwait time, optional)',
     'schedule_start_past' => 'Choose a future start time or leave it blank for the next permitted run.',
     'schedule_timezone' => 'All displayed times use Kuwait time.',
