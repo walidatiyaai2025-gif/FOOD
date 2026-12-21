@@ -59,8 +59,8 @@ final class ArkanDatabaseDiscovery
                 WHERE i.is_primary_key = 1
             ) pk ON pk.object_id = c.object_id AND pk.column_id = c.column_id
             LEFT JOIN (
-                SELECT object_id, SUM(row_count) AS estimated_rows
-                FROM sys.dm_db_partition_stats
+                SELECT object_id, SUM(rows) AS estimated_rows
+                FROM sys.partitions
                 WHERE index_id IN (0, 1)
                 GROUP BY object_id
             ) sz ON sz.object_id = t.object_id
