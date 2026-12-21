@@ -80,9 +80,9 @@ final class ArkanDirectSqlSource implements ArkanReadSource
         // to select import columns: wide Arkan tables may have price/package fields
         // after that limit. Query metadata on the same read-only connection instead.
         $metadata = $pdo->prepare(
-            'SELECT c.name FROM sys.columns c
+            "SELECT c.name FROM sys.columns c
              JOIN sys.tables t ON c.object_id = t.object_id
-             WHERE t.name = ? AND SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY c.column_id',
+             WHERE t.name = ? AND SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY c.column_id",
         );
         $metadata->execute([$table]);
         $columns = $metadata->fetchAll(PDO::FETCH_COLUMN);
