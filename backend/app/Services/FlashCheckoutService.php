@@ -72,7 +72,7 @@ final class FlashCheckoutService
             throw new HttpException(409, 'FLASH_RESERVATION_EXPIRED');
         }
 
-        /** @var \Closure(Connection): array{Order|null, bool} $checkout */
+        /** @return array{Order|null, bool} */
         $checkout = function (Connection $connection) use (
             $request,
             $reservation,

@@ -240,7 +240,7 @@ final class VanDeliveryExecutionService
         $proofPath = null;
 
         try {
-            /** @var \Closure(Connection): array{OrderVanAssignment, OrderVanExecutionState|null, Order, OrderVanExecutionEvent, bool} $uploadProof */
+            /** @return array{OrderVanAssignment, OrderVanExecutionState|null, Order, OrderVanExecutionEvent, bool} */
             $uploadProof = function (Connection $connection) use (
                 $actor,
                 $runtime,
