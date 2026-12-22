@@ -7,6 +7,8 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const REGISTRY_PATH = 'docs/release/RELEASE_REGISTRY.json';
+const RELEASE_ASSET_POINTER_SUFFIX = '.release-asset.json';
+const GIT_SAFE_LIMIT = 95 * 1024 * 1024;
 
 function fail(message) {
   throw new Error(message);
@@ -108,11 +110,34 @@ function validateRegistry(root, registry, expectedVersion = null, options = {}) 
   if (manifest.target_version !== repoVersion) {
     fail('Dashboard update target_version (' + manifest.target_version + ') must equal VERSION (' + repoVersion + ').');
   }
-  if (manifest.package !== path.basename(packagePath)) {
-    fail('Dashboard update manifest package name does not match the registered package.');
-  }
 
-  const digest = sha256(packagePath);
+  let digest;
+  if (packagePath.endsWith(RELEASE_ASSET_POINTER_SUFFIX)) {
+    // Packages above Git's 100 MB blob limit are stored as GitHub Release
+    // Assets; main carries a digest pointer that must match every record.
+    const pointer = readJson(packagePath);
+    const packageName = path.basename(packagePath, RELEASE_ASSET_POINTER_SUFFIX);
+    if (pointer.schema !== 1 || pointer.storage !== 'github-release-asset') {
+      fail('Dashboard release-asset pointer is invalid.');
+    }
+    if (manifest.package !== packageName || pointer.name !== packageName) {
+      fail('Dashboard update manifest package name does not match the registered package.');
+    }
+    if (pointer.tag !== 'v' + repoVersion) fail('Dashboard release-asset pointer tag must be v' + repoVersion + '.');
+    if (!/^[0-9a-f]{64}$/.test(String(pointer.sha256 || ''))) fail('Dashboard release-asset pointer SHA-256 is invalid.');
+    if (!Number.isInteger(pointer.bytes) || pointer.bytes <= GIT_SAFE_LIMIT) {
+      fail('Dashboard release-asset pointer may only replace a package above the Git blob limit.');
+    }
+    if (fs.existsSync(path.join(path.dirname(packagePath), packageName))) {
+      fail('A stale Dashboard package must not coexist with its release-asset pointer.');
+    }
+    digest = pointer.sha256;
+  } else {
+    if (manifest.package !== path.basename(packagePath)) {
+      fail('Dashboard update manifest package name does not match the registered package.');
+    }
+    digest = sha256(packagePath);
+  }
   if (manifest.sha256 !== digest) fail('Dashboard update manifest SHA-256 does not match package bytes.');
   if (current.dashboard_update_sha256 !== digest) fail('Release registry SHA-256 does not match package bytes.');
 
