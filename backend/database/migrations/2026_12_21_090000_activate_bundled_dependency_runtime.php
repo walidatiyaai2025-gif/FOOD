@@ -2,33 +2,22 @@
 
 use App\Models\UpdateHistory;
 use App\Support\Runtime\DependencyRuntime;
-use App\Support\Runtime\SigstoreBundleVerifier;
+use App\Support\Runtime\DependencyRuntimeLifecycle;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\Log;
 
 /*
- * Runs inside the installed 1.0.128 UpdateManager migrate stage. Any failure is
- * rethrown so the updater performs its complete file + database rollback; the
- * activation pointer is removed first so no partially activated state remains.
+ * Establishes the 1.0.129 dependency runtime for every lifecycle
+ * (see DependencyRuntimeLifecycle). On a Dashboard upgrade any failure is
+ * rethrown so the installed updater rolls back files and database; the
+ * activation pointer is removed first so no partial state remains.
  */
 return new class extends Migration
 {
     public function up(): void
     {
-        $directory = 'deps-1.0.129';
-        $dir = base_path($directory);
-        $statusFile = storage_path('app/system/dependency-runtime-status.json');
-        @mkdir(dirname($statusFile), 0775, true);
-
-        $provenance = static function (string $lockPath) use ($dir): array {
-            $root = (string) @file_get_contents($dir.'/sigstore-trusted-root.jsonl');
-            $bundle = (string) @file_get_contents($dir.'/runtime.lock.sigstore.json');
-            if ($root === '' || $bundle === '') {
-                throw new RuntimeException('Runtime provenance bundle or Sigstore trusted root is missing.');
-            }
-
-            return SigstoreBundleVerifier::fromTrustedRootJsonl($root)->verify($bundle, (string) hash_file('sha256', $lockPath));
-        };
+        $system = storage_path('app/system');
+        @mkdir($system, 0775, true);
 
         $run = UpdateHistory::query()->where('status', 'running')->latest('id')->first();
         $authorization = $run === null ? null : [
@@ -37,26 +26,39 @@ return new class extends Migration
             'package_hash' => strtolower((string) $run->package_hash),
         ];
 
-        $runtime = new DependencyRuntime(base_path(), $provenance);
+        $runtime = DependencyRuntime::forApplication();
+        $hadPointer = is_file($runtime->pointerPath());
         try {
-            $lock = $runtime->activate($directory, $authorization);
+            $result = (new DependencyRuntimeLifecycle($runtime, base_path()))->apply('1.0.129', $authorization);
         } catch (Throwable $e) {
-            $runtime->recover(null);
-            file_put_contents($statusFile, json_encode(['version' => '1.0.129', 'state' => 'failed', 'reason' => $e->getMessage(), 'at' => gmdate('c')], JSON_PRETTY_PRINT));
-            Log::error('FOODEX dependency runtime activation failed; update will roll back', ['reason' => $e->getMessage()]);
+            if (! $hadPointer) {
+                $runtime->recover(null);
+            }
+            file_put_contents($system.'/dependency-runtime-status.json', (string) json_encode(
+                ['version' => '1.0.129', 'state' => 'failed', 'reason' => $e->getMessage(), 'at' => gmdate('c')], JSON_PRETTY_PRINT));
+            Log::error('FOODEX dependency runtime could not be established', ['reason' => $e->getMessage()]);
 
             throw new RuntimeException('Dependency runtime activation failed: '.$e->getMessage(), 0, $e);
         }
-        file_put_contents($statusFile, json_encode([
-            'version' => '1.0.129', 'state' => 'active', 'at' => gmdate('c'),
-            'lock_sha256' => $lock['lock_sha256'], 'package_sha256' => $lock['package_hash'],
-            'signer' => $lock['provenance']['identity'] ?? null,
-        ], JSON_PRETTY_PRINT));
+
+        if ($result['state'] === 'vendor-native') {
+            // Fresh install / clean checkout: vendor/ verified against composer.lock. Clear any
+            // stale record of this version so the selector does not refuse a valid vendor/.
+            @unlink($system.'/dependency-runtime-status.json');
+            file_put_contents($system.'/dependency-runtime-vendor.json', (string) json_encode(
+                $result + ['version' => '1.0.129', 'at' => gmdate('c')], JSON_PRETTY_PRINT));
+
+            return;
+        }
+
+        file_put_contents($system.'/dependency-runtime-status.json', (string) json_encode(
+            $result + ['version' => '1.0.129', 'at' => gmdate('c')], JSON_PRETTY_PRINT));
     }
 
     public function down(): void
     {
         @unlink(storage_path('app/system/dependency-runtime.json'));
-        file_put_contents(storage_path('app/system/dependency-runtime-status.json'), json_encode(['version' => '1.0.129', 'state' => 'rolled-back', 'at' => gmdate('c')]));
+        @unlink(storage_path('app/system/dependency-runtime-vendor.json'));
+        file_put_contents(storage_path('app/system/dependency-runtime-status.json'), (string) json_encode(['version' => '1.0.129', 'state' => 'rolled-back', 'at' => gmdate('c')]));
     }
 };
