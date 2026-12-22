@@ -24,7 +24,7 @@ listing="$(unzip -Z1 "$package")"
 for f in backend/deps-1.0.129/autoload.php backend/deps-1.0.129/runtime.lock.json backend/deps-1.0.129/runtime.lock.sigstore.json \
          backend/deps-1.0.129/sigstore-trusted-root.jsonl backend/bootstrap/foodex-autoload.php backend/bootstrap/foodex-runtime-probe.php \
          backend/app/Support/Runtime/SigstoreBundleVerifier.php \
-         backend/database/migrations/2026_12_21_090000_activate_bundled_dependency_runtime.php; do
+         backend/database/migrations/2026_11_29_100000_verify_bundled_dependency_runtime_before_schema.php backend/database/migrations/2026_12_21_090000_activate_bundled_dependency_runtime.php; do
   grep -Fx "$f" <<<"$listing" >/dev/null || { echo "::error::missing $f in Update ZIP"; exit 1; }
 done
 if grep -E '^backend/vendor/' <<<"$listing" >/dev/null; then echo "::error::Update ZIP writes protected vendor/"; exit 1; fi

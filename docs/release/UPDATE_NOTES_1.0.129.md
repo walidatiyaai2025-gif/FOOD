@@ -9,3 +9,5 @@
 - No production Composer, SSH or terminal commands are required.
 - Arkan synchronization and imports remain disabled.
 - Customer, Driver and Van apps synchronized at 1.0.129+129.
+
+- Dashboard upgrades authenticate the complete staged runtime **before any 1.0.129 schema migration**; rejected unsigned/tampered packages cannot leave Arkan DDL behind on the installed 1.0.128 MySQL updater.
