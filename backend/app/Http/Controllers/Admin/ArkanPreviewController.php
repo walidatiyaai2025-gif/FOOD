@@ -87,7 +87,7 @@ final class ArkanPreviewController extends Controller
             $names[$id] = $a['Name_Ar'] ?? $a['Name_En'] ?? $id;
         }
 
-        return response()->view('admin.arkan-customer-ledger', compact('customers', 'customer', 'invoices', 'payments', 'lines', 'names'))->header('Cache-Control', 'private, no-store');
+        return response()->view('admin.arkan-customer-ledger', array_merge($this->navigation($r), compact('customers', 'customer', 'invoices', 'payments', 'lines', 'names')))->header('Cache-Control', 'private, no-store');
     }
 
     public function reconciliation(Request $r)
@@ -143,7 +143,7 @@ final class ArkanPreviewController extends Controller
         $customerExamples = (clone $base)->where('source_table', 'wh_Customers')->orderBy('source_id')->limit(10)->pluck('payload')->map(fn ($p) => json_decode($p, true));
         $generated = now()->toIso8601String();
 
-        return response()->view('admin.arkan-reconciliation', compact('environment', 'groups', 'samples', 'counts', 'staged', 'stock', 'generated', 'names', 'invoiceLines', 'products', 'customerExamples'))->header('Cache-Control', 'private, no-store');
+        return response()->view('admin.arkan-reconciliation', array_merge($this->navigation($r), compact('environment', 'groups', 'samples', 'counts', 'staged', 'stock', 'generated', 'names', 'invoiceLines', 'products', 'customerExamples')))->header('Cache-Control', 'private, no-store');
     }
 
     public function run(Request $r)
@@ -163,13 +163,21 @@ final class ArkanPreviewController extends Controller
                 $counts = app(ArkanDirectSqlSource::class)->sourceCounts($c);
                 Cache::put('arkan.preview.counts.'.$v['environment'], $counts, now()->addDay());
 
-                return back()->with('preview_status','Source counts refreshed');
+                return back()->with('preview_status', 'Source counts refreshed');
             }
-            $result = $v['table'] === 'wh_ItemStockOnHand' ? app(ArkanStockPreview::class)->run($v['environment']) : app(ArkanPreviewStage::class)->run($v['environment'],$v['table'],1);
+            $result = $v['table'] === 'wh_ItemStockOnHand' ? app(ArkanStockPreview::class)->run($v['environment']) : app(ArkanPreviewStage::class)->run($v['environment'], $v['table'], 1);
 
-            return back()->with('preview_status',json_encode($result));
+            return back()->with('preview_status', json_encode($result));
         } catch (\Throwable $e) {
-            return back()->with('preview_status','Read failed; check local configuration.');
+            return back()->with('preview_status', 'Read failed; check local configuration.');
         }
+    }
+
+    private function navigation(Request $request): array
+    {
+        $user = $request->user();
+        app()->setLocale(in_array($user->locale, ['ar', 'en'], true) ? $user->locale : 'ar');
+
+        return ['user' => $user, 'navGroups' => app(AdminNavigation::class)->groupsFor($user), 'navContext' => 'administration_hub'];
     }
 }

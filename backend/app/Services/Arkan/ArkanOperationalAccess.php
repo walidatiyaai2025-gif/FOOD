@@ -15,7 +15,7 @@ final class ArkanOperationalAccess
     public function canRead(): bool
     {
         if (app()->environment('local')) {
-            return true;
+            return Schema::hasTable('arkan_convergence_state') && (app(ArkanConvergence::class)->state('operational.control')['enabled'] ?? false);
         }
 
         if (! config('arkan.allow_real_source_trials', false)

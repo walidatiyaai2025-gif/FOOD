@@ -229,7 +229,7 @@ final class ArkanOperationalSync
     private function master(string $domain, int $id): string
     {
         $source = match ($domain) {
-            'customer' => 'wh_Customers','product' => 'wh_Items','representative' => 'wh_SalesReps'
+            'customer' => 'wh_Customers','product' => 'wh_Items','representative' => 'wh_SalesReps', default => throw new DomainException('unsupported_master_domain')
         };
         $r = $this->row($source, $id);
         $store = DB::table('stores')->join('store_types', 'store_types.id', '=', 'stores.store_type_id')->where('store_types.code', 'B2B')->where('stores.is_active', true)->pluck('stores.id');
@@ -240,7 +240,7 @@ final class ArkanOperationalSync
         $this->require($catalog->count() === 1 && $unit !== null, 'missing_native_catalog_or_unit');
         $m = app(ArkanAdditiveMaterializer::class);
         $result = $m->apply(match ($domain) {
-            'customer' => 'customers','product' => 'products','representative' => 'representatives'
+            'customer' => 'customers','product' => 'products','representative' => 'representatives', default => throw new DomainException('unsupported_master_domain')
         }, [$r], $storeId, (int) $catalog->first(), (int) $unit);
         $this->require(! $result['conflicts'], 'master_identity_conflict');
         if ($domain === 'representative') {
