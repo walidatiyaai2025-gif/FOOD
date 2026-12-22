@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Accept the exact 1.0.129 Update ZIP on an actual v1.0.128 install through the
-# installed v1.0.128 UpdateManager (Dashboard execution path). Proves: Sigstore
-# provenance of ZIP and runtime lock, tamper refusal, complete rollback
-# (files, DB, VERSION, activation pointer), successful activation with PDF/QR,
-# data preservation and fail-closed runtime selection.
+# installed v1.0.128 UpdateManager (Dashboard execution path). The baseline is the
+# published FOODEX-Setup-v1.0.128.zip with its originally shipped vendor/.
+# Proves: Sigstore provenance of ZIP and runtime lock, tamper refusal, complete
+# rollback (files, DB, VERSION, activation pointer), successful activation with
+# PDF/QR, data preservation and fail-closed runtime selection.
 set -Eeuo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
@@ -35,12 +36,67 @@ gh attestation verify "$RUNNER_TEMP/lockcheck/backend/deps-1.0.129/runtime.lock.
   --repo "${GITHUB_REPOSITORY}" --signer-workflow "$signer" --deny-self-hosted-runners
 
 workspace="$(mktemp -d)"
-cleanup() { git -C "$repo_root" worktree remove --force "$workspace/foodex-128" >/dev/null 2>&1 || true; rm -rf "$workspace"; }
+cleanup() { rm -rf "$workspace"; }
 trap cleanup EXIT
-git -C "$repo_root" worktree add --detach "$workspace/foodex-128" v1.0.128
-root128="$workspace/foodex-128"; backend="$root128/backend"
+
+# Baseline = the actual published v1.0.128 Setup ZIP with its shipped vendor/.
+# Composer is never run against 1.0.128 (advisories stay enabled; an installed
+# server never re-resolves dependencies).
+repo="${GITHUB_REPOSITORY:?}"; tag128="v1.0.128"
+setup_name="FOODEX-Setup-v1.0.128.zip"; sum_name="FOODEX-Setup-v1.0.128.sha256.txt"
+rel="$workspace/rel128"; mkdir -p "$rel"
+gh api "repos/$repo/releases/tags/$tag128" > "$rel/release.json"
+gh release download "$tag128" --repo "$repo" --dir "$rel" --pattern "$setup_name" --pattern "$sum_name"
+python3 - "$rel" "$setup_name" "$sum_name" "$tag128" <<'PY'
+import hashlib, json, pathlib, re, sys
+rel, setup, sums, tag = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+r = json.loads((rel / "release.json").read_text())
+assert r["tag_name"] == tag and not r["draft"] and not r["prerelease"], "v1.0.128 release identity"
+assert r["author"]["login"] == "github-actions[bot]", "v1.0.128 not published by the release workflow"
+assets = {a["name"]: a for a in r["assets"]}
+assert setup in assets and sums in assets, sorted(assets)
+actual = hashlib.sha256((rel / setup).read_bytes()).hexdigest()
+listed = [l.split() for l in (rel / sums).read_text().splitlines() if l.strip()]
+published = {p[-1].lstrip("*"): p[0].lower() for p in listed if re.fullmatch(r"[0-9a-fA-F]{64}", p[0])}
+expected = published.get(setup) or (next(iter(published.values())) if len(published) == 1 else None)
+assert expected == actual, f"published SHA-256 mismatch: {expected} != {actual}"
+digest = assets[setup].get("digest")
+if digest:
+    assert digest == "sha256:" + actual, f"GitHub asset digest mismatch: {digest}"
+print(f"PASS: {setup} sha256={actual} matches published checksum" + (" and GitHub asset digest" if digest else ""))
+PY
+if gh attestation verify "$rel/$setup_name" --repo "$repo" --deny-self-hosted-runners > "$rel/attest.log" 2>&1; then
+  echo "PASS: v1.0.128 Setup ZIP build provenance verified"
+elif grep -qiE 'no attestations found|HTTP 404' "$rel/attest.log"; then
+  echo "NOTICE: v1.0.128 predates published attestations; baseline trusted via release identity, published checksum and asset digest"
+else
+  cat "$rel/attest.log"; echo "::error::v1.0.128 Setup ZIP provenance verification failed"; exit 1
+fi
+root128="$(python3 - "$rel/$setup_name" "$workspace/install128" <<'PY'
+import pathlib, stat, sys, zipfile
+src, dest = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
+with zipfile.ZipFile(src) as z:
+    bad = z.testzip(); assert bad is None, f"corrupt member {bad}"
+    seen = set()
+    for i in z.infolist():
+        n = i.filename
+        assert n and "\\" not in n and not n.startswith("/") and ".." not in pathlib.PurePosixPath(n).parts, f"unsafe path {n!r}"
+        assert stat.S_IFMT(i.external_attr >> 16) != stat.S_IFLNK, f"symlink {n!r}"
+        assert n not in seen, f"duplicate {n!r}"; seen.add(n)
+        assert (dest / n).resolve().is_relative_to(dest), f"escape {n!r}"
+    z.extractall(dest)
+roots = sorted({p.parent.parent for p in dest.rglob("backend/artisan")})
+assert len(roots) == 1, f"expected one installed root, found {roots}; top-level: {sorted(x.name for x in dest.iterdir())}"
+r = roots[0]
+assert (r / "VERSION").read_text().strip() == "1.0.128", "VERSION is not 1.0.128"
+assert (r / "backend/vendor/autoload.php").is_file(), "shipped vendor/ missing"
+print(r)
+PY
+)"
+backend="$root128/backend"
+echo "Installed v1.0.128 root: $root128"
 cd "$backend"
-composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+mkdir -p storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
 vendor_sha() { find vendor -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1; }
 legacy_vendor_sha="$(vendor_sha)"
 cat > .env <<'ENV'
@@ -169,4 +225,4 @@ php artisan --version >/dev/null
 printf '1.0.128\n' > "$root128/VERSION"
 php -r 'require "bootstrap/foodex-autoload.php"; echo FOODEX_DEPENDENCY_RUNTIME, PHP_EOL;' | grep -q legacy-vendor
 printf '1.0.129\n' > "$root128/VERSION"
-echo "PASS: real v1.0.128 UpdateManager applied provenance-verified 1.0.129; PDF/QR healthy; data, env, uploads and vendor preserved; tamper and unsigned packages refused with complete rollback; fail-closed selection verified"
+echo "PASS: published v1.0.128 Setup ZIP (shipped vendor/, no Composer) upgraded by its own UpdateManager to provenance-verified 1.0.129; PDF/QR healthy; data, env, uploads and vendor preserved; tamper and unsigned packages refused with complete rollback; fail-closed selection verified"
