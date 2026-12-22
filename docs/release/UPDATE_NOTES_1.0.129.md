@@ -12,4 +12,4 @@
 
 - Dashboard upgrades authenticate the complete staged runtime **before any 1.0.129 schema migration**; rejected unsigned/tampered packages cannot leave Arkan DDL behind on the installed 1.0.128 MySQL updater.
 
-- The 1.0.129 staged Composer runtime includes PDF fonts generated during CI before its signed runtime lock is created; Dashboard updates run without Composer on the production server.
+- The 1.0.129 staged Composer runtime includes PDF fonts (core Helvetica and Arabic-capable DejaVu families, `target/fonts/<family>/`) generated during CI before its signed runtime lock is created; Dashboard updates run without Composer on the production server.
