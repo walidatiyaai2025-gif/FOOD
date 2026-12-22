@@ -292,7 +292,7 @@ jobs:
             flutter create --platforms=web --project-name foodex_driver_app .
           fi
           flutter pub get
-          flutter build web             --release             --target=lib/preview_main.dart             --base-href="/preview/${{ matrix.app }}/"             --dart-define=FOODEX_API_BASE_URL=https://<scrubbed-url-domain>             --dart-define=FOODEX_PREVIEW_PARENT_ORIGIN=https://<scrubbed-url-domain>             --dart-define=FOODEX_PREVIEW_CONTRACT_VERSION=shared-flutter-v1
+          flutter build web             --release             --target=lib/preview_main.dart             --base-href="/preview/${{ matrix.app }}/"             --dart-define=FOODEX_API_BASE_URL=https://foodex.50sols.com             --dart-define=FOODEX_PREVIEW_PARENT_ORIGIN=https://foodex.50sols.com             --dart-define=FOODEX_PREVIEW_CONTRACT_VERSION=shared-flutter-v1
           test -s build/web/index.html
           test -s build/web/main.dart.js
       - uses: actions/upload-artifact@v4
@@ -613,7 +613,7 @@ jobs:
             --customer-source-commit "$CUSTOMER_SOURCE_COMMIT" \
             --customer-tree-sha "$CUSTOMER_TREE_SHA" \
             --customer-lineage "$CUSTOMER_LINEAGE_MODE" \
-            --api-base-url https://<scrubbed-url-domain> \
+            --api-base-url https://foodex.50sols.com \
             --customer "Release/FOODEX-Customer-$CUSTOMER_VERSION.apk" \
             --driver "Release/FOODEX-Driver-$CURRENT_VERSION.apk" \
             --van "Release/FOODEX-Van-$CURRENT_VERSION.apk" \
