@@ -83,26 +83,29 @@ fi
 
 if [[ "$release_branch" == "true" && "$version_changed" != "true" ]]; then
   # A published release's Dashboard artifact sync is not a second version
-  # promotion. This narrow five-path lane is independently certified by
+  # promotion. This narrow lane is independently certified by
   # release-sync-gate.yml; all other release branches still bump VERSION.
   if [[ "$branch_name" =~ ^release/([0-9]+\.[0-9]+\.[0-9]+)-dashboard-update-sync$ ]] \
     && [[ "${BASH_REMATCH[1]}" == "$current_version" ]]; then
+    # Packages above Git's 100 MB blob limit are registered through a
+    # digest-verified GitHub Release Asset pointer instead of the ZIP bytes.
     expected_paths="$(printf '%s\n' \
       'Release/Updates/FOODEX-Update.files.txt' \
       'Release/Updates/FOODEX-Update.json' \
       'Release/Updates/FOODEX-Update.sha256.txt' \
       'Release/Updates/FOODEX-Update.zip' \
+      'Release/Updates/FOODEX-Update.zip.release-asset.json' \
       'docs/release/RELEASE_REGISTRY.json' | LC_ALL=C sort)"
     actual_paths="$(printf '%s\n' "$changed" | sed '/^$/d' | LC_ALL=C sort -u)"
     # A deterministic generated files index (or checksum) may be byte-identical
-    # across consecutive releases. Enforce the five-path ALLOWLIST, not an exact
-    # five-path delta, while requiring the new package, manifest and registry.
+    # across consecutive releases. Enforce the certified ALLOWLIST, not an exact
+    # delta, while requiring the new package (or pointer), manifest and registry.
     unexpected_paths="$(comm -23 <(printf '%s\n' "$actual_paths") <(printf '%s\n' "$expected_paths"))"
     if [[ -n "$unexpected_paths" ]] \
       || ! grep -Fxq 'Release/Updates/FOODEX-Update.json' <<< "$actual_paths" \
-      || ! grep -Fxq 'Release/Updates/FOODEX-Update.zip' <<< "$actual_paths" \
+      || ! grep -Eq '^Release/Updates/FOODEX-Update\.zip(\.release-asset\.json)?$' <<< "$actual_paths" \
       || ! grep -Fxq 'docs/release/RELEASE_REGISTRY.json' <<< "$actual_paths"; then
-      echo "Dashboard release sync must change package, manifest and registry, and only the five certified generated paths." >&2
+      echo "Dashboard release sync must change package (or release-asset pointer), manifest and registry, and only the certified generated paths." >&2
       exit 1
     fi
     if [[ "${customer_identity%%+*}" != "$current_version" \
@@ -147,11 +150,23 @@ if len(source) != 40 or any(c not in "0123456789abcdef" for c in source):
     raise SystemExit("Dashboard update source_commit must be a full commit SHA.")
 if subprocess.run(["git", "merge-base", "--is-ancestor", source, base], check=False).returncode:
     raise SystemExit("Dashboard update source must be an ancestor of the protected base.")
-digest = hashlib.sha256((root / "Release/Updates/FOODEX-Update.zip").read_bytes()).hexdigest()
+package = root / "Release/Updates/FOODEX-Update.zip"
+pointer_path = root / "Release/Updates/FOODEX-Update.zip.release-asset.json"
+entry = releases[-1]
+if pointer_path.is_file():
+    if package.exists():
+        raise SystemExit("A stale Dashboard package must not coexist with its release-asset pointer.")
+    pointer = json.loads(pointer_path.read_text(encoding="utf-8"))
+    if (pointer.get("schema") != 1 or pointer.get("storage") != "github-release-asset"
+            or pointer.get("name") != "FOODEX-Update.zip" or pointer.get("tag") != f"v{version}"
+            or entry.get("dashboard_update_package") != "Release/Updates/FOODEX-Update.zip.release-asset.json"):
+        raise SystemExit("Dashboard release-asset pointer does not match the registered release.")
+    digest = str(pointer.get("sha256", ""))
+else:
+    digest = hashlib.sha256(package.read_bytes()).hexdigest()
 checksum = (root / "Release/Updates/FOODEX-Update.sha256.txt").read_text(
     encoding="utf-8"
 ).split()
-entry = releases[-1]
 dashboard = manifest.get("dashboard_fields", {})
 if (manifest.get("sha256") != digest
         or not checksum or checksum[0] != digest
