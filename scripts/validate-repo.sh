@@ -21,6 +21,14 @@ python3 scripts/validate_b2b_van_contract_sync.py
 python3 -m unittest discover -s scripts/tests -p 'test_b2b_van_contract_sync.py'
 python3 - <<'PY'
 from pathlib import Path
+import subprocess
+
+# Reject connector-redacted URLs before expensive build and release jobs.
+placeholder = '<scrubbed-' + 'url-domain>'
+scan = subprocess.run(['git', 'grep', '-l', '-F', placeholder, '--', '.', ':!Release'], capture_output=True, text=True)
+if scan.returncode != 1:
+    raise SystemExit('URL integrity check failed (redacted source or scan error): ' + scan.stdout + scan.stderr)
+
 
 workflow = Path(".github/workflows/trial-distribution.yml").read_text(encoding="utf-8")
 fresh_setup = Path("scripts/validate-fresh-setup.sh")
