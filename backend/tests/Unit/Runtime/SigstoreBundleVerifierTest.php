@@ -12,13 +12,15 @@ final class SigstoreBundleVerifierTest extends TestCase
 {
     private const DIGEST = 'aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11';
 
-    private ?string $config = null;
+    /** @var list<string> */
+    private array $configs = [];
 
     protected function tearDown(): void
     {
-        if ($this->config !== null) {
-            @unlink($this->config);
+        foreach ($this->configs as $config) {
+            @unlink($config);
         }
+        $this->configs = [];
     }
 
     private static function opensslErrors(): string
@@ -32,29 +34,37 @@ final class SigstoreBundleVerifierTest extends TestCase
     }
 
     /**
-     * The CSRs must be signed with an explicit SHA-256 digest: without default_md PHP
-     * falls back to a digest that OpenSSL 3 (ubuntu-latest runners) refuses, which made
-     * openssl_csr_new() return false and the exported root PEM null.
+     * PHP's openssl_pkey_new() rejects any key request whose private_key_bits resolves below
+     * its minimum length, for every key type including EC. A custom 'config' without
+     * default_bits resolves it to 0, so the fixture must set default_bits and pass an
+     * explicit private_key_bits. Stale RAND/default-config errors are drained first so a
+     * genuine failure reports its own OpenSSL error.
      *
      * @return array{0:string,1:string,2:OpenSSLAsymmetricKey}
      */
     private function material(string $identity, string $issuer = SigstoreBundleVerifier::GITHUB_ISSUER): array
     {
-        $this->config = (string) tempnam(sys_get_temp_dir(), 'cnf');
-        file_put_contents($this->config, "[req]\ndistinguished_name=dn\ndefault_md=sha256\n[dn]\n"
+        $config = (string) tempnam(sys_get_temp_dir(), 'cnf');
+        $this->configs[] = $config;
+        $written = file_put_contents($config, "[req]\ndistinguished_name=dn\ndefault_md=sha256\ndefault_bits=2048\nprompt=no\n[dn]\nCN=foodex-test\n"
             ."[ca_ext]\nbasicConstraints=critical,CA:true\nkeyUsage=critical,keyCertSign,cRLSign\n"
             ."[leaf_ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\n"
             ."subjectAltName=URI:{$identity}\n1.3.6.1.4.1.57264.1.1=ASN1:UTF8String:{$issuer}\n");
-        $options = ['config' => $this->config, 'digest_alg' => 'sha256'];
-        $keyOptions = $options + ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'];
+        $this->assertNotFalse($written, 'fixture OpenSSL config must be writable');
 
+        $options = ['config' => $config, 'digest_alg' => 'sha256'];
+        $keyOptions = $options + ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1', 'private_key_bits' => 2048];
+
+        self::opensslErrors();
         $rootKey = openssl_pkey_new($keyOptions);
         $this->assertInstanceOf(OpenSSLAsymmetricKey::class, $rootKey, 'root key: '.self::opensslErrors());
+        self::opensslErrors();
         $rootCsr = openssl_csr_new(['commonName' => 'foodex-test-root'], $rootKey, $options);
         $this->assertNotFalse($rootCsr, 'root CSR: '.self::opensslErrors());
         $root = openssl_csr_sign($rootCsr, null, $rootKey, 1, $options + ['x509_extensions' => 'ca_ext']);
         $this->assertNotFalse($root, 'root certificate: '.self::opensslErrors());
 
+        self::opensslErrors();
         $leafKey = openssl_pkey_new($keyOptions);
         $this->assertInstanceOf(OpenSSLAsymmetricKey::class, $leafKey, 'leaf key: '.self::opensslErrors());
         $leafCsr = openssl_csr_new(['commonName' => 'sigstore-intermediate-test'], $leafKey, $options);
