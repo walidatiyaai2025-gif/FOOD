@@ -1,19 +1,20 @@
-# FOODEX 1.0.128 — Native Bag/Carton Sales — Release Notes
+# FOODEX 1.0.129 — Bundled Dependency Runtime — Release Notes
 
 ## Release identity
-- Laravel Dashboard/backend: `1.0.128`.
-- Customer, Driver and Van Android apps: `1.0.128+128`.
-- Base release: `main@ce5a208a4cc2be7b0102410c2440a1e5ec8646fa`, `1.0.127`. Independent of any Arkan branch or ERP connector.
+- Laravel Dashboard/backend: `1.0.129`.
+- Customer, Driver and Van Android apps: `1.0.129+129`.
+- Upgrade path: installed `1.0.128` Dashboards via the existing Dashboard updater. Arkan synchronization and imports remain disabled.
 
-## Business behavior
-- Each same-product selling unit gets its own cart/order row while stock and commercial quotas are checked against their total base bag quantity.
-- Base bag price and carton conversion are managed in the existing catalog product dialog. Carton price derives from the base bag price.
-- A 12-bag carton plus two loose bags counts as 14 bags, retaining invoice and delivery unit snapshots.
-- The user can select mixed selling or full-carton-only policy. Customer cart and Driver delivery UI present selected unit counts correctly. The Van app remains part of the mandatory release set.
+## Changes
+- Production Composer dependencies, PDF fonts and QR libraries are built on GitHub-hosted runners and shipped as `backend/deps-1.0.129/`; `vendor/` is never modified.
+- The runtime lock is signed with GitHub Sigstore keyless build provenance. Activation verifies the DSSE signature, Fulcio certificate chain, GitHub Actions OIDC issuer, the exact Release Factory workflow identity on `main`, and the lock digest, then re-hashes every runtime file.
+- Activation runs only inside an authorized, in-progress Dashboard update for 1.0.129. Any verification or health failure fails the update so the installed updater performs its file and database rollback; the activation pointer is removed.
+- No silent fallback: an installed 1.0.129 with a missing or corrupt runtime pointer refuses to boot instead of loading incompatible 1.0.128 dependencies (`FOODEX_FORCE_LEGACY_VENDOR=1` is an explicit emergency override only).
+
+## Verification before upload
+`gh attestation verify FOODEX-Update-v1.0.129.zip --repo walidatiyaai2025-gif/FOOD --signer-workflow walidatiyaai2025-gif/FOOD/.github/workflows/release-factory.yml`
 
 ## Safety and required proof
 - No main merge or publication before required exact-head checks and independent review.
-- Validate actual Setup ZIP installation and actual Update ZIP migration from 1.0.127, preserving .env, uploads, orders and existing cart rows.
-- Verify package digest and trusted OIDC signature; do not rely on SHA-256 alone. Test rollback/recovery and prevent concurrent updates.
-- APKs, Setup ZIP, Update ZIP, manifest, checksums and provenance must share one verified source SHA.
-- Do not assert that production is upgraded merely because an artifact was built or published.
+- Fresh install from Setup ZIP, actual 1.0.128 to 1.0.129 Dashboard upgrade, tamper refusal and rollback are executed in Release Factory.
+- APKs, Setup ZIP, Update ZIP and provenance share one verified source SHA.
