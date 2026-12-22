@@ -32,6 +32,12 @@ subprocess.run(["php", str(font_builder)], check=True, env=font_env, cwd=str(bac
 font_file = target / "tecnickcom" / "tc-lib-pdf-font" / "target" / "fonts" / "helvetica.json"
 if not font_file.is_file() or font_file.stat().st_size == 0:
     raise RuntimeError("Generated helvetica.json is missing; refusing to attest a broken PDF runtime")
+# Font conversion may install temporary development tools under util/vendor.
+# Generated font files are self-contained; exclude build-only dependencies from
+# the production runtime, its signed lock, and the shipped update ZIP.
+build_only_vendor = font_builder.parent / "vendor"
+if build_only_vendor.is_dir():
+    shutil.rmtree(build_only_vendor)
 installed = json.loads((target / "composer" / "installed.json").read_text())
 packages = installed.get("packages", installed)
 exts = sorted({r[4:] for p in packages for r in (p.get("require") or {}) if r.startswith("ext-")}
