@@ -22,9 +22,86 @@ final class DependencyRuntime
         private readonly string $phpBinary = PHP_BINARY,
     ) {}
 
+    /** Application instance bound to the installed release and its shipped Sigstore trust root. */
+    public static function forApplication(): self
+    {
+        $base = base_path();
+        $version = trim((string) @file_get_contents(dirname($base).'/VERSION'));
+        $dir = $base.'/deps-'.$version;
+
+        return new self($base, static function (string $lockPath) use ($dir): array {
+            $root = (string) @file_get_contents($dir.'/sigstore-trusted-root.jsonl');
+            $bundle = (string) @file_get_contents($dir.'/runtime.lock.sigstore.json');
+            if ($root === '' || $bundle === '') {
+                throw new RuntimeException('Runtime provenance bundle or Sigstore trusted root is missing.');
+            }
+
+            return SigstoreBundleVerifier::fromTrustedRootJsonl($root)->verify($bundle, (string) hash_file('sha256', $lockPath));
+        });
+    }
+
     public function pointerPath(): string
     {
         return $this->basePath.'/storage/app/system/dependency-runtime.json';
+    }
+
+    private function installedVersion(): string
+    {
+        return trim((string) @file_get_contents(dirname($this->basePath).'/VERSION'));
+    }
+
+    /**
+     * Activation record for the installed release, or null when this release has no bundled runtime.
+     * A recorded failed activation is fatal for the health check.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function pin(): ?array
+    {
+        $status = json_decode((string) @file_get_contents($this->basePath.'/storage/app/system/dependency-runtime-status.json'), true);
+        if (! is_array($status) || ($status['version'] ?? null) !== $this->installedVersion()) {
+            return null;
+        }
+        $state = (string) ($status['state'] ?? 'pending');
+        if ($state === 'active') {
+            return $status;
+        }
+        if ($state === 'pending') {
+            return null;
+        }
+
+        throw new RuntimeException('Bundled dependency runtime activation state is '.$state.'.');
+    }
+
+    /**
+     * Asserts the activated runtime is consistent: pointer bound to the installed version and
+     * the runtime lock still hashing to the activated value. Never activates outside the updater.
+     */
+    public function activatePinned(): void
+    {
+        $pointer = $this->activePointer();
+        if (($pointer['app_version'] ?? null) !== $this->installedVersion()) {
+            throw new RuntimeException('Dependency runtime pointer does not belong to the installed release.');
+        }
+        $directory = (string) ($pointer['directory'] ?? '');
+        if (preg_match('/^deps-[0-9]+\.[0-9]+\.[0-9]+$/', $directory) !== 1) {
+            throw new RuntimeException('Dependency runtime pointer is corrupt.');
+        }
+        $lock = $this->basePath.'/'.$directory.'/runtime.lock.json';
+        if (! is_file($lock) || ! hash_equals((string) ($pointer['lock_sha256'] ?? ''), (string) hash_file('sha256', $lock))) {
+            throw new RuntimeException('Dependency runtime lock no longer matches its activation pointer.');
+        }
+    }
+
+    /** @return array<string,mixed> */
+    public function activePointer(): array
+    {
+        $pointer = json_decode((string) @file_get_contents($this->pointerPath()), true);
+        if (! is_array($pointer)) {
+            throw new RuntimeException('Dependency runtime activation pointer is missing.');
+        }
+
+        return $pointer;
     }
 
     /**
