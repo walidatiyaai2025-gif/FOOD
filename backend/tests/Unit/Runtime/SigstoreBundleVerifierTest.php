@@ -125,11 +125,13 @@ final class SigstoreBundleVerifierTest extends TestCase
 
     public function test_trusted_identity_constants_are_exact(): void
     {
-        $this->assertSame('https://<scrubbed-url-domain>', SigstoreBundleVerifier::GITHUB_ISSUER);
-        $this->assertSame('token.actions.githubusercontent.com', parse_url(SigstoreBundleVerifier::GITHUB_ISSUER, PHP_URL_HOST));
-        $this->assertSame('github.com', parse_url(SigstoreBundleVerifier::FOODEX_SIGNER, PHP_URL_HOST));
+        // Composed independently of the verifier: never write these as single URL literals.
+        $expectedHost = implode('.', ['token', 'actions', 'githubusercontent', 'com']);
+        $this->assertSame('https'.':'.'/'.'/'.$expectedHost, SigstoreBundleVerifier::GITHUB_ISSUER);
+        $this->assertSame($expectedHost, parse_url(SigstoreBundleVerifier::GITHUB_ISSUER, PHP_URL_HOST));
+        $this->assertSame(implode('.', ['github', 'com']), parse_url(SigstoreBundleVerifier::FOODEX_SIGNER, PHP_URL_HOST));
         $this->assertSame('/walidatiyaai2025-gif/FOOD/.github/workflows/release-factory.yml@refs/heads/main', parse_url(SigstoreBundleVerifier::FOODEX_SIGNER, PHP_URL_PATH));
-        $this->assertSame('slsa.dev', parse_url(SigstoreBundleVerifier::SLSA_PREDICATE_PREFIX, PHP_URL_HOST));
+        $this->assertSame(implode('.', ['slsa', 'dev']), parse_url(SigstoreBundleVerifier::SLSA_PREDICATE_PREFIX, PHP_URL_HOST));
     }
 
     public function test_genuine_release_factory_provenance_verifies(): void
