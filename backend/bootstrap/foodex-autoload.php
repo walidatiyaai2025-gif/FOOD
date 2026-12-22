@@ -44,7 +44,13 @@
 
             return;
         }
-        if ((string) $pointer['app_version'] !== $version) {
+        // 1.0.130 intentionally has the exact same Composer requirements as
+        // 1.0.129. Retain the signed 129 activation pointer rather than mutating
+        // storage during an update (which the installed updater cannot roll back).
+        $carryForward = $version === '1.0.130'
+            && $pointer['app_version'] === '1.0.129'
+            && $pointer['directory'] === 'deps-1.0.129';
+        if ((string) $pointer['app_version'] !== $version && ! $carryForward) {
             $useLegacy('pointer belongs to '.$pointer['app_version'].', installed '.$version);
 
             return;
@@ -66,7 +72,9 @@
     }
 
     $status = json_decode((string) @file_get_contents($system.'/dependency-runtime-status.json'), true);
-    if (is_array($status) && ($status['version'] ?? null) === $version && ($status['state'] ?? 'pending') !== 'pending') {
+    if (is_array($status) && (($status['version'] ?? null) === $version
+            || ($version === '1.0.130' && ($status['version'] ?? null) === '1.0.129'))
+        && ($status['state'] ?? 'pending') !== 'pending') {
         $refuse('activation state is '.$status['state'].' but no pointer exists');
 
         return;

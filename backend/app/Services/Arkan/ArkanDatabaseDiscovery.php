@@ -30,10 +30,10 @@ final class ArkanDatabaseDiscovery
         }
 
         $pdo = new PDO(
-            "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate=no;LoginTimeout=5",
+            "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate=yes;LoginTimeout=5",
             (string) ($connection['username'] ?? ''),
             (string) ($connection['password'] ?? ''),
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 8],
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::SQLSRV_ATTR_QUERY_TIMEOUT => 8],
         );
 
         $identity = $pdo->query('SELECT DB_NAME() AS name')->fetch(PDO::FETCH_ASSOC);

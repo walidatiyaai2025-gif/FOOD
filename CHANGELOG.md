@@ -1,3 +1,10 @@
+## 1.0.130 - Arkan integration release candidate (#4445)
+
+- Add guarded Arkan ingestion, operational previews, reconciliation and local materialization.
+- Map representatives to pending-contact driver identities, support scoped driver phone login, and record blocked outbound order intents.
+- Preserve the v1.0.129 authenticated dependency runtime across upgrades; gate acceptance on real published v1.0.129 baselines and release validation.
+- Production materialization and source writes remain gated pending verified operational acceptance.
+
 ## 1.0.129 - Bundled Composer runtime and Arkan Database Discovery
 
 - Dashboard Update ZIPs now deliver a CI-built, audited, hash-locked Composer runtime (`backend/deps-1.0.129/`) that the installed 1.0.128 updater can transport without weakening `vendor/` protection.

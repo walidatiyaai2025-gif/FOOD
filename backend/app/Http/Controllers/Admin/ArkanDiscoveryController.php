@@ -23,7 +23,7 @@ final class ArkanDiscoveryController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User && $user->hasRole('SUPER_ADMIN') && $user->is_active, 403);
         $input = $request->validate(['environment' => ['required', 'in:local,production']]);
-        abort_unless(config('arkan.allow_real_source_trials', false), 403);
+        abort_unless(app()->environment('local') || config('arkan.allow_real_source_trials', false), 403);
 
         $connection = $settings->connection($input['environment']);
         try {

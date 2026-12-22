@@ -14,6 +14,11 @@ use App\Domain\WhatsApp\StateManager;
 use App\Domain\WhatsApp\TransportRetryService;
 use App\Enterprise\Scheduling\EnterpriseSchedulerAdapter;
 use App\Models\User;
+use App\Services\Arkan\ArkanConvergence;
+use App\Services\Arkan\ArkanCurrentStockSync;
+use App\Services\Arkan\ArkanOperationalSync;
+use App\Services\Arkan\ArkanReferenceSync;
+use App\Services\Arkan\ArkanRepresentativeDriverProjection;
 use App\Services\Arkan\ArkanSyncScheduleService;
 use App\Services\B2BVanFulfillmentCutoverService;
 use App\Services\B2BVanFulfillmentMigrationAudit;
@@ -21,6 +26,8 @@ use App\Services\FlashOfferNotificationDispatcher;
 use App\Services\FlashOfferService;
 use App\Services\NotificationCampaignDispatcher;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('foodex:arkan-dispatch-due', function (ArkanSyncScheduleService $schedules): int {
@@ -356,3 +363,99 @@ Artisan::command(
 )->purpose('Safely cut over open B2B fulfillment from Driver to Van with snapshots and rollback.');
 
 require __DIR__.'/legacy_import.php';
+
+if (app()->environment('local')) {
+    Artisan::command('foodex:arkan-representative-drivers', function (ArkanRepresentativeDriverProjection $sync): int {
+        $this->line(json_encode($sync->synchronize(), JSON_THROW_ON_ERROR));
+
+        return 0;
+    })->purpose('Provision pending native driver accounts without fabricated telephone numbers.');
+
+    Artisan::command('foodex:arkan-preview-customers', function (): int {
+        $once = true;
+        require base_path('app/Services/Arkan/local-customers-cycle.php');
+
+        return 0;
+    });
+    Artisan::command('foodex:arkan-preview-delta', function (): int {
+        $once = true;
+        require base_path('app/Services/Arkan/local-delta-cycle.php');
+
+        return 0;
+    });
+    Schedule::command('foodex:arkan-preview-customers')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(2);
+    Schedule::command('foodex:arkan-preview-delta')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(2);
+
+    Artisan::command('foodex:arkan-operational {--seed} {--seed-history} {--enable} {--disable} {--status} {--retry-errors} {--retry-review} {--limit=100} {--drain} {--partition=0} {--partitions=1}', function (ArkanOperationalSync $sync, ArkanConvergence $state): int {
+        if ($this->option('disable')) {
+            $state->save('operational.control', ['enabled' => false]);
+            $this->info('Operational synchronization disabled');
+
+            return 0;
+        }
+        if ($this->option('seed')) {
+            $sync->seed();
+        } if ($this->option('seed-history')) {
+            $this->info('Queued history: '.$sync->seedHistory());
+        }
+        if ($this->option('enable')) {
+            $sync->seed();
+            $sync->seedHistory();
+            $state->save('operational.control', ['enabled' => true]);
+            $this->info('Operational synchronization enabled locally');
+        }
+        if ($this->option('retry-errors') || $this->option('retry-review')) {
+            $statuses = [];
+            if ($this->option('retry-errors')) {
+                $statuses[] = 'error';
+            }if ($this->option('retry-review')) {
+                $statuses[] = 'review';
+            }
+            DB::table('arkan_operational_jobs')->whereIn('status', $statuses)->update(['status' => 'pending', 'reason' => null, 'updated_at' => now()]);
+        }
+        if ($this->option('status')) {
+            $this->line(json_encode(['control' => $state->state('operational.control'), 'jobs' => $sync->health()], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+
+            return 0;
+        }
+        if (! ($state->state('operational.control')['enabled'] ?? false)) {
+            $this->warn('Operational sync is disabled. Use --enable after a complete snapshot.');
+
+            return 0;
+        }
+        do {
+            $r = $sync->run((int) $this->option('limit'), (int) $this->option('partition'), (int) $this->option('partitions'));
+            $this->line(json_encode($r));
+            if ($r['waiting'] ?? false) {
+                sleep(2);
+            }
+        } while ($this->option('drain') && ($r['remaining'] ?? 0) > 0 && ! ($r['busy'] ?? false));
+
+        return 0;
+    })->purpose('Apply mapped local Arkan history without sending writes to Arkan.');
+    Schedule::command('foodex:arkan-operational --limit=100')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(10)->when(fn () => ! Cache::has('arkan.operational.initial_drain'));
+
+    Artisan::command('foodex:arkan-reference {--accounting} {--history}', function (ArkanReferenceSync $sync): int {
+        $tables = $this->option('history') ? ['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'] : ($this->option('accounting') ? ['wh_PrTransDtls', 'gl_TempEntryHeader', 'gl_TempEntryDetails'] : ['wh_Items', 'wh_CustomerItemsPrice', 'wh_ItemBarCodes', 'wh_SalesReps', 'wh_Stores', 'wh_PriceTypes', 'wh_PrTransTypes', 'wh_TransTypes', 'gl_Currencys']);
+        $this->line(json_encode($sync->run($tables), JSON_PRETTY_PRINT));
+
+        return 0;
+    });
+    Schedule::command('foodex:arkan-reference')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(5);
+    Schedule::command('foodex:arkan-reference --history')->dailyAt('01:00')->runInBackground()->withoutOverlapping(120);
+    Schedule::command('foodex:arkan-reference --accounting')->dailyAt('02:15')->runInBackground()->withoutOverlapping(120);
+
+    Artisan::command('foodex:arkan-current-stock', function (ArkanCurrentStockSync $sync): int {
+        $this->line(json_encode($sync->run()));
+
+        return 0;
+    });
+    Schedule::command('foodex:arkan-current-stock')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(4);
+
+    Artisan::command('foodex:arkan-customer-outbox-scan', function (ArkanConvergence $engine): int {
+        $this->line(json_encode($engine->scanNativeCustomers()));
+
+        return 0;
+    });
+    Schedule::command('foodex:arkan-customer-outbox-scan')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(2);
+}

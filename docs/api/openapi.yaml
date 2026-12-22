@@ -3477,7 +3477,7 @@ components:
       properties:
         email:
           type: string
-          format: email
+          description: Email address, or a registered Arkan driver phone number for the Driver app only.
         password:
           type: string
           format: password

@@ -16,6 +16,40 @@ class AuthFoundationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_mapped_arkan_driver_can_use_phone_but_other_apps_cannot(): void
+    {
+        $this->seed(CoreReferenceSeeder::class);
+        $user = User::query()->create([
+            'name' => 'Synthetic Arkan driver',
+            'email' => 'synthetic-arkan-driver@drivers.invalid',
+            'phone_e164' => '+201009876543',
+            'password' => Hash::make('correct-password'),
+            'locale' => 'ar',
+            'is_active' => true,
+        ]);
+        $user->roles()->attach(Role::query()->where('code', 'B2B_DRIVER')->firstOrFail());
+        $driver = Driver::query()->create([
+            'user_id' => $user->id, 'driver_type' => 'b2b',
+            'is_available' => true, 'is_active' => true,
+        ]);
+        DB::table('legacy_import_mappings')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_SalesReps',
+            'source_key' => '987654', 'target_table' => 'drivers', 'target_id' => $driver->id,
+            'source_hash' => str_repeat('a', 64), 'metadata' => '{}',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->postJson('/api/v1/auth/login', [
+            'email' => '201009876543', 'password' => 'correct-password', 'app' => 'driver',
+        ])->assertOk()->assertJsonPath('user.driver_scope.driver_id', $driver->id);
+        $this->postJson('/api/v1/auth/login', [
+            'email' => '+201009876543', 'password' => 'correct-password', 'app' => 'customer',
+        ])->assertUnprocessable();
+        $driver->update(['is_active' => false]);
+        $this->postJson('/api/v1/auth/login', [
+            'email' => '+201009876543', 'password' => 'correct-password', 'app' => 'driver',
+        ])->assertUnprocessable();
+    }
+
     public function test_active_user_can_login_view_profile_and_logout(): void
     {
         $user = User::query()->create([
