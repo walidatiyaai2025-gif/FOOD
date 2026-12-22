@@ -230,7 +230,7 @@ class PublishedDashboardSyncPolicyTest(unittest.TestCase):
             changed_head = self._git(repo, "rev-parse", "HEAD")
             outside = self._validate(repo, base, changed_head, branch)
             self.assertNotEqual(0, outside.returncode)
-            self.assertIn("only the five certified generated paths", outside.stderr)
+            self.assertIn("only the certified generated paths", outside.stderr)
 
             self._git(repo, "reset", "--hard", head)
             hashfile = repo / "Release/Updates/FOODEX-Update.sha256.txt"

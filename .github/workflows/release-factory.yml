@@ -724,39 +724,11 @@ jobs:
         shell: bash
         run: |
           test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Publication is only allowed from refs/heads/main."; exit 1; }
-      - name: Publish generated bundle branch
-        if: ${{ github.event_name == 'push' || inputs.publish }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          generated_branch="release/221-generated-trial-bundle"
-          stage="$(mktemp -d)"
-          cp -a Release/. "$stage/"
-          # Release assembly intentionally mutates tracked and ignored files in
-          # the current checkout. Preserve the validated bundle outside the
-          # worktree, then restore a clean source checkout before switching to
-          # the generated distribution branch.
-          git reset --hard "$SOURCE_COMMIT"
-          git clean -fdx Release
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin "refs/heads/$generated_branch" >/dev/null 2>&1; then
-            git fetch origin "$generated_branch"
-            git switch -C "$generated_branch" "origin/$generated_branch"
-          else
-            git switch -C "$generated_branch" "$SOURCE_COMMIT"
-          fi
-          rm -rf Release
-          mkdir -p Release
-          cp -a "$stage/." Release/
-          git add -f Release
-          if git diff --cached --quiet; then
-            echo "Generated distribution branch already matches this release."
-          else
-            git commit -m "release: refresh FOODEX $CURRENT_VERSION factory distribution"
-            git push origin "HEAD:refs/heads/$generated_branch"
-          fi
 
+      # GitHub Release Assets are the authoritative store for every artifact
+      # (assets may exceed Git's 100 MB blob limit). Publish them first; Git
+      # distribution branches then carry verified release-asset pointers for
+      # any artifact too large for Git (GH001).
       - name: Publish immutable GitHub Release
         if: ${{ github.event_name == 'push' || inputs.publish }}
         shell: bash
@@ -796,6 +768,93 @@ jobs:
             Release/RELEASE_NOTES.md \
             --clobber
 
+      - name: Verify published release assets are downloadable and byte-identical
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$CURRENT_VERSION"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
+            --jq '.assets[] | [.name, .digest] | @tsv' > "$RUNNER_TEMP/release-assets.tsv"
+          check="$RUNNER_TEMP/asset-check"
+          mkdir -p "$check"
+          for name in "FOODEX-Setup-v$CURRENT_VERSION.zip" "FOODEX-Update-v$CURRENT_VERSION.zip" FOODEX-Update.zip FOODEX-Laravel-Setup.zip; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$check" --clobber
+          done
+          python3 - "$check" "$RUNNER_TEMP/release-assets.tsv" <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+          check, tsv = Path(sys.argv[1]), Path(sys.argv[2])
+          published = dict(line.split("\t", 1) for line in tsv.read_text().splitlines() if line.strip())
+          local = {p.name: p for p in Path("Release").rglob("*") if p.is_file()}
+          for asset in sorted(check.iterdir()):
+              digest = "sha256:" + hashlib.sha256(asset.read_bytes()).hexdigest()
+              built = "sha256:" + hashlib.sha256(local[asset.name].read_bytes()).hexdigest()
+              if not (digest == built == published.get(asset.name)):
+                  raise SystemExit(f"{asset.name}: downloaded {digest}, built {built}, published {published.get(asset.name)}")
+              print(f"{asset.name}: {asset.stat().st_size} bytes {digest}")
+          PY
+          for artifact in "$check"/*.zip; do
+            unzip -tq "$artifact"
+            gh attestation verify "$artifact" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-factory.yml" \
+              --deny-self-hosted-runners
+          done
+
+      - name: Publish generated bundle branch
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          generated_branch="release/221-generated-trial-bundle"
+          full="$(mktemp -d)"
+          stage="$(mktemp -d)"
+          tools="$(mktemp -d)"
+          cp -a Release/. "$full/"
+          cp -a Release/. "$stage/"
+          cp scripts/release-asset-pointers.py "$tools/"
+          echo "RELEASE_STAGE=$full" >> "$GITHUB_ENV"
+          echo "RELEASE_TOOLS=$tools" >> "$GITHUB_ENV"
+          # Git rejects blobs over 100 MB (GH001). Artifacts above the safe limit
+          # are already published as GitHub Release Assets; replace them in the
+          # Git mirror with pointers verified against the published digests.
+          python3 "$tools/release-asset-pointers.py" externalize "$stage" \
+            --repo "$GITHUB_REPOSITORY" --tag "v$CURRENT_VERSION" \
+            --assets "$RUNNER_TEMP/release-assets.tsv"
+          # Release assembly intentionally mutates tracked and ignored files in
+          # the current checkout. Preserve the validated bundle outside the
+          # worktree, then restore a clean source checkout before switching to
+          # the generated distribution branch.
+          git reset --hard "$SOURCE_COMMIT"
+          git clean -fdx Release
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "refs/heads/$generated_branch" >/dev/null 2>&1; then
+            git fetch origin "$generated_branch"
+            git switch -C "$generated_branch" "origin/$generated_branch"
+          else
+            git switch -C "$generated_branch" "$SOURCE_COMMIT"
+          fi
+          rm -rf Release
+          mkdir -p Release
+          cp -a "$stage/." Release/
+          git add -A -f Release
+          if git diff --cached --quiet; then
+            echo "Generated distribution branch already matches this release."
+          else
+            git commit -m "release: refresh FOODEX $CURRENT_VERSION factory distribution"
+            git push origin "HEAD:refs/heads/$generated_branch"
+          fi
+          # Leave a clean source checkout; later steps read the exact validated
+          # bundle from $RELEASE_STAGE.
+          git switch --detach "$SOURCE_COMMIT"
+          git reset --hard "$SOURCE_COMMIT"
+          git clean -fdx Release
+
       - name: Synchronize Dashboard update through protected main
         if: ${{ github.event_name == 'push' || inputs.publish }}
         shell: bash
@@ -804,12 +863,23 @@ jobs:
         run: |
           set -euo pipefail
           sync_branch="release/${CURRENT_VERSION}-dashboard-update-sync"
+          src="${RELEASE_STAGE:?}"
           stage="$(mktemp -d)"
           mkdir -p "$stage/Updates"
-          cp -a Release/Updates/FOODEX-Update.zip "$stage/Updates/"
-          cp -a Release/Updates/FOODEX-Update.json "$stage/Updates/"
-          cp -a Release/Updates/FOODEX-Update.sha256.txt "$stage/Updates/"
-          cp -a Release/Updates/FOODEX-Update.files.txt "$stage/Updates/"
+          cp -a "$src/Updates/FOODEX-Update.zip" "$stage/Updates/"
+          cp -a "$src/Updates/FOODEX-Update.json" "$stage/Updates/"
+          cp -a "$src/Updates/FOODEX-Update.sha256.txt" "$stage/Updates/"
+          cp -a "$src/Updates/FOODEX-Update.files.txt" "$stage/Updates/"
+          UPDATE_SHA="$(sha256sum "$stage/Updates/FOODEX-Update.zip" | awk '{print $1}')"
+          # Packages above Git's blob limit stay in the published GitHub Release
+          # and are registered on main through a digest-verified pointer.
+          python3 "$RELEASE_TOOLS/release-asset-pointers.py" externalize "$stage/Updates" \
+            --repo "$GITHUB_REPOSITORY" --tag "v$CURRENT_VERSION" \
+            --assets "$RUNNER_TEMP/release-assets.tsv"
+          package_path="Release/Updates/FOODEX-Update.zip"
+          if [[ -f "$stage/Updates/FOODEX-Update.zip.release-asset.json" ]]; then
+            package_path="Release/Updates/FOODEX-Update.zip.release-asset.json"
+          fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -824,15 +894,16 @@ jobs:
           fi
 
           mkdir -p Release/Updates
+          rm -f Release/Updates/FOODEX-Update.zip Release/Updates/FOODEX-Update.zip.release-asset.json
           cp -a "$stage/Updates/." Release/Updates/
 
-          UPDATE_SHA="$(sha256sum Release/Updates/FOODEX-Update.zip | awk '{print $1}')"
-          UPDATE_SHA="$UPDATE_SHA" python3 - <<'PY'
+          UPDATE_SHA="$UPDATE_SHA" PACKAGE_PATH="$package_path" python3 - <<'PY'
           import json, os
           from pathlib import Path
 
           version=os.environ["CURRENT_VERSION"]
           update_sha=os.environ["UPDATE_SHA"]
+          package_path=os.environ["PACKAGE_PATH"]
           source_commit=os.environ["SOURCE_COMMIT"]
           build_number=os.environ["MOBILE_BUILD_NUMBER"]
           customer_identity=f"{os.environ['CUSTOMER_VERSION']}+{os.environ['CUSTOMER_BUILD_NUMBER']}"
@@ -845,6 +916,10 @@ jobs:
               raise SystemExit(f"Dashboard target_version {manifest.get('target_version')} != {version}")
           if manifest.get("sha256") != update_sha:
               raise SystemExit("Dashboard package SHA does not match manifest")
+          if package_path.endswith(".release-asset.json"):
+              pointer=json.loads(Path(package_path).read_text(encoding="utf-8"))
+              if pointer.get("sha256") != update_sha or pointer.get("name") != manifest.get("package"):
+                  raise SystemExit("Release-asset pointer does not match the Dashboard package")
           previous=manifest.get("minimum_current_version")
 
           existing=[entry for entry in registry["releases"] if entry.get("version") == version]
@@ -871,7 +946,7 @@ jobs:
                   "registration": "generated-release",
                   "release_notes": notes,
                   "dashboard_update_manifest": "Release/Updates/FOODEX-Update.json",
-                  "dashboard_update_package": "Release/Updates/FOODEX-Update.zip",
+                  "dashboard_update_package": package_path,
                   "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
                   "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
                   "dashboard_update_sha256": update_sha,
@@ -885,12 +960,8 @@ jobs:
           registry_path.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
           PY
 
-          git add -f \
-            Release/Updates/FOODEX-Update.zip \
-            Release/Updates/FOODEX-Update.json \
-            Release/Updates/FOODEX-Update.sha256.txt \
-            Release/Updates/FOODEX-Update.files.txt \
-            docs/release/RELEASE_REGISTRY.json
+          git add -A -f Release/Updates
+          git add -f docs/release/RELEASE_REGISTRY.json
 
           if git diff --cached --quiet; then
             echo "main already contains the validated FOODEX $CURRENT_VERSION Dashboard update."

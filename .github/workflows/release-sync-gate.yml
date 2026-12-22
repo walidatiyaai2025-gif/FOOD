@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - 'Release/Updates/FOODEX-Update.zip'
+      - 'Release/Updates/FOODEX-Update.zip.release-asset.json'
       - 'Release/Updates/FOODEX-Update.json'
       - 'Release/Updates/FOODEX-Update.sha256.txt'
       - 'Release/Updates/FOODEX-Update.files.txt'
@@ -74,6 +75,7 @@ jobs:
           changed=subprocess.check_output(["git","diff","--name-only",base,head], text=True).splitlines()
           allowed={
               "Release/Updates/FOODEX-Update.zip",
+              "Release/Updates/FOODEX-Update.zip.release-asset.json",
               "Release/Updates/FOODEX-Update.json",
               "Release/Updates/FOODEX-Update.sha256.txt",
               "Release/Updates/FOODEX-Update.files.txt",
@@ -87,18 +89,46 @@ jobs:
           print("Release sync changed paths:", ", ".join(changed))
           PY
 
+      - name: Resolve Dashboard package bytes (Git or published release asset)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          package="Release/Updates/FOODEX-Update.zip"
+          pointer="$package.release-asset.json"
+          if [[ -f "$pointer" ]]; then
+            test ! -e "$package" || { echo "::error::$package must not coexist with its release-asset pointer."; exit 1; }
+            asset_dir="$RUNNER_TEMP/release-asset"
+            mkdir -p "$asset_dir"
+            gh release download "v$version" --repo "$GITHUB_REPOSITORY" \
+              --pattern FOODEX-Update.zip --dir "$asset_dir" --clobber
+            package="$asset_dir/FOODEX-Update.zip"
+            python3 - "$pointer" "$package" "$version" <<'PY'
+          import hashlib, json, sys
+          pointer = json.load(open(sys.argv[1], encoding="utf-8"))
+          data = open(sys.argv[2], "rb").read()
+          if (pointer.get("schema") != 1 or pointer.get("storage") != "github-release-asset"
+                  or pointer.get("name") != "FOODEX-Update.zip" or pointer.get("tag") != "v" + sys.argv[3]
+                  or pointer.get("bytes") != len(data)
+                  or pointer.get("sha256") != hashlib.sha256(data).hexdigest()):
+              raise SystemExit("Published release asset does not match the release-asset pointer")
+          print("Release-asset pointer verified against downloaded bytes")
+          PY
+          fi
+          echo "DASHBOARD_PACKAGE=$package" >> "$GITHUB_ENV"
+
       - name: Verify update package and manifest
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib, json, re
+          import hashlib, json, os, re
           from pathlib import Path
 
           root=Path("Release/Updates")
           manifest=json.loads((root/"FOODEX-Update.json").read_text(encoding="utf-8"))
           version=Path("VERSION").read_text(encoding="utf-8").strip()
-          package=root/"FOODEX-Update.zip"
+          package=Path(os.environ["DASHBOARD_PACKAGE"])
           files_manifest=root/"FOODEX-Update.files.txt"
           hash_file=root/"FOODEX-Update.sha256.txt"
 
@@ -122,7 +152,7 @@ jobs:
               raise SystemExit("FOODEX-Update.sha256.txt does not match package")
           print(f"Validated FOODEX {version} Dashboard update: {digest}")
           PY
-          unzip -tq Release/Updates/FOODEX-Update.zip
+          unzip -tq "$DASHBOARD_PACKAGE"
 
       - name: Validate release registry publication
         shell: bash
@@ -149,7 +179,7 @@ jobs:
             --jq '.assets[] | [.name, .digest] | @tsv' > /tmp/release-assets.tsv
 
           python3 - <<'PY'
-          import hashlib
+          import hashlib, os
           from pathlib import Path
 
           expected={}
@@ -158,7 +188,7 @@ jobs:
               expected[name]=digest
 
           paths=[
-              Path("Release/Updates/FOODEX-Update.zip"),
+              Path(os.environ["DASHBOARD_PACKAGE"]),
               Path("Release/Updates/FOODEX-Update.json"),
               Path("Release/Updates/FOODEX-Update.sha256.txt"),
               Path("Release/Updates/FOODEX-Update.files.txt"),
