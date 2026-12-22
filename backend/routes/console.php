@@ -431,6 +431,8 @@ if (app()->environment('local')) {
 }
 
 $arkanReadAllowed = fn () => app(ArkanOperationalAccess::class)->canRead();
+// Disabled integrations and web heartbeat must not hold schedule:run open for a minute.
+$arkanFrequency = app()->runningInConsole() && (app()->environment('local') || (config('arkan.allow_real_source_trials', false) && config('arkan.allow_operational_reads', false))) ? 'everyFifteenSeconds' : 'everyMinute';
 
 Artisan::command('foodex:arkan-preview-customers', function (ArkanReferenceSync $sync): int {
     $this->line(json_encode($sync->run(['wh_Customers']), JSON_THROW_ON_ERROR));
@@ -442,8 +444,8 @@ Artisan::command('foodex:arkan-preview-delta', function (ArkanLivePreviewSync $s
 
     return 0;
 });
-Schedule::command('foodex:arkan-preview-customers')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(2)->when($arkanReadAllowed);
-Schedule::command('foodex:arkan-preview-delta')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(2)->when($arkanReadAllowed);
+Schedule::command('foodex:arkan-preview-customers')->{$arkanFrequency}()->runInBackground()->withoutOverlapping(2)->when($arkanReadAllowed);
+Schedule::command('foodex:arkan-preview-delta')->{$arkanFrequency}()->runInBackground()->withoutOverlapping(2)->when($arkanReadAllowed);
 
 Artisan::command('foodex:arkan-reference {--accounting} {--history}', function (ArkanReferenceSync $sync): int {
     $tables = $this->option('history') ? ['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'] : ($this->option('accounting') ? ['wh_PrTransDtls', 'gl_TempEntryHeader', 'gl_TempEntryDetails'] : ['wh_Items', 'wh_CustomerItemsPrice', 'wh_ItemBarCodes', 'wh_SalesReps', 'wh_Stores', 'wh_PriceTypes', 'wh_PrTransTypes', 'wh_TransTypes', 'gl_Currencys']);
@@ -451,7 +453,7 @@ Artisan::command('foodex:arkan-reference {--accounting} {--history}', function (
 
     return 0;
 });
-Schedule::command('foodex:arkan-reference')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(5)->when($arkanReadAllowed);
+Schedule::command('foodex:arkan-reference')->{$arkanFrequency}()->runInBackground()->withoutOverlapping(5)->when($arkanReadAllowed);
 Schedule::command('foodex:arkan-reference --history')->dailyAt('01:00')->runInBackground()->withoutOverlapping(120)->when($arkanReadAllowed);
 Schedule::command('foodex:arkan-reference --accounting')->dailyAt('02:15')->runInBackground()->withoutOverlapping(120)->when($arkanReadAllowed);
 
@@ -460,4 +462,4 @@ Artisan::command('foodex:arkan-current-stock', function (ArkanCurrentStockSync $
 
     return 0;
 });
-Schedule::command('foodex:arkan-current-stock')->everyFifteenSeconds()->runInBackground()->withoutOverlapping(4)->when($arkanReadAllowed);
+Schedule::command('foodex:arkan-current-stock')->{$arkanFrequency}()->runInBackground()->withoutOverlapping(4)->when($arkanReadAllowed);
