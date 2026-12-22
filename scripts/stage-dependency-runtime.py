@@ -17,6 +17,27 @@ if target.exists():
 env = dict(os.environ, COMPOSER_VENDOR_DIR=str(target))
 subprocess.run(["composer", "install", "--working-dir", str(backend), "--no-dev", "--prefer-dist",
                 "--optimize-autoloader", "--no-interaction", "--no-progress", "--no-scripts"], check=True, env=env)
+# The immutable update runtime is staged with --no-scripts, so Composer's
+# post-autoload-dump font generation does not run here. TCPDF 7 needs the
+# generated helvetica.json (and other fonts) inside THIS dependency directory.
+# Build them in CI before hashing and attesting runtime.lock.json. Never
+# overwrite the staged Composer vendor directory with the font utility's
+# separate Composer install for its build-only dependencies.
+font_builder = target / "tecnickcom" / "tc-lib-pdf-font" / "util" / "build_fonts.php"
+if not font_builder.is_file():
+    raise RuntimeError("TCPDF font generator is missing from the staged runtime")
+font_env = dict(os.environ)
+font_env.pop("COMPOSER_VENDOR_DIR", None)
+subprocess.run(["php", str(font_builder)], check=True, env=font_env, cwd=str(backend))
+font_file = target / "tecnickcom" / "tc-lib-pdf-font" / "target" / "fonts" / "helvetica.json"
+if not font_file.is_file() or font_file.stat().st_size == 0:
+    raise RuntimeError("Generated helvetica.json is missing; refusing to attest a broken PDF runtime")
+# Font conversion may install temporary development tools under util/vendor.
+# Generated font files are self-contained; exclude build-only dependencies from
+# the production runtime, its signed lock, and the shipped update ZIP.
+build_only_vendor = font_builder.parent / "vendor"
+if build_only_vendor.is_dir():
+    shutil.rmtree(build_only_vendor)
 installed = json.loads((target / "composer" / "installed.json").read_text())
 packages = installed.get("packages", installed)
 exts = sorted({r[4:] for p in packages for r in (p.get("require") or {}) if r.startswith("ext-")}
