@@ -36,9 +36,10 @@ final class DependencyRuntime
         if (preg_match('/^deps-([0-9]+\.[0-9]+\.[0-9]+)$/', $directory, $m) !== 1) {
             throw new RuntimeException('Invalid runtime directory name.');
         }
-        if ($authorization === null || ($authorization['status'] ?? null) !== 'running'
-            || ($authorization['to_version'] ?? null) !== $m[1]
-            || preg_match('/^[a-f0-9]{64}$/', (string) ($authorization['package_hash'] ?? '')) !== 1) {
+        if ($authorization === null
+            || $authorization['status'] !== 'running'
+            || $authorization['to_version'] !== $m[1]
+            || preg_match('/^[a-f0-9]{64}$/', $authorization['package_hash']) !== 1) {
             throw new RuntimeException('No authorized Dashboard update is in progress for '.$m[1].'.');
         }
         $dir = $this->basePath.'/'.$directory;
@@ -49,7 +50,7 @@ final class DependencyRuntime
         $provenance = ($this->provenance)($lockFile);
         $lockBytes = (string) file_get_contents($lockFile);
         $lock = json_decode($lockBytes, true, 512, JSON_THROW_ON_ERROR);
-        if (($lock['directory'] ?? null) !== $directory || ($lock['version'] ?? null) !== $m[1]
+        if (! is_array($lock) || ($lock['directory'] ?? null) !== $directory || ($lock['version'] ?? null) !== $m[1]
             || ! is_array($lock['files'] ?? null) || $lock['files'] === []) {
             throw new RuntimeException('Runtime lock does not describe this directory.');
         }
@@ -98,7 +99,10 @@ final class DependencyRuntime
         return ['ok' => $code === 0 && is_array($json) && ($json['ok'] ?? false) === true, 'output' => (string) $out];
     }
 
-    /** @param array{to_version:string,package_hash:string,status:string}|null $authorization */
+    /**
+     * @param  array{to_version:string,package_hash:string,status:string}|null  $authorization
+     * @return array<string,mixed>
+     */
     public function activate(string $directory, ?array $authorization): array
     {
         $lock = $this->verify($directory, $authorization);
@@ -117,7 +121,7 @@ final class DependencyRuntime
             'signer' => $lock['provenance']['identity'] ?? null,
             'activated_at' => gmdate('c'),
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        file_put_contents($pointer.'.tmp', $payload, LOCK_EX);
+        file_put_contents($pointer.'.tmp', (string) $payload, LOCK_EX);
         if (! rename($pointer.'.tmp', $pointer)) {
             throw new RuntimeException('Atomic pointer swap failed.');
         }
