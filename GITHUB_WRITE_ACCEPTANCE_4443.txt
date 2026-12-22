@@ -1,0 +1,3 @@
+Temporary GitHub write integration acceptance test.
+Issue: #4443
+No product behavior changes.
