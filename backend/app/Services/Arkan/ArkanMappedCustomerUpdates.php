@@ -16,7 +16,7 @@ final class ArkanMappedCustomerUpdates
     private function sourceProfile(array $r): array
     {
         $name = $this->text($r['Name_Ar'] ?? null);
-        if (! $name || $name === '0') {
+        if (! $name) {
             $name = $this->text($r['Name_En'] ?? null);
         }
 

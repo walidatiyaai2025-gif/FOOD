@@ -240,7 +240,7 @@ final class ArkanOperationalSync
         $this->require($catalog->count() === 1 && $unit !== null, 'missing_native_catalog_or_unit');
         $m = app(ArkanAdditiveMaterializer::class);
         $result = $m->apply(match ($domain) {
-            'customer' => 'customers','product' => 'products','representative' => 'representatives', default => throw new DomainException('unsupported_master_domain')
+            'customer' => 'customers','product' => 'products','representative' => 'representatives'
         }, [$r], $storeId, (int) $catalog->first(), (int) $unit);
         $this->require(! $result['conflicts'], 'master_identity_conflict');
         if ($domain === 'representative') {

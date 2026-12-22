@@ -73,7 +73,7 @@ final class ArkanPreviewController extends Controller
         $customer = $invoices = $payments = $lines = null;
         if (isset($v['customer'])) {
             $customer = (clone $base)->where('source_table', 'wh_Customers')->where('source_id', $v['customer'])->first();
-            abort_unless($customer, 404);
+            abort_unless($customer !== null, 404);
             $invoices = (clone $base)->where('source_table', 'wh_TransHeader')->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(payload, '$.CustomerId')) = ?", [(string) $v['customer']])->orderByDesc('source_id')->paginate(25, ['*'], 'invoices_page')->withQueryString();
             $payments = (clone $base)->where('source_table', 'wh_PrTrans')->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(payload, '$.CustomerId')) = ?", [(string) $v['customer']])->orderByDesc('source_id')->paginate(25, ['*'], 'payments_page')->withQueryString();
             if (isset($v['invoice'])) {
