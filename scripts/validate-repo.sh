@@ -13,6 +13,8 @@ if [[ -n "$branch" ]]; then
 fi
 node .github/scripts/release-registry.js validate
 node --test .github/scripts/release-registry.test.js
+node --test .github/scripts/release-registry-asset.test.js
+python3 -m unittest discover -s scripts/tests -p 'test_release_asset_pointers.py'
 python3 scripts/validate-active-mission.py validate
 python3 -m unittest discover -s scripts/tests -p 'test_active_mission_registry.py'
 python3 scripts/validate_ui_route_convergence.py validate
