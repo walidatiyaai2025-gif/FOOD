@@ -67,7 +67,7 @@ return [
     'mismatch' => '□ غير مطابق',
     'stock_samples' => 'عينات المخزون — الكميات الخام',
     'stock_fields' => 'الصنف / المخزن / الفرع / التاريخ',
-    'current_stock' => 'CurrentStock',
+    'current_stock' => 'المخزون الحالي',
     'arkan_quantity' => 'كمية أركان',
     'unit_notes' => 'الوحدة والملاحظات',
     'approval' => 'اعتماد مسؤول الحسابات',

@@ -69,7 +69,7 @@ final class ArkanConvergence
                 }
             }, 'c.id', 'id');
         $result = ['since' => $since, 'last_success' => now()->toIso8601String(), 'enqueued' => $n, 'writer_ready' => false];
-        $this->save($scope,$result);
+        $this->save($scope, $result);
 
         return $result;
     }

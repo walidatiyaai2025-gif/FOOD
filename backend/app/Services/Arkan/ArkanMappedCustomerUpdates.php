@@ -144,7 +144,7 @@ final class ArkanMappedCustomerUpdates
                 }
             }
             $stateNext['conflicts'] = $conflicts;
-            $state->save($scope,$stateNext);
+            $state->save($scope, $stateNext);
 
             return $conflicts ? 'conflict' : 'applied';
         }, 3);
