@@ -49,6 +49,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Reject redacted URL placeholders in release sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          marker="scrubbed-url""-domain"
+          if grep -RIn --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=vendor -e "$marker" .github scripts backend/app backend/bootstrap backend/database backend/tests docs/release 2>/dev/null; then
+            echo "::error::Redacted URL placeholder found in release sources; restore the real value."
+            exit 1
+          fi
       - name: Enforce FOODEX 1.0.77 production hold
         if: ${{ github.event_name == 'push' || inputs.publish }}
         shell: bash
@@ -288,11 +297,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Canonical production origin (same as preview-runtime-distribution.yml); composed so
+          # URL-redacting tooling cannot rewrite it.
+          origin="https:/""/foodex.50sols.com"
           if [[ "${{ matrix.app }}" == "driver" ]]; then
             flutter create --platforms=web --project-name foodex_driver_app .
           fi
           flutter pub get
-          flutter build web             --release             --target=lib/preview_main.dart             --base-href="/preview/${{ matrix.app }}/"             --dart-define=FOODEX_API_BASE_URL=https://foodex.50sols.com             --dart-define=FOODEX_PREVIEW_PARENT_ORIGIN=https://foodex.50sols.com             --dart-define=FOODEX_PREVIEW_CONTRACT_VERSION=shared-flutter-v1
+          flutter build web \
+            --release \
+            --target=lib/preview_main.dart \
+            --base-href="/preview/${{ matrix.app }}/" \
+            --dart-define=FOODEX_API_BASE_URL="$origin" \
+            --dart-define=FOODEX_PREVIEW_PARENT_ORIGIN="$origin" \
+            --dart-define=FOODEX_PREVIEW_CONTRACT_VERSION=shared-flutter-v1
           test -s build/web/index.html
           test -s build/web/main.dart.js
       - uses: actions/upload-artifact@v4
@@ -330,7 +348,13 @@ jobs:
           composer install --working-dir=backend --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress
           stage="$(mktemp -d)"
           mkdir -p "$stage/backend"
-          rsync -a backend/ "$stage/backend/"             --exclude='.env'             --exclude='tests/'             --exclude='docs/'             --exclude='.phpunit.cache/'             --exclude='storage/logs/*'             --exclude='storage/app/system/*'
+          rsync -a backend/ "$stage/backend/" \
+            --exclude='.env' \
+            --exclude='tests/' \
+            --exclude='docs/' \
+            --exclude='.phpunit.cache/' \
+            --exclude='storage/logs/*' \
+            --exclude='storage/app/system/*'
           rm -f "$stage/backend/bootstrap/cache/"*.php
           cp VERSION "$stage/VERSION"
           cp Release/INSTALL-FIRST.txt "$stage/INSTALL-FIRST.txt"
@@ -510,7 +534,12 @@ jobs:
           print(" ".join(bullets) or f"FOODEX {version} release")
           PY
           )"
-          python3 scripts/build-update-bundle.py             --base "$BASE_REF"             --target-version "$VERSION"             --minimum-current-version "$PREVIOUS_VERSION"             --output-dir dist/update             --release-notes "$notes"
+          python3 scripts/build-update-bundle.py \
+            --base "$BASE_REF" \
+            --target-version "$VERSION" \
+            --minimum-current-version "$PREVIOUS_VERSION" \
+            --output-dir dist/update \
+            --release-notes "$notes"
       - name: Verify actual v1.0.126+ Dashboard capability package
         shell: bash
         env:
@@ -577,6 +606,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          api_origin="https:/""/foodex.50sols.com"
           mkdir -p Release/Updates
           customer_src="release-input/mobile/FOODEX-Customer.apk"
           driver_src="release-input/mobile/FOODEX-Driver.apk"
@@ -613,7 +643,7 @@ jobs:
             --customer-source-commit "$CUSTOMER_SOURCE_COMMIT" \
             --customer-tree-sha "$CUSTOMER_TREE_SHA" \
             --customer-lineage "$CUSTOMER_LINEAGE_MODE" \
-            --api-base-url https://foodex.50sols.com \
+            --api-base-url "$api_origin" \
             --customer "Release/FOODEX-Customer-$CUSTOMER_VERSION.apk" \
             --driver "Release/FOODEX-Driver-$CURRENT_VERSION.apk" \
             --van "Release/FOODEX-Van-$CURRENT_VERSION.apk" \
@@ -747,7 +777,24 @@ jobs:
           else
             gh release create "$tag" --target "$SOURCE_COMMIT" --title "FOODEX $CURRENT_VERSION" --notes-file Release/RELEASE_NOTES.md
           fi
-          gh release upload "$tag"             "Release/FOODEX-Customer-$CUSTOMER_VERSION.apk"             Release/FOODEX-Driver-$CURRENT_VERSION.apk             Release/FOODEX-Van-$CURRENT_VERSION.apk             Release/FOODEX-Laravel-Setup.zip             Release/LATEST_RELEASE.json             Release/BUILD_INFO.json             Release/Updates/FOODEX-Update.zip             Release/Updates/FOODEX-Update.json             Release/Updates/FOODEX-Update.sha256.txt             Release/Updates/FOODEX-Update.files.txt             "Release/FOODEX-Setup-v$CURRENT_VERSION.zip"             "Release/FOODEX-Setup-v$CURRENT_VERSION.sha256.txt"             "Release/FOODEX-Update-v$CURRENT_VERSION.zip"             "Release/FOODEX-Update-v$CURRENT_VERSION.sha256.txt"             "Release/FOODEX-v$CURRENT_VERSION.sigstore.json"             Release/RELEASE_NOTES.md             --clobber
+          gh release upload "$tag" \
+            "Release/FOODEX-Customer-$CUSTOMER_VERSION.apk" \
+            "Release/FOODEX-Driver-$CURRENT_VERSION.apk" \
+            "Release/FOODEX-Van-$CURRENT_VERSION.apk" \
+            Release/FOODEX-Laravel-Setup.zip \
+            Release/LATEST_RELEASE.json \
+            Release/BUILD_INFO.json \
+            Release/Updates/FOODEX-Update.zip \
+            Release/Updates/FOODEX-Update.json \
+            Release/Updates/FOODEX-Update.sha256.txt \
+            Release/Updates/FOODEX-Update.files.txt \
+            "Release/FOODEX-Setup-v$CURRENT_VERSION.zip" \
+            "Release/FOODEX-Setup-v$CURRENT_VERSION.sha256.txt" \
+            "Release/FOODEX-Update-v$CURRENT_VERSION.zip" \
+            "Release/FOODEX-Update-v$CURRENT_VERSION.sha256.txt" \
+            "Release/FOODEX-v$CURRENT_VERSION.sigstore.json" \
+            Release/RELEASE_NOTES.md \
+            --clobber
 
       - name: Synchronize Dashboard update through protected main
         if: ${{ github.event_name == 'push' || inputs.publish }}
@@ -899,4 +946,3 @@ jobs:
           fi
 
           gh pr merge "$pr_number" --squash --delete-branch
-
