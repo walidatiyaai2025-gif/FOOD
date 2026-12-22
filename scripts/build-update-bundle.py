@@ -82,6 +82,13 @@ GENERATED_RUNTIME_DIRS = (
     "backend/app/ThirdParty/tcpdf",
 )
 
+# Sigstore keyless provenance material that must accompany a staged runtime.
+DEPENDENCY_RUNTIME_PROVENANCE = (
+    "runtime.lock.json",
+    "runtime.lock.sigstore.json",
+    "sigstore-trusted-root.jsonl",
+)
+
 
 def dependency_runtime_dirs(repo_root: Path) -> list[str]:
     """CI-staged Composer runtimes (backend/deps-<version>/), never vendor/."""
@@ -95,7 +102,6 @@ def dependency_runtime_dirs(repo_root: Path) -> list[str]:
 
 def dependency_runtime_metadata(repo_root: Path, target: str, minimum: str, required: bool) -> dict | None:
     dirs = dependency_runtime_dirs(repo_root)
-    pin = repo_root / "backend/bootstrap/foodex-runtime-pin.php"
     if not dirs:
         if required:
             raise RuntimeError("A bundled dependency runtime is required but backend/deps-* was not staged.")
@@ -103,22 +109,23 @@ def dependency_runtime_metadata(repo_root: Path, target: str, minimum: str, requ
     expected = f"backend/deps-{target}"
     if dirs != [expected]:
         raise RuntimeError(f"Exactly {expected} must be staged; found {dirs}.")
+    missing = [name for name in DEPENDENCY_RUNTIME_PROVENANCE if not (repo_root / expected / name).is_file()]
+    if missing:
+        raise RuntimeError(f"Staged runtime lacks Sigstore provenance material: {missing}")
     lock_path = repo_root / expected / "runtime.lock.json"
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
-    lock_hash = sha256(lock_path)
-    if not pin.is_file() or lock_hash not in pin.read_text(encoding="utf-8"):
-        raise RuntimeError("Generated runtime pin does not authorize the staged runtime lock.")
+    if lock.get("version") != target or lock.get("directory") != f"deps-{target}":
+        raise RuntimeError("Runtime lock does not describe the target version.")
     return {
-        "runtime_id": lock["runtime_id"],
         "directory": expected,
-        "lock_sha256": lock_hash,
-        "composer_lock_sha256": lock.get("composer_lock_sha256"),
+        "lock_sha256": sha256(lock_path),
         "file_count": len(lock["files"]),
         "platform": lock["platform"],
         "packages": lock["packages"],
         "replaces_vendor": False,
+        "provenance": "GitHub Sigstore keyless build provenance (release-factory.yml@refs/heads/main)",
         "activation": "migration 2026_12_21_090000_activate_bundled_dependency_runtime",
-        "fallback": "legacy backend/vendor (automatic)",
+        "failure_policy": "update fails and the installed updater rolls back files and database",
         "supported_upgrade_sequence": [f"{minimum} -> {target} (single Dashboard Update ZIP)"],
     }
 
