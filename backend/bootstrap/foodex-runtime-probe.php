@@ -45,7 +45,12 @@ try {
     $result['checks']['pdf_bytes'] = strlen($pdf);
 
     $qr = null;
-    if (class_exists(SimpleSoftwareIO\QrCode\Generator::class)) {
+    if (class_exists(\Com\Tecnick\Barcode\Barcode::class)) {
+        // Canonical QR generator shipped by the pinned tc-lib-barcode runtime.
+        $qr = (new \Com\Tecnick\Barcode\Barcode())
+            ->getBarcodeObj('QRCODE,H', 'FOODEX-1.0.129', -5, -5, 'black', [-4, -4, -4, -4])
+            ->getSvgCode();
+    } elseif (class_exists(SimpleSoftwareIO\QrCode\Generator::class)) {
         $qr = (string) (new SimpleSoftwareIO\QrCode\Generator())->format('svg')->generate('FOODEX-1.0.129');
     } elseif (class_exists(Endroid\QrCode\Builder\Builder::class)) {
         $qr = Endroid\QrCode\Builder\Builder::create()->data('FOODEX-1.0.129')->build()->getString();
