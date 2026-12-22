@@ -82,6 +82,53 @@ GENERATED_RUNTIME_DIRS = (
     "backend/app/ThirdParty/tcpdf",
 )
 
+# Sigstore keyless provenance material that must accompany a staged runtime.
+DEPENDENCY_RUNTIME_PROVENANCE = (
+    "runtime.lock.json",
+    "runtime.lock.sigstore.json",
+    "sigstore-trusted-root.jsonl",
+)
+
+
+def dependency_runtime_dirs(repo_root: Path) -> list[str]:
+    """CI-staged Composer runtimes (backend/deps-<version>/), never vendor/."""
+    backend = repo_root / "backend"
+    return sorted(
+        path.relative_to(repo_root).as_posix()
+        for path in backend.glob("deps-*")
+        if path.is_dir() and not path.is_symlink()
+    )
+
+
+def dependency_runtime_metadata(repo_root: Path, target: str, minimum: str, required: bool) -> dict | None:
+    dirs = dependency_runtime_dirs(repo_root)
+    if not dirs:
+        if required:
+            raise RuntimeError("A bundled dependency runtime is required but backend/deps-* was not staged.")
+        return None
+    expected = f"backend/deps-{target}"
+    if dirs != [expected]:
+        raise RuntimeError(f"Exactly {expected} must be staged; found {dirs}.")
+    missing = [name for name in DEPENDENCY_RUNTIME_PROVENANCE if not (repo_root / expected / name).is_file()]
+    if missing:
+        raise RuntimeError(f"Staged runtime lacks Sigstore provenance material: {missing}")
+    lock_path = repo_root / expected / "runtime.lock.json"
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    if lock.get("version") != target or lock.get("directory") != f"deps-{target}":
+        raise RuntimeError("Runtime lock does not describe the target version.")
+    return {
+        "directory": expected,
+        "lock_sha256": sha256(lock_path),
+        "file_count": len(lock["files"]),
+        "platform": lock["platform"],
+        "packages": lock["packages"],
+        "replaces_vendor": False,
+        "provenance": "GitHub Sigstore keyless build provenance (release-factory.yml@refs/heads/main)",
+        "activation": "migration 2026_12_21_090000_activate_bundled_dependency_runtime",
+        "failure_policy": "update fails and the installed updater rolls back files and database",
+        "supported_upgrade_sequence": [f"{minimum} -> {target} (single Dashboard Update ZIP)"],
+    }
+
 PROTECTED_PARTS = {".git", "storage", "vendor"}
 FIXED_ZIP_TIME = (2026, 9, 27, 0, 0, 0)
 
@@ -93,6 +140,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--minimum-current-version", required=True)
     parser.add_argument("--output-dir", default="dist/update")
     parser.add_argument("--release-notes", required=True)
+    parser.add_argument("--require-dependency-runtime", action="store_true")
     return parser.parse_args()
 
 
@@ -149,7 +197,7 @@ def complete_runtime_files(repo_root: Path) -> list[str]:
         for source in sorted(path for path in root.rglob("*") if path.is_file()):
             selected.add(safe_path(source.relative_to(repo_root).as_posix()))
 
-    for generated_dir in GENERATED_RUNTIME_DIRS:
+    for generated_dir in (*GENERATED_RUNTIME_DIRS, *dependency_runtime_dirs(repo_root)):
         root = repo_root / generated_dir
         if not root.is_dir():
             continue
@@ -209,7 +257,7 @@ def changed_runtime_files(base: str, repo_root: Path) -> list[str]:
         for source in sorted(path for path in root.rglob("*") if path.is_file()):
             selected.add(safe_path(source.relative_to(repo_root).as_posix()))
 
-    for generated_dir in GENERATED_RUNTIME_DIRS:
+    for generated_dir in (*GENERATED_RUNTIME_DIRS, *dependency_runtime_dirs(repo_root)):
         root = repo_root / generated_dir
         if not root.is_dir():
             continue
@@ -270,6 +318,8 @@ def build_zip(repo_root: Path, entries: list[tuple[str, str]], output: Path) -> 
 
     with zipfile.ZipFile(output, "r") as archive:
         names = archive.namelist()
+        if len(names) != len(set(names)):
+            raise RuntimeError("Update ZIP contains duplicate entries.")
         expected_names = [archive_name for archive_name, _ in entries]
         if names != expected_names:
             raise RuntimeError("Update ZIP file list does not match the deterministic selection.")
@@ -307,6 +357,9 @@ def main() -> int:
     files_path = output_dir / "FOODEX-Update.files.txt"
     hash_path = output_dir / "FOODEX-Update.sha256.txt"
 
+    dependency_runtime = dependency_runtime_metadata(
+        repo_root, args.target_version, args.minimum_current_version, args.require_dependency_runtime
+    )
     build_zip(repo_root, entries, package)
     package_hash = sha256(package)
 
@@ -328,6 +381,7 @@ def main() -> int:
             "files_manifest": "FOODEX-Update.files.txt",
         },
         "requires_full_redeploy": False,
+        "dependency_runtime": dependency_runtime,
         "reason": None,
         "release_notes": args.release_notes,
         "dashboard_fields": {
