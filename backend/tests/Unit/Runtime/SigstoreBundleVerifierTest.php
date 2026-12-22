@@ -33,23 +33,33 @@ final class SigstoreBundleVerifierTest extends TestCase
         return implode('; ', $errors);
     }
 
+    private static function v1(string $issuer): string
+    {
+        return SigstoreBundleVerifier::OID_ISSUER_V1.'=ASN1:UTF8String:'.$issuer;
+    }
+
+    private static function v2(string $issuer): string
+    {
+        return SigstoreBundleVerifier::OID_ISSUER_V2.'=ASN1:UTF8String:'.$issuer;
+    }
+
     /**
      * PHP's openssl_pkey_new() rejects any key request whose private_key_bits resolves below
-     * its minimum length, for every key type including EC. A custom 'config' without
-     * default_bits resolves it to 0, so the fixture must set default_bits and pass an
-     * explicit private_key_bits. Stale RAND/default-config errors are drained first so a
-     * genuine failure reports its own OpenSSL error.
+     * its minimum length, for every key type including EC; the fixture therefore sets
+     * default_bits and an explicit private_key_bits. Stale OpenSSL errors are drained first.
      *
+     * @param  list<string>|null  $issuerLines  extension config lines for the leaf
      * @return array{0:string,1:string,2:OpenSSLAsymmetricKey}
      */
-    private function material(string $identity, string $issuer = SigstoreBundleVerifier::GITHUB_ISSUER): array
+    private function material(string $identity, ?array $issuerLines = null): array
     {
+        $issuerLines ??= [self::v1(SigstoreBundleVerifier::GITHUB_ISSUER)];
         $config = (string) tempnam(sys_get_temp_dir(), 'cnf');
         $this->configs[] = $config;
         $written = file_put_contents($config, "[req]\ndistinguished_name=dn\ndefault_md=sha256\ndefault_bits=2048\nprompt=no\n[dn]\nCN=foodex-test\n"
             ."[ca_ext]\nbasicConstraints=critical,CA:true\nkeyUsage=critical,keyCertSign,cRLSign\n"
             ."[leaf_ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\n"
-            ."subjectAltName=URI:{$identity}\n1.3.6.1.4.1.57264.1.1=ASN1:UTF8String:{$issuer}\n");
+            ."subjectAltName=URI:{$identity}\n".implode("\n", $issuerLines)."\n");
         $this->assertNotFalse($written, 'fixture OpenSSL config must be writable');
 
         $options = ['config' => $config, 'digest_alg' => 'sha256'];
@@ -77,12 +87,10 @@ final class SigstoreBundleVerifierTest extends TestCase
         $this->assertIsString($rootPem);
         $this->assertIsString($leafPem);
 
-        // Validate the fixture is what the verifier expects before exercising it.
         $this->assertSame(1, openssl_x509_verify($leafPem, $rootPem), 'leaf must chain to its root');
         $parsed = openssl_x509_parse($leafPem);
         $this->assertIsArray($parsed);
         $this->assertStringContainsString('URI:'.$identity, (string) ($parsed['extensions']['subjectAltName'] ?? ''));
-        $this->assertStringContainsString($issuer, (string) ($parsed['extensions']['1.3.6.1.4.1.57264.1.1'] ?? ''));
 
         return [$rootPem, $leafPem, $leafKey];
     }
@@ -94,7 +102,7 @@ final class SigstoreBundleVerifierTest extends TestCase
 
     private function bundle(string $leafPem, OpenSSLAsymmetricKey $leafKey, string $digest, ?string $payloadOverride = null): string
     {
-        $payload = (string) json_encode(['_type' => 'https://<scrubbed-url-domain>/Statement/v1', 'predicateType' => 'https://<scrubbed-url-domain>/provenance/v1',
+        $payload = (string) json_encode(['_type' => 'https:'.'//in-toto.io/Statement/v1', 'predicateType' => SigstoreBundleVerifier::SLSA_PREDICATE_PREFIX.'v1',
             'subject' => [['name' => 'runtime.lock.json', 'digest' => ['sha256' => $digest]]]]);
         $type = 'application/vnd.in-toto+json';
         $this->assertTrue(openssl_sign(sprintf('DSSEv1 %d %s %d %s', strlen($type), $type, strlen($payload), $payload), $sig, $leafKey, OPENSSL_ALGO_SHA256));
@@ -108,12 +116,40 @@ final class SigstoreBundleVerifierTest extends TestCase
         return (string) json_encode(['certificateAuthorities' => [['certChain' => ['certificates' => [['rawBytes' => self::der($rootPem)]]], 'validFor' => ['start' => '2000-01-01T00:00:00Z']]]]);
     }
 
+    /** @param list<string> $issuerLines */
+    private function verifyWith(array $issuerLines): void
+    {
+        [$root, $leaf, $key] = $this->material(SigstoreBundleVerifier::FOODEX_SIGNER, $issuerLines);
+        SigstoreBundleVerifier::fromTrustedRootJsonl($this->root($root))->verify($this->bundle($leaf, $key, self::DIGEST), self::DIGEST);
+    }
+
+    public function test_trusted_identity_constants_are_exact(): void
+    {
+        $this->assertSame('https://<scrubbed-url-domain>', SigstoreBundleVerifier::GITHUB_ISSUER);
+        $this->assertSame('token.actions.githubusercontent.com', parse_url(SigstoreBundleVerifier::GITHUB_ISSUER, PHP_URL_HOST));
+        $this->assertSame('github.com', parse_url(SigstoreBundleVerifier::FOODEX_SIGNER, PHP_URL_HOST));
+        $this->assertSame('/walidatiyaai2025-gif/FOOD/.github/workflows/release-factory.yml@refs/heads/main', parse_url(SigstoreBundleVerifier::FOODEX_SIGNER, PHP_URL_PATH));
+        $this->assertSame('slsa.dev', parse_url(SigstoreBundleVerifier::SLSA_PREDICATE_PREFIX, PHP_URL_HOST));
+    }
+
     public function test_genuine_release_factory_provenance_verifies(): void
     {
         [$root, $leaf, $key] = $this->material(SigstoreBundleVerifier::FOODEX_SIGNER);
         $result = SigstoreBundleVerifier::fromTrustedRootJsonl($this->root($root))->verify($this->bundle($leaf, $key, self::DIGEST), self::DIGEST);
         $this->assertSame(SigstoreBundleVerifier::FOODEX_SIGNER, $result['identity']);
         $this->assertSame(self::DIGEST, $result['digest']);
+    }
+
+    public function test_v2_der_issuer_and_matching_v1_verify(): void
+    {
+        $this->verifyWith([self::v1(SigstoreBundleVerifier::GITHUB_ISSUER), self::v2(SigstoreBundleVerifier::GITHUB_ISSUER)]);
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_v2_only_der_issuer_verifies(): void
+    {
+        $this->verifyWith([self::v2(SigstoreBundleVerifier::GITHUB_ISSUER)]);
+        $this->addToAssertionCount(1);
     }
 
     public function test_digest_mismatch_is_rejected(): void
@@ -125,16 +161,56 @@ final class SigstoreBundleVerifierTest extends TestCase
 
     public function test_other_workflow_identity_is_rejected(): void
     {
-        [$root, $leaf, $key] = $this->material('https://<scrubbed-url-domain>/attacker/FOOD/.github/workflows/release-factory.yml@refs/heads/main');
+        [$root, $leaf, $key] = $this->material('https:'.'//github.com/attacker/FOOD/.github/workflows/release-factory.yml@refs/heads/main');
         $this->expectExceptionMessage('signer identity');
         SigstoreBundleVerifier::fromTrustedRootJsonl($this->root($root))->verify($this->bundle($leaf, $key, self::DIGEST), self::DIGEST);
     }
 
     public function test_non_github_issuer_is_rejected(): void
     {
-        [$root, $leaf, $key] = $this->material(SigstoreBundleVerifier::FOODEX_SIGNER, 'https://<scrubbed-url-domain>');
+        $this->expectExceptionMessage('OIDC issuer is not GitHub Actions');
+        $this->verifyWith([self::v1('https:'.'//accounts.google.com')]);
+    }
+
+    public function test_issuer_with_github_prefix_is_rejected(): void
+    {
+        $this->expectExceptionMessage('OIDC issuer is not GitHub Actions');
+        $this->verifyWith([self::v2(SigstoreBundleVerifier::GITHUB_ISSUER.'.evil.example')]);
+    }
+
+    public function test_issuer_with_github_suffix_is_rejected(): void
+    {
+        $this->expectExceptionMessage('OIDC issuer is not GitHub Actions');
+        $this->verifyWith([self::v2('https:'.'//evil.example/'.SigstoreBundleVerifier::GITHUB_ISSUER)]);
+    }
+
+    public function test_conflicting_issuer_extensions_are_rejected(): void
+    {
+        $this->expectExceptionMessage('OIDC issuer extensions conflict');
+        $this->verifyWith([self::v1(SigstoreBundleVerifier::GITHUB_ISSUER), self::v2('https:'.'//accounts.google.com')]);
+    }
+
+    public function test_missing_issuer_is_rejected(): void
+    {
+        $this->expectExceptionMessage('OIDC issuer extension is missing');
+        $this->verifyWith([]);
+    }
+
+    public function test_malformed_v2_der_is_rejected(): void
+    {
         $this->expectExceptionMessage('OIDC issuer');
-        SigstoreBundleVerifier::fromTrustedRootJsonl($this->root($root))->verify($this->bundle($leaf, $key, self::DIGEST), self::DIGEST);
+        $this->verifyWith([SigstoreBundleVerifier::OID_ISSUER_V2.'=ASN1:IA5STRING:'.SigstoreBundleVerifier::GITHUB_ISSUER]);
+    }
+
+    public function test_der_decoder_is_strict(): void
+    {
+        $issuer = SigstoreBundleVerifier::GITHUB_ISSUER;
+        $this->assertSame($issuer, SigstoreBundleVerifier::decodeDerUtf8String("\x0c".chr(strlen($issuer)).$issuer));
+        $this->assertNull(SigstoreBundleVerifier::decodeDerUtf8String("\x0c".chr(strlen($issuer) + 1).$issuer), 'short content');
+        $this->assertNull(SigstoreBundleVerifier::decodeDerUtf8String("\x0c".chr(strlen($issuer)).$issuer.'x'), 'trailing bytes');
+        $this->assertNull(SigstoreBundleVerifier::decodeDerUtf8String("\x16".chr(strlen($issuer)).$issuer), 'wrong tag');
+        $this->assertNull(SigstoreBundleVerifier::decodeDerUtf8String("\x0c\x81\x05abcde"), 'non-minimal length');
+        $this->assertNull(SigstoreBundleVerifier::decodeDerUtf8String("\x0c\x03a\x00b"), 'control character');
     }
 
     public function test_untrusted_root_is_rejected(): void
@@ -148,7 +224,7 @@ final class SigstoreBundleVerifierTest extends TestCase
     public function test_tampered_payload_fails_signature(): void
     {
         [$root, $leaf, $key] = $this->material(SigstoreBundleVerifier::FOODEX_SIGNER);
-        $forged = (string) json_encode(['predicateType' => 'https://<scrubbed-url-domain>/provenance/v1', 'subject' => [['digest' => ['sha256' => str_repeat('c', 64)]]]]);
+        $forged = (string) json_encode(['predicateType' => SigstoreBundleVerifier::SLSA_PREDICATE_PREFIX.'v1', 'subject' => [['digest' => ['sha256' => str_repeat('c', 64)]]]]);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('DSSE signature');
         SigstoreBundleVerifier::fromTrustedRootJsonl($this->root($root))->verify($this->bundle($leaf, $key, self::DIGEST, $forged), str_repeat('c', 64));
