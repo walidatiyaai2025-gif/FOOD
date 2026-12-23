@@ -70,11 +70,11 @@ final class ArkanConvergence
             $query->where('c.created_at', '>=', $since);
         }
         $query->select('c.id')->chunkById(100, function ($rs) use (&$n) {
-                foreach ($rs as $r) {
-                    $this->enqueue((int) $r->id);
-                    $n++;
-                }
-            }, 'c.id', 'id');
+            foreach ($rs as $r) {
+                $this->enqueue((int) $r->id);
+                $n++;
+            }
+        }, 'c.id', 'id');
         $result = ['since' => $nextSince, 'previous_window_start' => $since, 'last_success' => now()->toIso8601String(), 'enqueued' => $n, 'writer_ready' => false];
         $this->save($scope, $result);
 
