@@ -207,16 +207,6 @@ final class ArkanSyncScheduleService
         return $anchor->addSeconds($steps * $period);
     }
 
-    private function queueRoute(ArkanGateService $gate): ?string
-    {
-        return ArkanCronFallbackPolicy::route(
-            (string) config('queue.default', 'sync'),
-            (int) config('queue.connections.redis.retry_after', 0),
-            app()->runningInConsole() && $gate->allowsSharedHostingCron(),
-            Schema::hasTable('jobs'),
-        );
-    }
-
     /** @param array<string,mixed> $state */
     public function isAllowed(object $row, array $state): bool
     {
@@ -243,5 +233,15 @@ final class ArkanSyncScheduleService
             && $state['environment'] === $row->environment
             && (bool) ($state[$flag] ?? false)
             && (! app()->environment('production') || $row->environment === 'production');
+    }
+
+    private function queueRoute(ArkanGateService $gate): ?string
+    {
+        return ArkanCronFallbackPolicy::route(
+            (string) config('queue.default', 'sync'),
+            (int) config('queue.connections.redis.retry_after', 0),
+            app()->runningInConsole() && $gate->allowsSharedHostingCron(),
+            Schema::hasTable('jobs'),
+        );
     }
 }

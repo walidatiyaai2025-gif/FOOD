@@ -342,17 +342,11 @@ final class ArkanReadinessService
     private function classifyFailure(Throwable $e, string $mode, array $diagnosis): array
     {
         $raw = strtolower($e->getMessage());
-        $arabic = str_starts_with((string) app()->getLocale(), 'ar');
-        $classified = static fn (string $code): array => [
-            $code,
-            $arabic ? $diagnosis['message_ar'] : $diagnosis['message_en'],
-            $arabic ? $diagnosis['remediation_ar'] : $diagnosis['remediation_en'],
-        ];
 
         // #4454 W01/W03: a missing Microsoft ODBC driver is a host dependency,
         // never a credential or network problem.
         if ($diagnosis['category'] === ArkanConnectionFailureClassifier::ODBC_DRIVER_MISSING) {
-            return $classified('missing_ms_odbc_driver');
+            return $this->localizedDiagnosis('missing_ms_odbc_driver', $diagnosis);
         }
         if (str_contains($raw, 'pdo_sqlsrv') || str_contains($raw, 'could not find driver')) {
             return [
@@ -369,7 +363,7 @@ final class ArkanReadinessService
             ];
         }
         if ($diagnosis['category'] === ArkanConnectionFailureClassifier::DNS) {
-            return $classified('dns_resolution_failed');
+            return $this->localizedDiagnosis('dns_resolution_failed', $diagnosis);
         }
         if (str_contains($raw, 'login failed') || str_contains($raw, '18456')) {
             return [
@@ -379,10 +373,10 @@ final class ArkanReadinessService
             ];
         }
         if ($diagnosis['category'] === ArkanConnectionFailureClassifier::PERMISSION) {
-            return $classified('sql_permission_denied');
+            return $this->localizedDiagnosis('sql_permission_denied', $diagnosis);
         }
         if ($diagnosis['category'] === ArkanConnectionFailureClassifier::SCHEMA) {
-            return $classified('source_schema_missing');
+            return $this->localizedDiagnosis('source_schema_missing', $diagnosis);
         }
         if (str_contains($raw, 'timeout') || str_contains($raw, 'timed out') || str_contains($raw, 'could not connect') || str_contains($raw, 'connection refused') || str_contains($raw, 'tcp provider')) {
             return [
@@ -403,6 +397,21 @@ final class ArkanReadinessService
             'connection_failed',
             __('arkan_integration.connection_failed'),
             __('arkan_integration.remediation_check_connection'),
+        ];
+    }
+
+    /**
+     * @param  array{category:string,message_ar:string,message_en:string,remediation_ar:string,remediation_en:string}  $diagnosis
+     * @return array{0:string,1:string,2:string}
+     */
+    private function localizedDiagnosis(string $code, array $diagnosis): array
+    {
+        $arabic = str_starts_with(app()->getLocale(), 'ar');
+
+        return [
+            $code,
+            $arabic ? $diagnosis['message_ar'] : $diagnosis['message_en'],
+            $arabic ? $diagnosis['remediation_ar'] : $diagnosis['remediation_en'],
         ];
     }
 
