@@ -58,10 +58,7 @@
         let layer;
         try {
             map = L.map(mapNode,{zoomControl:true}).setView([26.8206,30.8025],6);
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
-                maxZoom:19,
-                attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            }).addTo(map);
+            window.foodexAddMapTiles?.(map);
             layer = L.layerGroup().addTo(map);
         } catch (_) {
             map?.remove();

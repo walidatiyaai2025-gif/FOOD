@@ -19,5 +19,6 @@
     window.addEventListener('load', reportMissingRuntime, {once:true});
 })();
 </script>
+@include('admin._map-tile-configuration')
 <script src="{{ asset('assets/leaflet/1.9.4/leaflet.js') }}"></script>
 <script src="{{ asset('assets/admin/driver-live-map.js') }}"></script>

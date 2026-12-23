@@ -1045,13 +1045,14 @@
 @if($fieldOperationsSection === 'fleet')
     @include('admin._driver-live-map-scripts')
 @elseif($fieldOperationsSection === 'territories')
+    @include('admin._map-tile-configuration')
     <script src="{{ asset('assets/leaflet/1.9.4/leaflet.js') }}"></script>
     <script>
     (() => {
         const node = document.getElementById('fieldops-coverage-map');
         if (!node || !window.L) return;
         const map = L.map(node,{doubleClickZoom:false}).setView([26.8206,30.8025],6);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+        window.foodexAddMapTiles?.(map);
         const existing = [];
         @foreach($territories as $territory)
             @foreach($territory->geometries as $geometry)
