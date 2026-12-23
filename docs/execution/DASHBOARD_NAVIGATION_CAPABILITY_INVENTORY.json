@@ -68,6 +68,93 @@
   },
   "capabilities": [
     {
+      "id": "arkan.preview",
+      "domain": "Settings / Arkan",
+      "capability": "Data preview",
+      "route": [
+        "admin.arkan-integration.preview"
+      ],
+      "controller_view": "ArkanPreviewController / arkan-preview",
+      "role_persona": "Active Super Admin (local environment)",
+      "permission_entitlement": "SUPER_ADMIN; local-only preview guard",
+      "navigation_owner": "Arkan integration settings",
+      "navigation_type": "PAGE_TAB",
+      "visible_entry_point": "Settings / Arkan integration / Data preview / Data preview",
+      "parent_context": "Arkan integration settings",
+      "ar_label": "معاينة البيانات",
+      "en_label": "Data preview",
+      "desktop_reachable": true,
+      "mobile_reachable": true,
+      "active_highlight_behavior": "Settings center remains active; preview tab owns local context",
+      "back_path": "Arkan data preview / Arkan settings",
+      "status": "CONTEXT_ONLY_OK",
+      "evidence": [
+        "backend/resources/views/admin/arkan-integration.blade.php",
+        "backend/resources/views/admin/arkan-preview.blade.php",
+        "backend/app/Http/Controllers/Admin/ArkanPreviewController.php"
+      ],
+      "remediation_owner": null,
+      "remediation_scope": null
+    },
+    {
+      "id": "arkan.customer-ledger",
+      "domain": "Settings / Arkan",
+      "capability": "Arkan customers and invoices",
+      "route": [
+        "admin.arkan-integration.customer-ledger"
+      ],
+      "controller_view": "ArkanPreviewController / arkan-customer-ledger",
+      "role_persona": "Active Super Admin (local environment)",
+      "permission_entitlement": "SUPER_ADMIN; local-only preview guard",
+      "navigation_owner": "Arkan integration settings",
+      "navigation_type": "PAGE_TAB",
+      "visible_entry_point": "Settings / Arkan integration / Data preview / Arkan customers and invoices",
+      "parent_context": "Arkan integration settings",
+      "ar_label": "عملاء أركان والفواتير",
+      "en_label": "Arkan customers and invoices",
+      "desktop_reachable": true,
+      "mobile_reachable": true,
+      "active_highlight_behavior": "Settings center remains active; preview tab owns local context",
+      "back_path": "Arkan data preview / Arkan settings",
+      "status": "CONTEXT_ONLY_OK",
+      "evidence": [
+        "backend/resources/views/admin/arkan-integration.blade.php",
+        "backend/resources/views/admin/arkan-preview.blade.php",
+        "backend/app/Http/Controllers/Admin/ArkanPreviewController.php"
+      ],
+      "remediation_owner": null,
+      "remediation_scope": null
+    },
+    {
+      "id": "arkan.reconciliation",
+      "domain": "Settings / Arkan",
+      "capability": "Arkan reconciliation report",
+      "route": [
+        "admin.arkan-integration.reconciliation"
+      ],
+      "controller_view": "ArkanPreviewController / arkan-reconciliation",
+      "role_persona": "Active Super Admin (local environment)",
+      "permission_entitlement": "SUPER_ADMIN; local-only preview guard",
+      "navigation_owner": "Arkan integration settings",
+      "navigation_type": "PAGE_TAB",
+      "visible_entry_point": "Settings / Arkan integration / Data preview / Arkan reconciliation report",
+      "parent_context": "Arkan integration settings",
+      "ar_label": "تقرير مطابقة أركان",
+      "en_label": "Arkan reconciliation report",
+      "desktop_reachable": true,
+      "mobile_reachable": true,
+      "active_highlight_behavior": "Settings center remains active; preview tab owns local context",
+      "back_path": "Arkan data preview / Arkan settings",
+      "status": "CONTEXT_ONLY_OK",
+      "evidence": [
+        "backend/resources/views/admin/arkan-integration.blade.php",
+        "backend/resources/views/admin/arkan-preview.blade.php",
+        "backend/app/Http/Controllers/Admin/ArkanPreviewController.php"
+      ],
+      "remediation_owner": null,
+      "remediation_scope": null
+    },
+    {
       "id": "customers.groups.b2b",
       "domain": "Wholesale / Customer Groups",
       "capability": "B2B customer segmentation",

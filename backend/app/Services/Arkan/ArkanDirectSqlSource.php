@@ -71,6 +71,9 @@ final class ArkanDirectSqlSource implements ArkanReadSource
     public function page(array $connection, string $table, int $afterId = 0, int $limit = 100): array
     {
         $allowed = ArkanSourceCatalog::allowedColumns($table);
+        $key = match ($table) {
+            'wh_TransHeader' => 'HeaderId', 'wh_TransDetails' => 'DetailId', 'gl_EntryDetails' => 'DetailId', 'gl_EntryHeader' => 'HeaderID', 'gl_TempEntryDetails' => 'DetailID', 'gl_TempEntryHeader' => 'HeaderID', 'wh_PrTransDtls' => 'DetailId', 'wh_PrTransTypes' => 'PrTypeId', default => 'ID'
+        };
         if ($afterId < 0 || $limit < 1 || $limit > 100) {
             throw new RuntimeException('Invalid Arkan page boundary.');
         }
@@ -88,7 +91,7 @@ final class ArkanDirectSqlSource implements ArkanReadSource
         $columns = $metadata->fetchAll(PDO::FETCH_COLUMN);
 
         $selected = array_values(array_intersect($allowed, $columns));
-        if (! in_array('ID', $selected, true)) {
+        if (! in_array($key, $selected, true)) {
             throw new RuntimeException('Arkan source ID column is unavailable.');
         }
 
@@ -98,17 +101,159 @@ final class ArkanDirectSqlSource implements ArkanReadSource
         ));
         $size = $limit + 1;
         // Table and column identifiers can only come from the closed allowlist above.
-        $statement = $pdo->prepare("SELECT TOP {$size} {$identifiers} FROM [dbo].[{$table}] WHERE [ID] > ? ORDER BY [ID]");
+        $statement = $pdo->prepare("SELECT TOP {$size} {$identifiers} FROM [dbo].[{$table}] WHERE [{$key}] > ? ORDER BY [{$key}]");
         $statement->execute([$afterId]);
         $records = $statement->fetchAll(PDO::FETCH_ASSOC);
         $nextCursor = count($records) > $limit
-            ? (int) $records[$limit - 1]['ID']
+            ? (int) $records[$limit - 1][$key]
             : null;
 
         return [
             'rows' => array_slice($records, 0, $limit),
             'next_cursor' => $nextCursor,
         ];
+    }
+
+    public function stockSnapshot(array $connection): array
+    {
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch.');
+        }
+        $rows = $pdo->query('SELECT TOP 10001 ItemID, StoreID, BranchID, CurrentStock, StockDate FROM dbo.wh_ItemStockOnHand ORDER BY ItemID, StoreID, BranchID, StockDate')->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) > 10000) {
+            throw new RuntimeException('Stock snapshot exceeds safe limit.');
+        }
+
+        return $rows;
+    }
+
+    public function sourceCounts(array $connection): array
+    {
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch.');
+        }
+        $counts = [];
+        foreach (array_merge(ArkanSourceCatalog::tables(), ['wh_ItemStockOnHand']) as $table) {
+            $counts[$table] = (int) $pdo->query("SELECT COUNT_BIG(*) FROM [dbo].[{$table}]")->fetchColumn();
+        }
+
+        return $counts;
+    }
+
+    public function customerSnapshot(array $connection): array
+    {
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch');
+        }
+        $columns = ArkanSourceCatalog::allowedColumns('wh_Customers');
+        $actual = $pdo->query("SELECT name FROM sys.columns WHERE object_id=OBJECT_ID('dbo.wh_Customers')")->fetchAll(PDO::FETCH_COLUMN);
+        $columns = array_values(array_intersect($columns, $actual));
+        if (! in_array('ID', $columns, true)) {
+            throw new RuntimeException('Missing customer key');
+        }
+        $fields = implode(',', array_map(fn ($c) => '['.$c.']', $columns));
+        $rows = $pdo->query("SELECT TOP 20001 {$fields} FROM dbo.wh_Customers ORDER BY ID")->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) > 20000) {
+            throw new RuntimeException('Customer snapshot exceeds cap');
+        }
+
+        return $rows;
+    }
+
+    public function liveChanges(array $connection, string $table, string $since): array
+    {
+        $allowed = ArkanSourceCatalog::allowedColumns($table);
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch');
+        }
+        $m = $pdo->prepare('SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(?)');
+        $m->execute(['dbo.'.$table]);
+        $columns = array_values(array_intersect($allowed, $m->fetchAll(PDO::FETCH_COLUMN)));
+        $key = match ($table) {
+            'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryHeader','gl_TempEntryHeader' => 'HeaderID','gl_EntryDetails','wh_PrTransDtls' => 'DetailId','gl_TempEntryDetails' => 'DetailID',default => 'ID'
+        };
+        if (! in_array($key, $columns, true)) {
+            throw new RuntimeException('Missing key');
+        }
+        $dates = array_values(array_intersect(['InsertDateTime', 'UpdateDateTime'], $columns));
+        if (! $dates) {
+            throw new RuntimeException('No change timestamp');
+        }
+        $fields = implode(',', array_map(fn ($c) => '['.$c.']', $columns));
+        $where = implode(' OR ', array_map(fn ($c) => '['.$c.'] >= ?', $dates));
+        $s = $pdo->prepare("SELECT TOP 10001 {$fields} FROM dbo.[{$table}] WHERE {$where} ORDER BY [{$key}]");
+        $s->execute(array_fill(0, count($dates), $since));
+        $rows = $s->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) > 10000) {
+            throw new RuntimeException('Change window exceeds cap');
+        }
+
+        return ['key' => $key, 'rows' => $rows];
+    }
+
+    public function sourceClock(array $connection): string
+    {
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch');
+        }
+
+        return (string) $pdo->query("SELECT CONVERT(char(8),GETDATE(),112)+REPLACE(CONVERT(char(8),GETDATE(),108),':','')")->fetchColumn();
+    }
+
+    /** Stream allowlisted source fields using a read-only query and bounded batches. */
+    public function streamSnapshot(array $connection, string $table, callable $consume): int
+    {
+        $allowed = ArkanSourceCatalog::allowedColumns($table);
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch');
+        }
+        $key = match ($table) {
+            'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryHeader','gl_TempEntryHeader' => 'HeaderID','gl_EntryDetails','wh_PrTransDtls' => 'DetailId','gl_TempEntryDetails' => 'DetailID','wh_PrTransTypes' => 'PrTypeId',default => 'ID'
+        };
+        $m = $pdo->prepare('SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(?)');
+        $m->execute(['dbo.'.$table]);
+        $columns = array_values(array_intersect($allowed, $m->fetchAll(PDO::FETCH_COLUMN)));
+        if (! in_array($key, $columns, true)) {
+            throw new RuntimeException('Missing snapshot identity: '.$table);
+        }
+        $fields = implode(',', array_map(fn ($c) => '['.$c.']', $columns));
+        $statement = $pdo->query("SELECT {$fields} FROM dbo.[{$table}] ORDER BY [{$key}]");
+        $batch = [];
+        $total = 0;
+        while ($row = $statement->fetch(PDO::FETCH_ASSOC)) {
+            $batch[] = $row;
+            $total++;
+            if (count($batch) >= 500) {
+                $consume($batch, $key);
+                $batch = [];
+            }
+        }
+        if ($batch !== []) {
+            $consume($batch, $key);
+        }
+
+        return $total;
+    }
+
+    /** Canonical current-stock view, not the historical opening snapshot. */
+    public function currentStockSnapshot(array $connection): array
+    {
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch');
+        }
+        $rows = $pdo->query('SELECT TOP 50001 ItemID, stocK AS CurrentStock, StoreId, IsCarTrans, StoreCode FROM dbo.wh_vw_ItemStock2Now')->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) > 50000) {
+            throw new RuntimeException('Current stock exceeds safe snapshot limit');
+        }
+
+        return $rows;
     }
 
     private function connect(array $connection): PDO
@@ -127,13 +272,13 @@ final class ArkanDirectSqlSource implements ArkanReadSource
             throw new RuntimeException('Invalid Arkan SQL connection settings.');
         }
 
-        $dsn = "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate=no;LoginTimeout=5";
+        $dsn = "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate=yes;LoginTimeout=5";
 
         return new PDO(
             $dsn,
             (string) ($connection['username'] ?? ''),
             (string) ($connection['password'] ?? ''),
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 8],
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::SQLSRV_ATTR_QUERY_TIMEOUT => 8],
         );
     }
 }

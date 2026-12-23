@@ -14,6 +14,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Arkan\ArkanOrderOutbox;
 use App\Services\Arkan\ArkanStockAuthority;
 use App\Services\AuditLogger;
 use App\Services\B2bAccountLedgerService;
@@ -432,6 +433,8 @@ class CheckoutController extends Controller
                 ],
                 $request,
             );
+
+            app(ArkanOrderOutbox::class)->capture($order);
 
             return [$order, true];
         }, 3);

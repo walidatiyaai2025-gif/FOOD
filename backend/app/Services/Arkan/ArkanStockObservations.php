@@ -70,6 +70,74 @@ final class ArkanStockObservations
     }
 
     /**
+     * Append a validated canonical snapshot atomically. Uniqueness is defined
+     * by source item/location, never by a mutable native product identity.
+     *
+     * @param  list<array{product_id:int,source_item_key:string,source_warehouse_key:string,source_quantity:string}>  $rows
+     */
+    public function appendSnapshot(array $rows, CarbonImmutable $observedAt): int
+    {
+        $keys = [];
+        foreach ($rows as $row) {
+            $key = $row['source_item_key'].'|'.$row['source_warehouse_key'];
+            if (isset($keys[$key]) || $row['product_id'] < 1
+                || ! preg_match('/^[1-9][0-9]*$/D', $row['source_item_key'])
+                || trim($row['source_warehouse_key']) === '' || mb_strlen($row['source_warehouse_key']) > 190
+                || ! is_numeric($row['source_quantity']) || ! is_finite((float) $row['source_quantity'])
+                || abs((float) $row['source_quantity']) >= 100000000000
+                || $observedAt->greaterThan(CarbonImmutable::now()->addSeconds(30))) {
+                throw new InvalidArgumentException('Invalid or duplicate Arkan stock snapshot identity.');
+            }
+            $keys[$key] = $row;
+        }
+
+        return DB::transaction(function () use ($keys, $observedAt): int {
+            $latest = [];
+            foreach (array_chunk(array_values(array_unique(array_column($keys, 'source_item_key'))), 250) as $items) {
+                $ids = DB::table('arkan_stock_observations')->whereIn('source_item_key', $items)
+                    ->selectRaw('MAX(id) AS id')->groupBy('source_item_key', 'source_warehouse_key')->pluck('id');
+                foreach (array_chunk($ids->all(), 500) as $chunk) {
+                    foreach (DB::table('arkan_stock_observations')->whereIn('id', $chunk)->lockForUpdate()->get() as $row) {
+                        $latest[$row->source_item_key.'|'.$row->source_warehouse_key] = $row;
+                    }
+                }
+            }
+
+            $insert = [];
+            foreach ($keys as $key => $row) {
+                $previous = $latest[$key] ?? null;
+                $quantity = number_format((float) $row['source_quantity'], 3, '.', '');
+                if ($previous !== null) {
+                    if ((int) $previous->product_id !== $row['product_id']) {
+                        throw new InvalidArgumentException('Arkan stock identity was relinked.');
+                    }
+                    $previousAt = CarbonImmutable::parse($previous->observed_at);
+                    if ($observedAt->lessThan($previousAt)) {
+                        throw new InvalidArgumentException('Arkan stock snapshot is older than stored observation.');
+                    }
+                    if ($quantity === number_format((float) $previous->source_quantity, 3, '.', '')
+                        && $previousAt->diffInSeconds($observedAt) < 240) {
+                        continue;
+                    }
+                }
+
+                $insert[] = array_replace($row, [
+                    'source_quantity' => $quantity,
+                    'sequence' => $previous === null ? 1 : (int) $previous->sequence + 1,
+                    'observed_at' => $observedAt,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+            foreach (array_chunk($insert, 300) as $batch) {
+                DB::table('arkan_stock_observations')->insert($batch);
+            }
+
+            return count($insert);
+        }, 3);
+    }
+
+    /**
      * @return array{saleable:string,allocated:string,stale:bool}
      */
     public function currentAllocation(

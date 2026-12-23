@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Driver;
 use App\Models\User;
+use App\Services\Arkan\ArkanConvergence;
 use App\Services\CredentialAuthenticator;
 use App\Services\LoginAttemptThrottle;
 use App\Services\PlatformCustomerService;
@@ -29,17 +30,22 @@ class AuthController extends Controller
 
     public function login(Request $request): JsonResponse
     {
+        $phoneLogin = $request->input('app') === 'driver'
+            && is_string($request->input('email'))
+            && preg_match('/^\+?[0-9]{8,15}$/D', $request->input('email')) === 1;
         $credentials = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => $phoneLogin ? ['required', 'string', 'max:16'] : ['required', 'email'],
             'password' => ['required', 'string'],
             'app' => ['nullable', 'string', 'in:customer,driver,van'],
             'van_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $identifier = (string) $credentials['email'];
+        $identifier = $phoneLogin ? ltrim((string) $credentials['email'], '+') : (string) $credentials['email'];
         $this->loginThrottle->ensureAllowed($request, $identifier);
 
-        $user = $this->credentials->authenticate($identifier, $credentials['password']);
+        $user = $phoneLogin
+            ? $this->credentials->authenticateArkanDriver($identifier, $credentials['password'])
+            : $this->credentials->authenticate($identifier, $credentials['password']);
 
         if (! $user) {
             $this->loginThrottle->hit($request, $identifier);
@@ -101,6 +107,11 @@ class AuthController extends Controller
         ]);
 
         $user = $this->platformCustomers->register($validated, 'customer_app');
+        if (app()->environment('local')) {
+            foreach (DB::table('customers')->where('user_id', $user->id)->where('type', 'b2b')->pluck('id') as $customerId) {
+                app(ArkanConvergence::class)->enqueue((int) $customerId);
+            }
+        }
 
         return response()->json([
             'token' => $user->createToken('foodex-platform-customer')->plainTextToken,

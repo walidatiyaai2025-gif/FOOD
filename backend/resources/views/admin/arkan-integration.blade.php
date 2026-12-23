@@ -47,7 +47,10 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <main class="foodex-admin-main foodex-admin-page foodex-settings-surface">
 @include('admin._global-header')
 @include('admin._admin-center-switcher',['active'=>'settings'])
-<div class="arkan-workspace">
+<div class="arkan-workspace">@php
+    $arkanPreviewAvailable = app()->environment('local');
+@endphp
+@if($arkanPreviewAvailable)<a class="arkan-tab" href="{{ route('admin.arkan-integration.preview') }}">{{ __('arkan_operational.preview') }}</a>@endif
 <div class="foodex-page-toolbar">
 <div>
 <a href="{{ route('admin.settings.index') }}">{{ __('arkan_integration.back') }}</a>
@@ -240,7 +243,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <option value="local" @selected($state['environment']==='local')>{{ __('arkan_integration.local') }}</option>
 <option value="production" @selected($state['environment']==='production')>{{ __('arkan_integration.production') }}</option>
 </select></label>
-<button class="foodex-primary" type="submit" @disabled(!config('arkan.allow_real_source_trials', false))>{{ __('arkan_integration.discovery_download') }}</button>
+<button class="foodex-primary" type="submit" @disabled(!app()->environment('local') && !config('arkan.allow_real_source_trials', false))>{{ __('arkan_integration.discovery_download') }}</button>
 </form>
 </section>
 @elseif($activeTab==='schedules')

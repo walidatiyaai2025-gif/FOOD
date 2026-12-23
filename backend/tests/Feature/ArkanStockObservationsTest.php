@@ -80,4 +80,28 @@ class ArkanStockObservationsTest extends TestCase
         $this->assertTrue($result['stale']);
         $this->assertSame('0.000', $result['saleable']);
     }
+
+    public function test_bulk_observations_are_idempotent_and_reject_conflicting_snapshot_atomically(): void
+    {
+        $service = app(ArkanStockObservations::class);
+        $now = CarbonImmutable::now();
+        $rows = [
+            ['product_id' => 901, 'source_item_key' => '620', 'source_warehouse_key' => '10', 'source_quantity' => '30'],
+            ['product_id' => 902, 'source_item_key' => '621', 'source_warehouse_key' => 'wh_Cars:10', 'source_quantity' => '7'],
+        ];
+        $this->assertSame(2, $service->appendSnapshot($rows, $now));
+        $this->assertSame(0, $service->appendSnapshot($rows, $now));
+        $rows[1]['source_quantity'] = '8';
+        $this->assertSame(1, $service->appendSnapshot($rows, $now->addSecond()));
+        $this->assertSame(3, DB::table('arkan_stock_observations')->count());
+        $this->assertSame(0, DB::table('inventories')->count());
+        $rows[0]['source_quantity'] = '31';
+        $rows[1]['product_id'] = 999;
+        try {
+            $service->appendSnapshot($rows, $now->addSeconds(2));
+            $this->fail('A source identity cannot silently move to another product.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(3, DB::table('arkan_stock_observations')->count());
+        }
+    }
 }
