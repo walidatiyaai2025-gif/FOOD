@@ -22,7 +22,7 @@ class ArkanFinancialSafeguardsTest extends TestCase
     {
         $this->assertSame(ArkanDecimal::UNAVAILABLE, ArkanDecimal::compare(null, '0.000'));
         $this->assertSame(ArkanDecimal::MISMATCH, ArkanDecimal::compare('0.000', '0.001'));
-        $this->assertSame(ArkanDecimal::MATCH, ArkanDecimal::compare('12.5', '12.500'));
+        $this->assertSame(ArkanDecimal::MATCHED, ArkanDecimal::compare('12.5', '12.500'));
     }
 
     public function test_decimal_arithmetic_is_exact(): void

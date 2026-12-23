@@ -15,7 +15,7 @@ final class ArkanDecimal
 
     public const UNAVAILABLE = 'unavailable';
 
-    public const MATCH = 'match';
+    public const MATCHED = 'match';
 
     public const MISMATCH = 'mismatch';
 
@@ -68,7 +68,7 @@ final class ArkanDecimal
             return self::UNAVAILABLE;
         }
 
-        return $a === $b ? self::MATCH : self::MISMATCH;
+        return $a === $b ? self::MATCHED : self::MISMATCH;
     }
 
     public static function toMinor(mixed $value): ?int
