@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Facades\Schema;
 
 Artisan::command('foodex:arkan-dispatch-due', function (ArkanSyncScheduleService $schedules): int {
     $queued = $schedules->dispatchDue();
@@ -449,7 +450,7 @@ if (app()->environment('local')) {
 
 $arkanReadAllowed = fn () => app(ArkanOperationalAccess::class)->canRead();
 Artisan::command('foodex:arkan-cron-tick', function (ArkanSyncScheduleService $schedules): int {
-    if (\Illuminate\Support\Facades\Schema::hasTable('arkan_convergence_state')) {
+    if (Schema::hasTable('arkan_convergence_state')) {
         app(ArkanConvergence::class)->save('scheduler.cron.heartbeat', [
             'last_run_at' => now('UTC')->toIso8601String(),
         ]);

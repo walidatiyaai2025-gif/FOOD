@@ -308,4 +308,8 @@ return [
     'stock_view_status' => 'مصدر المخزون المعتمد (dbo.wh_vw_ItemStock2Now)',
     'allocation_percent_label' => 'نسبة تخصيص المخزون %',
     'b2b_van_rule' => 'تنفيذ طلبات الجملة B2B = فان فقط (بدون سائق بديل). طلبات التجزئة B2C = سائق فقط. الطلبات التاريخية المستوردة محظورة من الإرسال للتوصيل.',
+    'reconciliation_status_matched' => '??????',
+    'reconciliation_status_difference' => '???',
+    'reconciliation_status_discrepancy' => '??? ?????',
+    'reconciliation_status_unmapped' => '??? ?????',
 ];

@@ -308,4 +308,8 @@ return [
     'stock_view_status' => 'Canonical Stock View (dbo.wh_vw_ItemStock2Now)',
     'allocation_percent_label' => 'Stock Allocation %',
     'b2b_van_rule' => 'B2B Wholesale fulfillment = VAN ONLY (no Driver fallback). B2C Retail = DRIVER ONLY. Historical imported orders are blocked from dispatch.',
+    'reconciliation_status_matched' => 'Matched',
+    'reconciliation_status_difference' => 'Difference',
+    'reconciliation_status_discrepancy' => 'Discrepancy',
+    'reconciliation_status_unmapped' => 'Unmapped',
 ];
