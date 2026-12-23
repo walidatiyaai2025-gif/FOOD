@@ -13,7 +13,7 @@ final class ArkanPriceAuthority
     public function isAuthoritative(int $productId): bool
     {
         $state = $this->settings->snapshot();
-        if (! config('arkan.allow_runtime_authority', false)
+        if (! app(ArkanGateService::class)->allowsRuntimeAuthority()
             || ! $state['enabled'] || ! $state['products_enabled']
             || ! $state['price_authority_enabled'] || ! Schema::hasTable('arkan_import_links')) {
             return false;
@@ -37,7 +37,7 @@ final class ArkanPriceAuthority
     public function apply(array $resolved, array $targets, ?int $priceTierId, ?int $b2bCustomerId = null): array
     {
         $state = $this->settings->snapshot();
-        if (! config('arkan.allow_runtime_authority', false)
+        if (! app(ArkanGateService::class)->allowsRuntimeAuthority()
             || ! $state['enabled'] || ! $state['products_enabled']
             || ! $state['price_authority_enabled'] || $targets === []) {
             return $resolved;

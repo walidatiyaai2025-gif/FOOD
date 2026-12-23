@@ -109,11 +109,14 @@ final class ArkanSyncScheduleService
         }
         $this->markTimedOut();
 
-        if (! config('arkan.allow_real_source_trials', false)
-            || config('queue.default') !== 'redis'
+        $gate = app(ArkanGateService::class);
+        $redisReady = config('queue.default') === 'redis'
             // Redis retry_after must exceed the job's 250s execution timeout
             // or the same source job may be delivered twice before it finishes.
-            || (int) config('queue.connections.redis.retry_after', 0) <= 250) {
+            && (int) config('queue.connections.redis.retry_after', 0) > 250;
+        $sharedCronReady = app()->runningInConsole() && $gate->allowsSharedHostingCron();
+
+        if (! $gate->allowsRealSourceTrials() || (! $redisReady && ! $sharedCronReady)) {
             return 0;
         }
 
@@ -154,10 +157,15 @@ final class ArkanSyncScheduleService
             }
 
             try {
-                // Dispatch on Redis only; never run a 240-second Arkan sync
-                // inline with a cPanel web heartbeat or scheduler request.
-                ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
-                    ->onConnection('redis');
+                if ($redisReady) {
+                    ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
+                        ->onConnection('redis');
+                } elseif (config('queue.default') === 'database' && Schema::hasTable('jobs')) {
+                    ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
+                        ->onConnection('database');
+                } else {
+                    ArkanScheduledSyncJob::dispatchSync($claim['id'], $claim['token'], $claim['revision']);
+                }
                 $queued++;
             } catch (Throwable $exception) {
                 DB::table('arkan_sync_schedules')->where('id', $claim['id'])
@@ -216,11 +224,15 @@ final class ArkanSyncScheduleService
             default => null,
         };
 
+        $gate = app(ArkanGateService::class);
+        $queueOk = (config('queue.default') === 'redis'
+            && (int) config('queue.connections.redis.retry_after', 0) > 250)
+            || (app()->runningInConsole() && $gate->allowsSharedHostingCron());
+
         return $flag !== null
-            && config('arkan.allow_real_source_trials', false)
-            && config('queue.default') === 'redis'
-            && (int) config('queue.connections.redis.retry_after', 0) > 250
-            && ($row->mode !== 'apply' || config('arkan.allow_scheduled_apply', false))
+            && $gate->allowsRealSourceTrials()
+            && $queueOk
+            && ($row->mode !== 'apply' || $gate->allowsScheduledApply())
             && (bool) $row->enabled
             && $row->updated_by !== null
             && User::query()->where('id', (int) $row->updated_by)

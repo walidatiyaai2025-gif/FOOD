@@ -16,9 +16,10 @@ final class ArkanCurrentStockSync
             return ['busy' => true];
         }
         try {
-            $source = app(ArkanDirectSqlSource::class);
             $connection = app(ArkanIntegrationSettings::class)->connection('production');
-            $rows = $source->currentStockSnapshot($connection);
+            $rows = ($connection['mode'] ?? 'direct_sql') === 'connector_api'
+                ? app(ArkanConnectorSource::class)->currentStockSnapshot($connection)
+                : app(ArkanDirectSqlSource::class)->currentStockSnapshot($connection);
             $now = CarbonImmutable::now();
             $batch = [];
             $seen = [];

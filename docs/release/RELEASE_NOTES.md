@@ -1,9 +1,9 @@
-# FOODEX 1.0.131 — Arkan production convergence & fleet map recovery — Release Notes
+# FOODEX 1.0.132 — Arkan Production Integration Control Center — Release Notes
 
-## Production convergence release
-- Dashboard/backend: `1.0.131`; Customer, Driver and Van apps: `1.0.131+131`.
-- Completes Arkan products, packages (`PKG1..PKG5`), SKUs, barcodes, tiers (`wh_PriceTypes`), customer item pricing (`wh_CustomerItemsPrice`), warehouses (`wh_Stores` / `wh_Cars`), and live `wh_vw_ItemStock2Now` stock authority.
-- Completes B2B customer `CreditLimit` and `PriceID` sync, portable ledger reconciliation (`wh_TransHeader`, `wh_PrTrans`, `gl_*`, native `B2bAccountLedgerService`), and customer ledger comparison views.
-- Adds Arkan `TransType = 50` open sales order materialization, representative-to-driver contact/password verification workflow, historical imported order dispatch protection, and blocked outbound customer/order outbox guards.
-- Adds resumable snapshot checkpoints, retries, pause/resume Super Admin controls, scoped TLS `TrustServerCertificate` warning/opt-in, and centralized fleet map tile provider handling with graceful degradation.
-- Carries forward the verified v1.0.129 dependency runtime across supported v1.0.129 and v1.0.130 upgrades without overwriting vendor, storage, or environment files.
+## Production release
+- Dashboard/backend: `1.0.132`; Customer, Driver and Van apps: `1.0.132+132`.
+- Introduces `ArkanGateService` and `ArkanReadinessService` to unblock production synchronization safely after live readiness checks and explicit Super Admin approval while preserving fail-closed defaults and `.env` kill-switches.
+- Redesigns `/admin/settings/arkan` into a bilingual 10-tab Arkan Integration Control Center with 8-card KPI grid, toggle switches, 3-dot action menus, exact blocker/remediation diagnostics, and downloadable sanitized JSON/CSV diagnostic & reconciliation reports.
+- Adds the 9-step idempotent `ArkanImportWizardService` with `arkan_import_wizard_runs` / `arkan_import_wizard_items` checkpoint tables, Pause/Resume/Retry Failed, and concurrency locks.
+- Completes `wh_ItemGroups`/`wh_ItemSubGroups` category sync, `ArkanConnectorSource` retry/backoff + all-table primary-key support, `bcmath` 3-decimal financial/stock/price reconciliation with opening-balance double-count checks, and `ArkanRepresentativeScopeService` rep-customer isolation.
+- Carries forward the verified v1.0.129 dependency runtime across supported v1.0.129–v1.0.131 upgrades without overwriting vendor, storage, or environment files.

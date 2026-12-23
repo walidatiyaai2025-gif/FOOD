@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Arkan\ArkanDatabaseDiscovery;
+use App\Services\Arkan\ArkanGateService;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanSourceCatalog;
 use Illuminate\Http\Request;
@@ -23,7 +24,7 @@ final class ArkanDiscoveryController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User && $user->hasRole('SUPER_ADMIN') && $user->is_active, 403);
         $input = $request->validate(['environment' => ['required', 'in:local,production']]);
-        abort_unless(app()->environment('local') || config('arkan.allow_real_source_trials', false), 403);
+        abort_unless(app()->environment('local') || app(ArkanGateService::class)->allowsRealSourceTrials(), 403);
 
         $connection = $settings->connection($input['environment']);
         try {

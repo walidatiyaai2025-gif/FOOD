@@ -363,6 +363,10 @@ Route::prefix('admin')
         Route::get('/settings/arkan', [ArkanIntegrationController::class, 'index'])->name('arkan-integration.index');
         Route::put('/settings/arkan', [ArkanIntegrationController::class, 'update'])->middleware('throttle:10,1,arkan-update')->name('arkan-integration.update');
         Route::post('/settings/arkan/test', [ArkanIntegrationController::class, 'test'])->middleware('throttle:5,1,arkan-test')->name('arkan-integration.test');
+        Route::post('/settings/arkan/readiness', [ArkanIntegrationController::class, 'readiness'])->middleware('throttle:5,1,arkan-readiness')->name('arkan-integration.readiness');
+        Route::post('/settings/arkan/gate', [ArkanIntegrationController::class, 'updateGate'])->middleware('throttle:5,1,arkan-gate')->name('arkan-integration.gate');
+        Route::post('/settings/arkan/wizard', [ArkanIntegrationController::class, 'wizardAction'])->middleware('throttle:10,1,arkan-wizard')->name('arkan-integration.wizard');
+        Route::get('/settings/arkan/diagnostic-report', [ArkanIntegrationController::class, 'diagnosticReport'])->middleware('throttle:5,1,arkan-report')->name('arkan-integration.diagnostic-report');
         Route::post('/settings/arkan/discovery', [ArkanDiscoveryController::class, 'download'])->middleware('throttle:2,1,arkan-discovery')->name('arkan-integration.discovery');
         Route::post('/settings/arkan/schema', [ArkanIntegrationController::class, 'schema'])->middleware('throttle:5,1,arkan-schema')->name('arkan-integration.schema');
         Route::post('/settings/arkan/sync', [ArkanIntegrationController::class, 'sync'])->middleware('throttle:2,1,arkan-sync')->name('arkan-integration.sync');

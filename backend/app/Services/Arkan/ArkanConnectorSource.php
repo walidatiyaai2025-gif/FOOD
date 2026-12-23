@@ -2,6 +2,7 @@
 
 namespace App\Services\Arkan;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -30,11 +31,10 @@ final class ArkanConnectorSource implements ArkanReadSource
             throw new RuntimeException('Arkan Connector schema response is invalid.');
         }
 
-        $allowed = ['wh_Customers', 'wh_Items', 'wh_PriceTypes', 'wh_ItemBarCodes',
-            'wh_Stores', 'wh_TransHeader', 'wh_TransDetails', 'wh_SalesReps'];
+        $allowed = array_merge(ArkanSourceCatalog::tables(), [ArkanReadinessService::REQUIRED_STOCK_VIEW]);
         $tables = [];
 
-        foreach (array_slice($result['tables'], 0, 20) as $table) {
+        foreach (array_slice($result['tables'], 0, 40) as $table) {
             if (! is_array($table) || ! in_array($table['name'] ?? '', $allowed, true)) {
                 continue;
             }
@@ -65,6 +65,7 @@ final class ArkanConnectorSource implements ArkanReadSource
     public function page(array $connection, string $table, int $afterId = 0, int $limit = 100): array
     {
         $allowed = ArkanSourceCatalog::allowedColumns($table);
+        $key = ArkanSourceCatalog::primaryKey($table);
         if ($afterId < 0 || $limit < 1 || $limit > 100) {
             throw new RuntimeException('Invalid Arkan page boundary.');
         }
@@ -83,7 +84,7 @@ final class ArkanConnectorSource implements ArkanReadSource
         $rows = [];
         $last = $afterId;
         foreach ($json['rows'] as $row) {
-            $id = is_array($row) ? ($row['ID'] ?? null) : null;
+            $id = is_array($row) ? ($row[$key] ?? $row['ID'] ?? null) : null;
             if (! is_array($row)
                 || (! is_int($id) && ! is_string($id))
                 || ! preg_match('/^[1-9][0-9]*$/D', (string) $id)
@@ -92,7 +93,7 @@ final class ArkanConnectorSource implements ArkanReadSource
                 throw new RuntimeException('Arkan Connector source key order is invalid.');
             }
 
-            $last = (int) $row['ID'];
+            $last = (int) $id;
             $rows[] = array_intersect_key($row, array_flip($allowed));
         }
 
@@ -102,6 +103,35 @@ final class ArkanConnectorSource implements ArkanReadSource
         }
 
         return ['rows' => $rows, 'next_cursor' => $next];
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function currentStockSnapshot(array $connection): array
+    {
+        $json = $this->get($connection, '/v1/current-stock');
+        if (($json['ok'] ?? false) !== true || ! is_array($json['rows'] ?? null)) {
+            throw new RuntimeException('Arkan Connector current stock response is invalid.');
+        }
+
+        return array_values(array_filter($json['rows'], 'is_array'));
+    }
+
+    /** @return array<string,int> */
+    public function sourceCounts(array $connection): array
+    {
+        $json = $this->get($connection, '/v1/counts');
+        if (($json['ok'] ?? false) !== true || ! is_array($json['counts'] ?? null)) {
+            throw new RuntimeException('Arkan Connector table counts response is invalid.');
+        }
+
+        $out = [];
+        foreach ($json['counts'] as $table => $count) {
+            if (is_string($table) && is_numeric($count)) {
+                $out[$table] = max(0, (int) $count);
+            }
+        }
+
+        return $out;
     }
 
     /** @return array<string,mixed> */
@@ -128,23 +158,42 @@ final class ArkanConnectorSource implements ArkanReadSource
             throw new RuntimeException('Arkan Connector token is not configured.');
         }
 
-        $response = Http::acceptJson()
-            ->withToken($token)
-            ->timeout(8)
-            ->connectTimeout(3)
-            ->withoutRedirecting()
-            ->get($url.$path, $query);
+        $attempts = 0;
+        $lastResponse = null;
+        while ($attempts < 3) {
+            $attempts++;
+            try {
+                $response = Http::acceptJson()
+                    ->withToken($token)
+                    ->timeout(8)
+                    ->connectTimeout(3)
+                    ->withoutRedirecting()
+                    ->get($url.$path, $query);
 
-        if (! $response->successful()) {
-            throw new RuntimeException('Arkan Connector returned an unsuccessful response.');
+                if ($response->successful()) {
+                    $json = $response->json();
+                    if (! is_array($json)) {
+                        throw new RuntimeException('Arkan Connector returned an invalid payload.');
+                    }
+
+                    return $json;
+                }
+
+                $lastResponse = $response;
+                if (! in_array($response->status(), [429, 502, 503, 504], true)) {
+                    break;
+                }
+            } catch (ConnectionException $exception) {
+                if ($attempts >= 3) {
+                    throw new RuntimeException('Arkan Connector request failed after retries.', 0, $exception);
+                }
+            }
+
+            if ($attempts < 3 && ! app()->runningUnitTests()) {
+                usleep($attempts === 1 ? 200_000 : 600_000);
+            }
         }
 
-        $json = $response->json();
-
-        if (! is_array($json)) {
-            throw new RuntimeException('Arkan Connector returned an invalid payload.');
-        }
-
-        return $json;
+        throw new RuntimeException('Arkan Connector returned an unsuccessful response'.($lastResponse ? ' (HTTP '.$lastResponse->status().')' : '').'.');
     }
 }

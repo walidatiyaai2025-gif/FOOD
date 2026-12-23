@@ -448,6 +448,18 @@ if (app()->environment('local')) {
 }
 
 $arkanReadAllowed = fn () => app(ArkanOperationalAccess::class)->canRead();
+Artisan::command('foodex:arkan-cron-tick', function (ArkanSyncScheduleService $schedules): int {
+    if (\Illuminate\Support\Facades\Schema::hasTable('arkan_convergence_state')) {
+        app(ArkanConvergence::class)->save('scheduler.cron.heartbeat', [
+            'last_run_at' => now('UTC')->toIso8601String(),
+        ]);
+    }
+    $queued = $schedules->dispatchDue();
+    $this->info("Arkan cron tick processed {$queued} schedule(s).");
+
+    return 0;
+})->purpose('Shared-hosting cPanel safe cron tick for Arkan schedules and heartbeat.');
+Schedule::command('foodex:arkan-cron-tick')->everyMinute()->withoutOverlapping(2);
 Artisan::command('foodex:arkan-production-customer-outbox', function (ArkanConvergence $engine): int {
     $this->line(json_encode($engine->scanNativeCustomers(), JSON_THROW_ON_ERROR));
 

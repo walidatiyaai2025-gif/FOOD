@@ -5,9 +5,14 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Arkan\ArkanConvergence;
+use App\Services\Arkan\ArkanDiagnosticReportService;
+use App\Services\Arkan\ArkanGateService;
+use App\Services\Arkan\ArkanImportWizardService;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanOperationalAccess;
 use App\Services\Arkan\ArkanOperationalSync;
+use App\Services\Arkan\ArkanReadinessService;
+use App\Services\Arkan\ArkanReconciliationService;
 use App\Services\Arkan\ArkanReferenceSync;
 use App\Services\Arkan\ArkanSourceFactory;
 use App\Services\Arkan\ArkanSyncCoordinator;
@@ -22,10 +27,25 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 final class ArkanIntegrationController extends Controller
 {
+    public const TABS = [
+        'overview',
+        'connection',
+        'wizard',
+        'schedules',
+        'reconciliation',
+        'customers',
+        'catalog',
+        'representatives',
+        'reports',
+        'advanced',
+        'discovery', // legacy alias mapped to advanced panel
+    ];
+
     public function __construct(
         private readonly ArkanIntegrationSettings $settings,
         private readonly ArkanSourceFactory $sources,
@@ -33,14 +53,25 @@ final class ArkanIntegrationController extends Controller
         private readonly AuditLogger $audit,
         private readonly ArkanSyncCoordinator $coordinator,
         private readonly ArkanSyncScheduleService $schedules,
+        private readonly ArkanGateService $gate,
+        private readonly ArkanReadinessService $readinessService,
+        private readonly ArkanImportWizardService $wizard,
+        private readonly ArkanReconciliationService $reconciler,
+        private readonly ArkanDiagnosticReportService $diagnostics,
     ) {}
 
     public function index(Request $request): View
     {
         $user = $this->authorizeSuperAdmin($request);
         App::setLocale(in_array($user->locale, ['ar', 'en'], true) ? $user->locale : 'ar');
-        $activeTab = in_array($request->query('tab'), ['schedules', 'reports', 'discovery'], true)
-            ? $request->query('tab') : 'connection';
+
+        $requestedTab = (string) $request->query('tab', 'overview');
+        $activeTab = in_array($requestedTab, self::TABS, true) ? $requestedTab : 'overview';
+
+        $state = $this->settings->snapshot(is_string($request->query('environment'))
+            ? $request->query('environment')
+            : null);
+        $env = $state['environment'];
 
         $schedulesQuery = DB::table('arkan_sync_schedules')
             ->join('stores', 'stores.id', '=', 'arkan_sync_schedules.store_id')
@@ -90,6 +121,23 @@ final class ArkanIntegrationController extends Controller
         $reportRuns = $runQuery->orderByDesc('arkan_sync_runs.created_at')
             ->paginate(15, ['*'], 'runs_page')->withQueryString();
 
+        $readiness = $this->readinessService->evaluate($env, runLiveProbe: false);
+        $gateDiagnostics = $this->gate->diagnostics($readiness);
+        $operationalControl = $this->operationalSummary();
+        $kpis = $this->buildKpis($env, $readiness, $gateDiagnostics, $operationalControl);
+
+        $wizardRun = null;
+        $previewCounts = [];
+        if (in_array($activeTab, ['wizard', 'overview'], true)) {
+            $wizardRun = $this->wizard->latestRun($env);
+            $previewCounts = $this->wizard->computePreviewCounts($env);
+        }
+
+        $reconciliationReport = null;
+        if (in_array($activeTab, ['reconciliation', 'customers', 'catalog', 'overview'], true)) {
+            $reconciliationReport = $this->reconciler->buildReport($env);
+        }
+
         return view('admin.arkan-integration', [
             'activeTab' => $activeTab,
             'scheduleOptions' => ArkanSyncScheduleService::INTERVALS,
@@ -100,9 +148,14 @@ final class ArkanIntegrationController extends Controller
             'user' => $user,
             'navGroups' => $this->navigation->groupsFor($user),
             'navContext' => 'administration_hub',
-            'state' => $this->settings->snapshot(is_string($request->query('environment'))
-                ? $request->query('environment')
-                : null),
+            'state' => $state,
+            'readiness' => $readiness,
+            'gateDiagnostics' => $gateDiagnostics,
+            'kpis' => $kpis,
+            'wizardRun' => $wizardRun,
+            'wizardSteps' => ArkanImportWizardService::STEPS,
+            'previewCounts' => $previewCounts,
+            'reconciliationReport' => $reconciliationReport,
             'b2bStores' => DB::table('stores')
                 ->join('store_types', 'store_types.id', '=', 'stores.store_type_id')
                 ->where('store_types.code', 'B2B')
@@ -114,18 +167,18 @@ final class ArkanIntegrationController extends Controller
             'latestRuns' => DB::table('arkan_sync_runs')->orderByDesc('created_at')
                 ->limit(12)->get(),
             'representativeRows' => DB::table('arkan_sales_representatives')
-                ->orderBy('name')->limit(20)->get(['name', 'code', 'is_active_at_import']),
+                ->orderBy('name')->limit(50)->get(['id', 'source_key', 'name', 'code', 'is_active_at_import']),
             'assignmentRows' => DB::table('arkan_rep_assignment_events as history')
                 ->join('b2b_customers', 'b2b_customers.id', '=', 'history.b2b_customer_id')
                 ->leftJoin('arkan_sales_representatives as representatives',
                     'representatives.id', '=', 'history.representative_id')
-                ->orderByDesc('history.id')->limit(20)->get([
+                ->orderByDesc('history.id')->limit(25)->get([
                     'b2b_customers.name as customer_name',
                     'representatives.name as representative_name',
                     'history.sequence',
                     'history.observed_at',
                 ]),
-            'operationalControl' => $this->operationalSummary(),
+            'operationalControl' => $operationalControl,
         ]);
     }
 
@@ -154,7 +207,6 @@ final class ArkanIntegrationController extends Controller
         ]);
 
         $before = $this->settings->snapshot();
-        // Settings may be preconfigured, but live reads/apply remain separately trial-gated.
         foreach (['enabled', 'trust_server_certificate', 'customers_enabled', 'products_enabled',
             'representatives_enabled', 'assignments_enabled',
             'price_authority_enabled', 'stock_authority_enabled'] as $toggle) {
@@ -167,6 +219,146 @@ final class ArkanIntegrationController extends Controller
 
         return redirect()->route('admin.arkan-integration.index')
             ->with('arkan_status', __('arkan_integration.saved'));
+    }
+
+    public function readiness(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate(['environment' => ['required', 'in:local,production']]);
+        $result = $this->readinessService->evaluate($input['environment'], runLiveProbe: true);
+
+        $this->audit->record('arkan.readiness.checked', $user, null, null, [
+            'environment' => $input['environment'],
+            'connection_ok' => (bool) ($result['connection_ok'] ?? false),
+            'score' => (int) ($result['score'] ?? 0),
+            'total' => (int) ($result['total_checks'] ?? 0),
+        ], $request);
+
+        return redirect()->route('admin.arkan-integration.index', [
+            'tab' => $request->input('return_tab', 'overview'),
+            'environment' => $input['environment'],
+        ])->with('arkan_status', __('arkan_integration.readiness_completed', [
+            'score' => (int) ($result['score'] ?? 0),
+            'total' => (int) ($result['total_checks'] ?? 0),
+        ]))->with('arkan_readiness', $result);
+    }
+
+    public function updateGate(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate([
+            'gate_action' => ['nullable', Rule::in(['update', 'revoke_all'])],
+            'real_source_trials_approved' => ['sometimes', 'boolean'],
+            'operational_reads_approved' => ['sometimes', 'boolean'],
+            'scheduled_apply_approved' => ['sometimes', 'boolean'],
+            'native_materialization_approved' => ['sometimes', 'boolean'],
+            'runtime_authority_approved' => ['sometimes', 'boolean'],
+            'shared_hosting_cron_approved' => ['sometimes', 'boolean'],
+        ]);
+
+        foreach (['real_source_trials_approved', 'operational_reads_approved', 'scheduled_apply_approved', 'native_materialization_approved', 'runtime_authority_approved', 'shared_hosting_cron_approved'] as $key) {
+            $input[$key] = $request->boolean($key);
+        }
+
+        $this->gate->updateFromSuperAdmin($input, $user, $this->readinessService, $request);
+        $message = ($input['gate_action'] ?? 'update') === 'revoke_all'
+            ? __('arkan_integration.gate_revoked_msg')
+            : __('arkan_integration.gate_updated_msg');
+
+        return redirect()->route('admin.arkan-integration.index', ['tab' => $request->input('return_tab', 'overview')])
+            ->with('arkan_status', $message);
+    }
+
+    public function wizardAction(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate([
+            'wizard_action' => ['required', Rule::in(['start', 'step', 'pause', 'resume', 'retry'])],
+            'environment' => ['nullable', 'in:local,production'],
+            'run_id' => ['nullable', 'string', 'max:64'],
+            'step' => ['nullable', Rule::in(ArkanImportWizardService::STEPS)],
+            'store_id' => ['nullable', 'integer', 'min:1'],
+            'catalog_id' => ['nullable', 'integer', 'min:1'],
+            'unit_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $env = (string) ($input['environment'] ?? $this->settings->snapshot()['environment']);
+        $action = (string) $input['wizard_action'];
+
+        try {
+            $msg = match ($action) {
+                'start' => (function () use ($env, $user, $input): string {
+                    $this->wizard->startOrCreate($env, (int) $user->getKey(), [
+                        'store_id' => $input['store_id'] ?? null,
+                        'catalog_id' => $input['catalog_id'] ?? null,
+                        'unit_id' => $input['unit_id'] ?? null,
+                    ]);
+
+                    return __('arkan_integration.wizard_step_started');
+                })(),
+                'step' => (function () use ($input): string {
+                    $this->wizard->executeStep((string) $input['run_id'], (string) $input['step'], $input);
+
+                    return __('arkan_integration.wizard_step_completed');
+                })(),
+                'pause' => (function () use ($input): string {
+                    $this->wizard->pause((string) $input['run_id']);
+
+                    return __('arkan_integration.wizard_paused_msg');
+                })(),
+                'resume' => (function () use ($input): string {
+                    $this->wizard->resume((string) $input['run_id']);
+
+                    return __('arkan_integration.wizard_resumed_msg');
+                })(),
+                'retry' => (function () use ($input): string {
+                    $this->wizard->retryFailed((string) $input['run_id']);
+
+                    return __('arkan_integration.wizard_retried_msg');
+                })(),
+            };
+
+            $this->audit->record('arkan.wizard.'.$action, $user, null, null, ['environment' => $env, 'step' => $input['step'] ?? null], $request);
+
+            return redirect()->route('admin.arkan-integration.index', ['tab' => 'wizard', 'environment' => $env])
+                ->with('arkan_status', $msg);
+        } catch (Throwable $exception) {
+            return redirect()->route('admin.arkan-integration.index', ['tab' => 'wizard', 'environment' => $env])
+                ->with('arkan_error', $exception->getMessage());
+        }
+    }
+
+    public function diagnosticReport(Request $request): Response
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate([
+            'environment' => ['nullable', 'in:local,production'],
+            'format' => ['nullable', 'in:json,csv'],
+        ]);
+        $env = (string) ($input['environment'] ?? $this->settings->snapshot()['environment']);
+        $format = (string) ($input['format'] ?? 'json');
+
+        $this->audit->record('arkan.diagnostic_report.exported', $user, null, null, ['environment' => $env, 'format' => $format], $request);
+
+        if ($format === 'csv') {
+            $csv = $this->diagnostics->toCsv($env);
+
+            return response($csv, 200, [
+                'Content-Type' => 'text/csv; charset=utf-8',
+                'Content-Disposition' => 'attachment; filename="FOODEX-Arkan-Reconciliation-'.$env.'.csv"',
+                'Cache-Control' => 'no-store, private',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        $json = json_encode($this->diagnostics->build($env), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        return response($json, 200, [
+            'Content-Type' => 'application/json; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="FOODEX-Arkan-Diagnostic-'.$env.'.json"',
+            'Cache-Control' => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function saveSchedule(Request $request): RedirectResponse
@@ -186,7 +378,6 @@ final class ArkanIntegrationController extends Controller
         $input['enabled'] = $request->boolean('enabled');
         $this->schedules->save($input, (int) $user->id);
 
-        // No tokens, passwords or connection details in the audit payload.
         $this->audit->record('arkan.sync.schedule.configured', $user, null, null, [
             'environment' => $input['environment'],
             'domain' => $input['domain'],
@@ -205,7 +396,7 @@ final class ArkanIntegrationController extends Controller
         $this->authorizeSuperAdmin($request);
         $input = $request->validate(['environment' => ['required', 'in:local,production']]);
 
-        if (! config('arkan.allow_real_source_trials', false)) {
+        if (! $this->gate->allowsRealSourceTrials()) {
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.sync_unavailable'));
         }
@@ -221,7 +412,7 @@ final class ArkanIntegrationController extends Controller
                 'database' => (string) ($probe['database'] ?? ''),
                 'mode' => (string) ($probe['mode'] ?? ''),
             ]);
-        } catch (Throwable $exception) {
+        } catch (Throwable) {
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.connection_failed'));
         }
@@ -232,7 +423,7 @@ final class ArkanIntegrationController extends Controller
         $this->authorizeSuperAdmin($request);
         $input = $request->validate(['environment' => ['required', 'in:local,production']]);
 
-        if (! config('arkan.allow_real_source_trials', false)) {
+        if (! $this->gate->allowsRealSourceTrials()) {
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.sync_unavailable'));
         }
@@ -247,7 +438,7 @@ final class ArkanIntegrationController extends Controller
 
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_schema', $source->schema($connection));
-        } catch (Throwable $exception) {
+        } catch (Throwable) {
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.discovery_failed'));
         }
@@ -258,7 +449,7 @@ final class ArkanIntegrationController extends Controller
         $user = $this->authorizeSuperAdmin($request);
         $input = $request->validate([
             'environment' => ['required', 'in:local,production'],
-            'domain' => ['required', 'in:customers,products,representatives,assignments'],
+            'domain' => ['required', 'in:customers,products,representatives,assignments,categories'],
             'mode' => ['required', 'in:preview,apply'],
             'store_id' => ['required', 'integer', 'min:1'],
             'catalog_id' => ['nullable', 'integer', 'min:1'],
@@ -283,7 +474,7 @@ final class ArkanIntegrationController extends Controller
             ], $request);
 
             return redirect()->route('admin.arkan-integration.index')->with('arkan_sync', $result);
-        } catch (Throwable $exception) {
+        } catch (Throwable) {
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.sync_unavailable'));
         }
@@ -325,7 +516,7 @@ final class ArkanIntegrationController extends Controller
         }
 
         if (! app()->environment('local')
-            && (! config('arkan.allow_real_source_trials', false) || ! app(ArkanOperationalAccess::class)->canRead())) {
+            && (! $this->gate->allowsRealSourceTrials() || ! app(ArkanOperationalAccess::class)->canRead())) {
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.sync_unavailable'));
         }
@@ -340,6 +531,54 @@ final class ArkanIntegrationController extends Controller
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.connection_failed'));
         }
+    }
+
+    /** @return array<string,mixed> */
+    private function buildKpis(string $env, array $readiness, array $gateDiag, array $ops): array
+    {
+        $importedCustomers = Schema::hasTable('arkan_import_links')
+            ? DB::table('arkan_import_links')->where('source_table', 'wh_Customers')->where('target_table', 'customers')->count()
+            : 0;
+        $importedProducts = Schema::hasTable('arkan_import_links')
+            ? DB::table('arkan_import_links')->where('source_table', 'wh_Items')->where('target_table', 'products')->count()
+            : 0;
+        $importedInvoices = Schema::hasTable('legacy_import_mappings')
+            ? DB::table('legacy_import_mappings')->where('source_table', 'wh_TransHeader')->where('target_table', 'invoices')->count()
+            : 0;
+        $importedReps = Schema::hasTable('arkan_sales_representatives')
+            ? DB::table('arkan_sales_representatives')->count()
+            : 0;
+        $runningRuns = Schema::hasTable('arkan_sync_runs')
+            ? DB::table('arkan_sync_runs')->where('status', 'running')->count()
+            : 0;
+        $lastRun = Schema::hasTable('arkan_sync_runs')
+            ? DB::table('arkan_sync_runs')->where('status', 'completed')->orderByDesc('updated_at')->first(['created_at', 'updated_at'])
+            : null;
+        $nextSchedule = Schema::hasTable('arkan_sync_schedules')
+            ? DB::table('arkan_sync_schedules')->where('enabled', true)->whereNotNull('next_due_at')->orderBy('next_due_at')->value('next_due_at')
+            : null;
+        $durationSec = $lastRun !== null
+            ? max(0, CarbonImmutable::parse($lastRun->created_at)->diffInSeconds(CarbonImmutable::parse($lastRun->updated_at)))
+            : null;
+
+        return [
+            'connection_ok' => (bool) ($readiness['connection_ok'] ?? false),
+            'readiness_score' => ($readiness['score'] ?? 0).'/'.($readiness['total_checks'] ?? 0),
+            'last_sync' => $lastRun?->updated_at ? CarbonImmutable::parse($lastRun->updated_at, 'UTC')->timezone('Asia/Kuwait')->format('Y-m-d H:i') : __('arkan_integration.status_never'),
+            'next_sync' => $nextSchedule ? CarbonImmutable::parse($nextSchedule, 'UTC')->timezone('Asia/Kuwait')->format('Y-m-d H:i') : __('arkan_integration.schedule_not_due'),
+            'imported_customers' => $importedCustomers,
+            'imported_products' => $importedProducts,
+            'imported_invoices' => $importedInvoices,
+            'imported_reps' => $importedReps,
+            'pending_jobs' => (int) ($ops['jobs_pending'] ?? 0),
+            'running_jobs' => $runningRuns,
+            'failed_jobs' => (int) ($ops['jobs_error'] ?? 0),
+            'blocked_ops' => (int) ($ops['outbox_blocked'] ?? 0),
+            'scheduler_healthy' => (bool) ($readiness['checks']['scheduler_heartbeat']['passed'] ?? false),
+            'sync_duration' => $durationSec !== null ? $durationSec.'s' : '—',
+            'gate_approved' => (bool) ($gateDiag['approved'] ?? false),
+            'environment' => $env,
+        ];
     }
 
     /** @return array<string,mixed> */

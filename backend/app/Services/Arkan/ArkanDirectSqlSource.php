@@ -277,6 +277,62 @@ class ArkanDirectSqlSource implements ArkanReadSource
         return $rows;
     }
 
+    /**
+     * Read-only metadata & permission audit for SQL Server connectivity Readiness checks.
+     *
+     * @param  list<string>  $requiredTables
+     * @param  list<string>  $stockViewColumns
+     * @return array{permissions:array<string,bool|null>,tables:array{available:list<string>,missing:list<string>},stock_view:array{exists:bool,columns:list<string>,missing_columns:list<string>}}
+     */
+    public function inspectReadiness(
+        array $connection,
+        array $requiredTables,
+        string $stockViewName,
+        array $stockViewColumns,
+    ): array {
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch');
+        }
+
+        $viewDef = (int) $pdo->query("SELECT COALESCE(HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION'), 0)")->fetchColumn() === 1;
+        $isWriter = (int) $pdo->query("SELECT CASE WHEN IS_ROLEMEMBER('db_owner') = 1 OR IS_ROLEMEMBER('db_datawriter') = 1 OR IS_SRVROLEMEMBER('sysadmin') = 1 THEN 1 ELSE 0 END")->fetchColumn() === 1;
+
+        $existingTables = $pdo->query("SELECT name FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'dbo'")->fetchAll(PDO::FETCH_COLUMN);
+        $existingSet = array_flip(array_map('strval', $existingTables));
+        $available = [];
+        $missing = [];
+        foreach ($requiredTables as $table) {
+            if (isset($existingSet[$table])) {
+                $available[] = $table;
+            } else {
+                $missing[] = $table;
+            }
+        }
+
+        $viewStmt = $pdo->prepare("SELECT c.name FROM sys.columns c JOIN sys.views v ON v.object_id = c.object_id WHERE SCHEMA_NAME(v.schema_id) = 'dbo' AND v.name = ? ORDER BY c.column_id");
+        $viewStmt->execute([$stockViewName]);
+        $viewCols = array_values(array_map('strval', $viewStmt->fetchAll(PDO::FETCH_COLUMN)));
+        $missingCols = array_values(array_diff($stockViewColumns, $viewCols));
+
+        return [
+            'permissions' => [
+                'select_catalog' => true,
+                'view_definition' => $viewDef,
+                'read_only_recommended' => ! $isWriter,
+            ],
+            'tables' => [
+                'available' => $available,
+                'missing' => $missing,
+            ],
+            'stock_view' => [
+                'exists' => $viewCols !== [],
+                'columns' => $viewCols,
+                'missing_columns' => $missingCols,
+            ],
+        ];
+    }
+
     private function connect(array $connection): PDO
     {
         if (! extension_loaded('pdo_sqlsrv')) {
