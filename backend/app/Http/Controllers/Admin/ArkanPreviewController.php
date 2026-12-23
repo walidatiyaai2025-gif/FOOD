@@ -27,11 +27,12 @@ final class ArkanPreviewController extends Controller
     {
         $this->guard($r);
         if (! app()->environment('local')) {
-            app(ArkanOperationalAccess::class)->assertRead();
+            abort_unless(app(ArkanOperationalAccess::class)->canRead(), 403);
         }
         $tables = array_merge(ArkanSourceCatalog::tables(), ['wh_ItemStockOnHand']);
         $v = $r->validate(['environment' => 'sometimes|in:local,production', 'table' => 'sometimes|in:'.implode(',', $tables)]);
         $environment = $v['environment'] ?? 'production';
+        abort_unless(app()->environment('local') || $environment === 'production', 403);
         $table = $v['table'] ?? 'wh_Items';
         $stock = $table === 'wh_ItemStockOnHand';
         $rows = DB::table($stock ? 'arkan_stock_preview' : 'arkan_preview_rows')->where('environment', $environment);
@@ -99,6 +100,7 @@ final class ArkanPreviewController extends Controller
         $this->guard($r);
         $v = $r->validate(['environment' => 'sometimes|in:local,production']);
         $environment = $v['environment'] ?? 'production';
+        abort_unless(app()->environment('local') || $environment === 'production', 403);
         $base = DB::table('arkan_preview_rows')->where('environment', $environment);
         $groups = [];
         $samples = [];

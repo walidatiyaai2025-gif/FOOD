@@ -439,9 +439,16 @@ Artisan::command('foodex:arkan-production-materialize', function (ArkanOperation
             return 0;
         }
     }
-    if (! ($state->state('operational.control')['enabled'] ?? false)) {
+    $control = $state->state('operational.control');
+    if (array_key_exists('enabled', $control) && ! $control['enabled']) {
+        return 0;
+    }
+    if (! isset($state->state('operational.production_bootstrap')['complete_at'])) {
         $sync->seed();
         $sync->seedHistory();
+        $state->save('operational.production_bootstrap', ['complete_at' => now()->toIso8601String()]);
+    }
+    if (! ($control['enabled'] ?? false)) {
         $state->save('operational.control', ['enabled' => true]);
     }
     $this->line(json_encode($sync->run(100), JSON_THROW_ON_ERROR));

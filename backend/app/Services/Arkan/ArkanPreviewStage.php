@@ -21,7 +21,7 @@ final class ArkanPreviewStage
         }
         ArkanSourceCatalog::allowedColumns($table);
         $key = match ($table) {
-            'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryDetails' => 'DetailId','gl_EntryHeader' => 'HeaderID','wh_PrTransTypes' => 'PrTypeId',default => 'ID'
+            'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryDetails' => 'DetailId','gl_EntryHeader' => 'HeaderID','wh_PrTransTypes' => 'PrTypeId', 'gl_TempEntryDetails' => 'DetailID', 'gl_TempEntryHeader' => 'HeaderID', 'wh_PrTransDtls' => 'DetailId', default => 'ID'
         };
         $connection = app(ArkanIntegrationSettings::class)->connection($environment);
         $source = app(ArkanSourceFactory::class)->for($connection);
