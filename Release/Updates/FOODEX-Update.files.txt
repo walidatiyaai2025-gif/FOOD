@@ -787,10 +787,12 @@ backend/app/Services/Arkan/ArkanManagedProductGuard.php
 backend/app/Services/Arkan/ArkanMappedCustomerUpdates.php
 backend/app/Services/Arkan/ArkanOperationalAccess.php
 backend/app/Services/Arkan/ArkanOperationalSync.php
+backend/app/Services/Arkan/ArkanOrderDispatchGuard.php
 backend/app/Services/Arkan/ArkanOrderOutbox.php
 backend/app/Services/Arkan/ArkanPreviewStage.php
 backend/app/Services/Arkan/ArkanPriceAuthority.php
 backend/app/Services/Arkan/ArkanReadSource.php
+backend/app/Services/Arkan/ArkanReconciliationService.php
 backend/app/Services/Arkan/ArkanReferenceSync.php
 backend/app/Services/Arkan/ArkanRepresentativeDriverProjection.php
 backend/app/Services/Arkan/ArkanScheduledSyncJob.php
@@ -1234,6 +1236,7 @@ backend/config/enterprise_reporting.php
 backend/config/enterprise_workspaces.php
 backend/config/filesystems.php
 backend/config/foodex.php
+backend/config/foodex_maps.php
 backend/config/foodex_reset.php
 backend/config/job_roles.php
 backend/config/logging.php
@@ -1484,6 +1487,7 @@ backend/database/migrations/2026_12_22_150000_create_arkan_convergence_settings.
 backend/database/migrations/2026_12_22_160000_create_arkan_operational_jobs.php
 backend/database/migrations/2026_12_22_160001_create_arkan_current_stock_preview.php
 backend/database/migrations/2026_12_22_160002_create_arkan_order_outbox.php
+backend/database/migrations/2026_12_23_100000_add_arkan_convergence_v131_extensions.php
 backend/database/seeders/BuiltInJobRoleSeeder.php
 backend/database/seeders/CoreReferenceSeeder.php
 backend/database/seeders/DashboardDemoSeeder.php
@@ -1797,6 +1801,7 @@ backend/resources/views/admin/_global-header.blade.php
 backend/resources/views/admin/_global-search.blade.php
 backend/resources/views/admin/_invoice-company-identity.blade.php
 backend/resources/views/admin/_live-notifications.blade.php
+backend/resources/views/admin/_map-tile-configuration.blade.php
 backend/resources/views/admin/_merchant-intelligence-dashboard.blade.php
 backend/resources/views/admin/_module-dashboard-filters.blade.php
 backend/resources/views/admin/_module-dashboard-kpi.blade.php

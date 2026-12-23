@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.130",
-  "minimum_current_version": "1.0.129",
-  "source_base": "efd61b71521aa8827c80338fde2115c7345c8941",
-  "source_commit": "9651bb12d88fcb3f6b5e245098c2e99290b21f32",
-  "sha256": "9700259a2f02718d036777ab645f61e1cb6e3cb6cdb4d92c2139cd5b9b30e74b",
+  "target_version": "1.0.131",
+  "minimum_current_version": "1.0.130",
+  "source_base": "9651bb12d88fcb3f6b5e245098c2e99290b21f32",
+  "source_commit": "02409c59f4b57c74a8e7539aa562f5d61b0b1413",
+  "sha256": "f5ba1be024e2455ee7b130a664a47737fb1399bb6fc9f454c9056d58d45b7b8f",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -240,23 +240,24 @@
     "backend/database/migrations/2026_12_22_150000_create_arkan_convergence_settings.php",
     "backend/database/migrations/2026_12_22_160000_create_arkan_operational_jobs.php",
     "backend/database/migrations/2026_12_22_160001_create_arkan_current_stock_preview.php",
-    "backend/database/migrations/2026_12_22_160002_create_arkan_order_outbox.php"
+    "backend/database/migrations/2026_12_22_160002_create_arkan_order_outbox.php",
+    "backend/database/migrations/2026_12_23_100000_add_arkan_convergence_v131_extensions.php"
   ],
   "delta": {
-    "file_count": 2060,
-    "source_file_count": 1942,
+    "file_count": 2065,
+    "source_file_count": 1947,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Add guarded Arkan ingestion, operational previews, reconciliation and local materialization. Map representatives to pending-contact driver identities, support scoped driver phone login, and record blocked outbound order intents. Preserve the v1.0.129 authenticated dependency runtime across upgrades; gate acceptance on real published v1.0.129 baselines and release validation. Production materialization and source writes remain gated pending verified operational acceptance.",
+  "release_notes": "Complete Arkan catalog sync (`wh_Items`, `wh_ItemBarCodes`, `wh_Stores`, `wh_Cars`, `wh_PriceTypes`, `wh_CustomerItemsPrice`), package-level pricing, and `wh_vw_ItemStock2Now` stock authority. Add live native-vs-Arkan customer ledger & credit limit reconciliation, `CreditLimit`/`PriceID` mapped updates, and portable GL/document reconciliation. Support Arkan `TransType = 50` sales orders, representative-to-driver phone verification & activation, historical dispatch blocking, and blocked outbound customer/order outbox protection. Add resumable bootstrap checkpoints, Super Admin operational control center, scoped `TrustServerCertificate` warning/opt-in, centralized map tile config with graceful degradation, and v1.0.131 upgrade continuity.",
   "dashboard_fields": {
-    "target_version": "1.0.130",
-    "minimum_current_version": "1.0.129",
-    "source_commit": "9651bb12d88fcb3f6b5e245098c2e99290b21f32",
-    "sha256": "9700259a2f02718d036777ab645f61e1cb6e3cb6cdb4d92c2139cd5b9b30e74b",
+    "target_version": "1.0.131",
+    "minimum_current_version": "1.0.130",
+    "source_commit": "02409c59f4b57c74a8e7539aa562f5d61b0b1413",
+    "sha256": "f5ba1be024e2455ee7b130a664a47737fb1399bb6fc9f454c9056d58d45b7b8f",
     "contains_migrations": true,
-    "release_notes": "Add guarded Arkan ingestion, operational previews, reconciliation and local materialization. Map representatives to pending-contact driver identities, support scoped driver phone login, and record blocked outbound order intents. Preserve the v1.0.129 authenticated dependency runtime across upgrades; gate acceptance on real published v1.0.129 baselines and release validation. Production materialization and source writes remain gated pending verified operational acceptance."
+    "release_notes": "Complete Arkan catalog sync (`wh_Items`, `wh_ItemBarCodes`, `wh_Stores`, `wh_Cars`, `wh_PriceTypes`, `wh_CustomerItemsPrice`), package-level pricing, and `wh_vw_ItemStock2Now` stock authority. Add live native-vs-Arkan customer ledger & credit limit reconciliation, `CreditLimit`/`PriceID` mapped updates, and portable GL/document reconciliation. Support Arkan `TransType = 50` sales orders, representative-to-driver phone verification & activation, historical dispatch blocking, and blocked outbound customer/order outbox protection. Add resumable bootstrap checkpoints, Super Admin operational control center, scoped `TrustServerCertificate` warning/opt-in, centralized map tile config with graceful degradation, and v1.0.131 upgrade continuity."
   }
 }
