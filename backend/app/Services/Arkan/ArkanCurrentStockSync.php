@@ -62,8 +62,11 @@ final class ArkanCurrentStockSync
                 $p = $products[$item] ?? $legacy[$item] ?? null;
                 $alternate = $table === 'wh_Cars' ? 'wh_Stores' : 'wh_Cars';
                 if (! isset($locations[$table.':'.$loc]) && isset($locations[$alternate.':'.$loc])) {
-                    $table = $alternate;
+                    // Retain the shadow row for reconciliation, but never authorize a different warehouse namespace.
                     $namespaceFallback++;
+                    $unmapped++;
+
+                    continue;
                 }
                 if (! $p || ! isset($nativeProducts[$p]) || ! isset($locations[$table.':'.$loc]) || (isset($products[$item],$legacy[$item]) && (int) $products[$item] !== (int) $legacy[$item])) {
                     $unmapped++;
