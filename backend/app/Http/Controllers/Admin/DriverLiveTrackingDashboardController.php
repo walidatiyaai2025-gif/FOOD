@@ -78,6 +78,8 @@ final class DriverLiveTrackingDashboardController extends Controller
                 'allEntities' => __('admin.driver_live_tracking.all_entities'),
                 'route' => __('admin.driver_live_tracking.route'),
                 'assignment' => __('admin.driver_live_tracking.assignment'),
+                'tilesUnavailable' => __('admin.driver_live_tracking.tiles_unavailable'),
+                'tilesFailed' => __('admin.driver_live_tracking.tiles_failed'),
             ],
         ]);
     }

@@ -19,6 +19,7 @@ use App\Models\OrderVanAssignment;
 use App\Models\Payment;
 use App\Models\User;
 use App\Services\AdminOrderManagementService;
+use App\Services\Arkan\ArkanOrderDispatchGuard;
 use App\Services\AuditLogger;
 use App\Services\B2bAccountLedgerService;
 use App\Services\CustomerServiceTeamManager;
@@ -279,6 +280,7 @@ final class OrderOperationsController extends Controller
                 'grand_total',
                 'payment_method',
                 'commercial_locked_at',
+                'pricing_snapshot',
                 'created_at',
                 'updated_at',
             ])
@@ -2161,6 +2163,7 @@ final class OrderOperationsController extends Controller
             sources: $sources,
             settlements: app(DeliverySettlementService::class)->summarizeMany($orders),
             deliveredAt: $deliveredAt,
+            historicalImportedIds: app(ArkanOrderDispatchGuard::class)->historicalImportedIds($orders),
         );
     }
 
@@ -2430,7 +2433,7 @@ final class OrderOperationsController extends Controller
                 $dispatchScopes[strtolower((string) $order->channel)] ?? [],
                 true,
             ),
-            'can_dispatch' => $canDispatchAuthorized && $this->orderCanBeDispatched($order),
+            'can_dispatch' => $canDispatchAuthorized && $this->orderCanBeDispatched($order, $context),
         ];
     }
 
@@ -3220,8 +3223,14 @@ final class OrderOperationsController extends Controller
         );
     }
 
-    private function orderCanBeDispatched(Order $order): bool
+    private function orderCanBeDispatched(Order $order, ?OrderOperationsRowContext $context = null): bool
     {
+        if ($context === null
+            ? app(ArkanOrderDispatchGuard::class)->isHistoricalImported($order)
+            : isset($context->historicalImportedIds[(int) $order->getKey()])) {
+            return false;
+        }
+
         return in_array(
             strtolower((string) $order->status),
             ['pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'failed'],

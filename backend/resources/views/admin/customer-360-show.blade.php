@@ -486,6 +486,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 </div>
 
 <script src="{{ asset('assets/leaflet/1.9.4/leaflet.js') }}"></script>
+@include('admin._map-tile-configuration')
 <script>
 (() => {
     const financeInvoicePicker = document.querySelector('[data-finance-invoice-picker]');
@@ -702,10 +703,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
     const ensureMap = () => {
         if (map || !mapContainer || typeof L === 'undefined') return;
         map = L.map(mapContainer).setView(defaultMapCenter, defaultMapZoom);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom:19,
-            attribution:'&copy; OpenStreetMap contributors',
-        }).addTo(map);
+        window.foodexAddMapTiles?.(map);
         map.on('click', (event) => setSelected(event.latlng.lat, event.latlng.lng, false));
     };
 

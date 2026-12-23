@@ -86,15 +86,16 @@ class B2bPriceResolver
             ->values();
 
         $baseResolved = $this->platformFallbackMany($baseTargets->all());
+        $b2bCustomerId = (int) $customer->getKey();
         if ($tierTargets->isEmpty()) {
-            return $this->arkanPrices->apply($baseResolved, $targets->all(), $account->price_tier_id);
+            return $this->arkanPrices->apply($baseResolved, $targets->all(), $account->price_tier_id, $b2bCustomerId);
         }
 
         if ($account->price_tier_id === null) {
             if ($isPlatformCustomer) {
                 return $this->arkanPrices->apply(
                     $baseResolved + $this->platformFallbackMany($tierTargets->all()),
-                    $targets->all(), $account->price_tier_id,
+                    $targets->all(), $account->price_tier_id, $b2bCustomerId,
                 );
             }
 
@@ -157,7 +158,7 @@ class B2bPriceResolver
 
         if (! $isPlatformCustomer) {
             return $this->arkanPrices->apply(
-                $baseResolved + $resolved, $targets->all(), $account->price_tier_id,
+                $baseResolved + $resolved, $targets->all(), $account->price_tier_id, (int) $customer->getKey(),
             );
         }
 
@@ -170,7 +171,7 @@ class B2bPriceResolver
 
         return $this->arkanPrices->apply(
             $baseResolved + $resolved + $this->platformFallbackMany($missing),
-            $targets->all(), $account->price_tier_id,
+            $targets->all(), $account->price_tier_id, (int) $customer->getKey(),
         );
     }
 

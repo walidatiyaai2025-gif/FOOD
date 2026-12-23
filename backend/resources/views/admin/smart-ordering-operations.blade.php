@@ -323,6 +323,7 @@ window.FoodexSmartOrderingZoneMap = {
 };
 </script>
 <script src="{{ asset('assets/leaflet/1.9.4/leaflet.js') }}"></script>
+@include('admin._map-tile-configuration')
 <script src="{{ asset('assets/admin/smart-ordering-zone-map.js') }}"></script>
 @endif
 </body>

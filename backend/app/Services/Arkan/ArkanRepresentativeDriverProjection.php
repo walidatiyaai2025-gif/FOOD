@@ -67,6 +67,7 @@ final class ArkanRepresentativeDriverProjection
             if (DB::table('users')->where('email', $email)->exists()) {
                 return 'identity_conflict';
             }
+            $sourcePhone = trim((string) ($row['Mobile'] ?? $row['Phone1'] ?? ''));
             $userId = DB::table('users')->insertGetId([
                 'name' => mb_substr($name, 0, 255),
                 'email' => $email,
@@ -87,7 +88,12 @@ final class ArkanRepresentativeDriverProjection
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
-            $metadata = json_encode(['source_key' => $key, 'source_status' => (string) $row['Status'], 'pending_contact_verification' => true], JSON_THROW_ON_ERROR);
+            $metadata = json_encode([
+                'source_key' => $key,
+                'source_status' => (string) $row['Status'],
+                'source_phone_hint' => $sourcePhone !== '' ? mb_substr($sourcePhone, 0, 40) : null,
+                'pending_contact_verification' => true,
+            ], JSON_THROW_ON_ERROR);
             foreach (['users' => $userId, 'drivers' => $driverId] as $target => $id) {
                 DB::table('legacy_import_mappings')->insert([
                     'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_SalesReps',

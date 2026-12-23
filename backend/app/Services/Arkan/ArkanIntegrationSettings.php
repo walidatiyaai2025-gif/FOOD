@@ -44,6 +44,7 @@ final class ArkanIntegrationSettings
             'password' => '',
             'endpoint' => '',
             'token' => '',
+            'trust_server_certificate' => false,
         ];
     }
 
@@ -78,6 +79,7 @@ final class ArkanIntegrationSettings
                 'database' => $connection['database'],
                 'username' => $connection['username'],
                 'endpoint' => $connection['endpoint'],
+                'trust_server_certificate' => (bool) ($connection['trust_server_certificate'] ?? false),
                 'password_configured' => $connection['password'] !== '',
                 'token_configured' => $connection['token'] !== '',
             ],
@@ -119,6 +121,8 @@ final class ArkanIntegrationSettings
                     $current[$field] = trim((string) ($input[$field] ?? ''));
                 }
                 $current['port'] = (int) ($input['port'] ?? 1433);
+                $current['trust_server_certificate'] = (bool) ($input['trust_server_certificate'] ?? false)
+                    && $current['host'] !== '';
 
                 // A blank secret means "retain existing"; never echo secrets back to the client.
                 foreach (['password', 'token'] as $secret) {

@@ -366,6 +366,7 @@ Route::prefix('admin')
         Route::post('/settings/arkan/discovery', [ArkanDiscoveryController::class, 'download'])->middleware('throttle:2,1,arkan-discovery')->name('arkan-integration.discovery');
         Route::post('/settings/arkan/schema', [ArkanIntegrationController::class, 'schema'])->middleware('throttle:5,1,arkan-schema')->name('arkan-integration.schema');
         Route::post('/settings/arkan/sync', [ArkanIntegrationController::class, 'sync'])->middleware('throttle:2,1,arkan-sync')->name('arkan-integration.sync');
+        Route::post('/settings/arkan/control', [ArkanIntegrationController::class, 'control'])->middleware('throttle:5,1,arkan-control')->name('arkan-integration.control');
         Route::put('/settings/arkan/schedules', [ArkanIntegrationController::class, 'saveSchedule'])->middleware('throttle:10,1,arkan-schedules.update')->name('arkan-integration.schedules.update');
         Route::get('/settings/documents', [DocumentBrandingController::class, 'index'])->name('documents.branding.index');
         Route::put('/settings/documents', [DocumentBrandingController::class, 'update'])->middleware('throttle:20,1')->name('documents.branding.update');
@@ -669,6 +670,7 @@ Route::prefix('admin')
         Route::post('/b2b/inventory', [B2bWorkspaceController::class, 'ensureInventory'])->name('b2b.inventory.ensure');
         Route::patch('/b2b/inventory/{inventory}/adjust', [B2bWorkspaceController::class, 'adjustInventory'])->whereNumber('inventory')->name('b2b.inventory.adjust');
         Route::post('/b2b/drivers', [B2bWorkspaceController::class, 'storeDriver'])->name('b2b.drivers.store');
+        Route::patch('/b2b/drivers/{driver}/contact', [B2bWorkspaceController::class, 'updateDriverContact'])->whereNumber('driver')->name('b2b.drivers.contact');
         Route::patch('/b2b/drivers/{driver}/password', [B2bWorkspaceController::class, 'resetDriverPassword'])->whereNumber('driver')->name('b2b.drivers.password');
         Route::put('/b2b/settings/pricing-tiers', [B2bWorkspaceController::class, 'savePricingMode'])->name('b2b.settings.pricing-tiers');
         Route::put('/b2b/settings', [B2bWorkspaceController::class, 'saveSetting'])->name('b2b.settings.save');

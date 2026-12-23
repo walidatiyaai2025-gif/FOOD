@@ -5,7 +5,7 @@ namespace App\Services\Arkan;
 use PDO;
 use RuntimeException;
 
-final class ArkanDirectSqlSource implements ArkanReadSource
+class ArkanDirectSqlSource implements ArkanReadSource
 {
     public function probe(array $connection): array
     {
@@ -206,7 +206,18 @@ final class ArkanDirectSqlSource implements ArkanReadSource
     }
 
     /** Stream allowlisted source fields using a read-only query and bounded batches. */
-    public function streamSnapshot(array $connection, string $table, callable $consume): int
+    public function tableCount(array $connection, string $table): int
+    {
+        ArkanSourceCatalog::allowedColumns($table);
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch');
+        }
+
+        return (int) $pdo->query("SELECT COUNT_BIG(*) FROM dbo.[{$table}]")->fetchColumn();
+    }
+
+    public function streamSnapshot(array $connection, string $table, callable $consume, int $afterId = 0): int
     {
         $allowed = ArkanSourceCatalog::allowedColumns($table);
         $pdo = $this->connect($connection);
@@ -223,18 +234,28 @@ final class ArkanDirectSqlSource implements ArkanReadSource
             throw new RuntimeException('Missing snapshot identity: '.$table);
         }
         $fields = implode(',', array_map(fn ($c) => '['.$c.']', $columns));
-        $statement = $pdo->query("SELECT {$fields} FROM dbo.[{$table}] ORDER BY [{$key}]");
+        if ($afterId > 0) {
+            $statement = $pdo->prepare("SELECT {$fields} FROM dbo.[{$table}] WHERE [{$key}] > ? ORDER BY [{$key}]");
+            $statement->execute([$afterId]);
+        } else {
+            $statement = $pdo->query("SELECT {$fields} FROM dbo.[{$table}] ORDER BY [{$key}]");
+        }
         $batch = [];
         $total = 0;
+        $stopped = false;
         while ($row = $statement->fetch(PDO::FETCH_ASSOC)) {
             $batch[] = $row;
             $total++;
             if (count($batch) >= 500) {
-                $consume($batch, $key);
+                if ($consume($batch, $key) === false) {
+                    $stopped = true;
+                    $batch = [];
+                    break;
+                }
                 $batch = [];
             }
         }
-        if ($batch !== []) {
+        if (! $stopped && $batch !== []) {
             $consume($batch, $key);
         }
 
@@ -272,7 +293,9 @@ final class ArkanDirectSqlSource implements ArkanReadSource
             throw new RuntimeException('Invalid Arkan SQL connection settings.');
         }
 
-        $dsn = "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate=yes;LoginTimeout=5";
+        $trustCert = (bool) ($connection['trust_server_certificate'] ?? false);
+        $trustFlag = $trustCert ? 'yes' : 'no';
+        $dsn = "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate={$trustFlag};LoginTimeout=5";
 
         return new PDO(
             $dsn,

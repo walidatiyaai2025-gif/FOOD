@@ -46,8 +46,31 @@ final class ArkanCurrentStockSync
             $products = DB::table('arkan_import_links')->where('source_system', 'foodex_sqlserver')->where('source_table', 'wh_Items')->where('target_table', 'products')->where('scope_key', 'global')->pluck('target_id', 'source_key')->all();
             $legacy = DB::table('legacy_import_mappings')->where('source_system', 'foodex_sqlserver')->where('source_table', 'wh_Items')->where('target_table', 'products')->pluck('target_id', 'source_key')->all();
             $locations = [];
-            foreach (DB::table('legacy_import_mappings as m')->join('warehouses as w', 'w.id', '=', 'm.target_id')->join('stores as s', 's.id', '=', 'w.store_id')->join('store_types as t', 't.id', '=', 's.store_type_id')->where('m.source_system', 'foodex_sqlserver')->whereIn('m.source_table', ['wh_Stores', 'wh_Cars'])->where('m.target_table', 'warehouses')->where('t.code', 'B2B')->get(['m.source_table', 'm.source_key', 'm.target_id']) as $r) {
-                $locations[$r->source_table.':'.$r->source_key] = (int) $r->target_id;
+            $conflictedLocations = [];
+            foreach (['arkan_import_links', 'legacy_import_mappings'] as $mappingTable) {
+                $query = DB::table($mappingTable.' as m')
+                    ->join('warehouses as w', 'w.id', '=', 'm.target_id')
+                    ->join('stores as s', 's.id', '=', 'w.store_id')
+                    ->join('store_types as t', 't.id', '=', 's.store_type_id')
+                    ->where('m.source_system', 'foodex_sqlserver')
+                    ->whereIn('m.source_table', ['wh_Stores', 'wh_Cars'])
+                    ->where('m.target_table', 'warehouses')
+                    ->where('t.code', 'B2B');
+                if ($mappingTable === 'arkan_import_links') {
+                    $query->where('m.scope_key', 'global');
+                }
+                foreach ($query->get(['m.source_table', 'm.source_key', 'm.target_id']) as $r) {
+                    $locKey = $r->source_table.':'.$r->source_key;
+                    if (isset($locations[$locKey]) && $locations[$locKey] !== (int) $r->target_id) {
+                        $conflictedLocations[$locKey] = true;
+                        unset($locations[$locKey]);
+
+                        continue;
+                    }
+                    if (! isset($conflictedLocations[$locKey])) {
+                        $locations[$locKey] = (int) $r->target_id;
+                    }
+                }
             }
             $nativeProducts = DB::table('products')->join('catalogs', 'catalogs.id', '=', 'products.catalog_id')->whereRaw('LOWER(catalogs.channel)=?', ['b2b'])->pluck('products.id')->flip()->all();
             $observation = app(ArkanStockObservations::class);
@@ -62,8 +85,11 @@ final class ArkanCurrentStockSync
                 $p = $products[$item] ?? $legacy[$item] ?? null;
                 $alternate = $table === 'wh_Cars' ? 'wh_Stores' : 'wh_Cars';
                 if (! isset($locations[$table.':'.$loc]) && isset($locations[$alternate.':'.$loc])) {
-                    $table = $alternate;
+                    // Retain the shadow row for reconciliation, but never authorize a different warehouse namespace.
                     $namespaceFallback++;
+                    $unmapped++;
+
+                    continue;
                 }
                 if (! $p || ! isset($nativeProducts[$p]) || ! isset($locations[$table.':'.$loc]) || (isset($products[$item],$legacy[$item]) && (int) $products[$item] !== (int) $legacy[$item])) {
                     $unmapped++;

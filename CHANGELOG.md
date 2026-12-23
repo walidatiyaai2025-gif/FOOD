@@ -1,3 +1,10 @@
+## 1.0.131 - Arkan production convergence & fleet map recovery (#4447)
+
+- Complete Arkan catalog sync (`wh_Items`, `wh_ItemBarCodes`, `wh_Stores`, `wh_Cars`, `wh_PriceTypes`, `wh_CustomerItemsPrice`), package-level pricing, and `wh_vw_ItemStock2Now` stock authority.
+- Add live native-vs-Arkan customer ledger & credit limit reconciliation, `CreditLimit`/`PriceID` mapped updates, and portable GL/document reconciliation.
+- Support Arkan `TransType = 50` sales orders, representative-to-driver phone verification & activation, historical dispatch blocking, and blocked outbound customer/order outbox protection.
+- Add resumable bootstrap checkpoints, Super Admin operational control center, scoped `TrustServerCertificate` warning/opt-in, centralized map tile config with graceful degradation, and v1.0.131 upgrade continuity.
+
 ## 1.0.130 - Arkan integration release candidate (#4445)
 
 - Add guarded Arkan ingestion, operational previews, reconciliation and local materialization.

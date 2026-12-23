@@ -107,10 +107,8 @@ class AuthController extends Controller
         ]);
 
         $user = $this->platformCustomers->register($validated, 'customer_app');
-        if (app()->environment('local')) {
-            foreach (DB::table('customers')->where('user_id', $user->id)->where('type', 'b2b')->pluck('id') as $customerId) {
-                app(ArkanConvergence::class)->enqueue((int) $customerId);
-            }
+        foreach (DB::table('customers')->where('user_id', $user->id)->where('type', 'b2b')->pluck('id') as $customerId) {
+            app(ArkanConvergence::class)->enqueue((int) $customerId);
         }
 
         return response()->json([

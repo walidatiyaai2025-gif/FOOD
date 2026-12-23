@@ -11,14 +11,17 @@ final class ArkanPreviewStage
     public function run(string $environment, string $table, int $maxPages = 10): array
     {
         if (! app()->environment('local')) {
-            throw new RuntimeException('Local preview only');
+            if ($environment !== 'production') {
+                throw new RuntimeException('Invalid production preview scope');
+            }
+            app(ArkanOperationalAccess::class)->assertRead();
         }
         if (! in_array($environment, ['local', 'production'], true) || $maxPages < 1 || $maxPages > 100) {
             throw new RuntimeException('Invalid preview scope');
         }
         ArkanSourceCatalog::allowedColumns($table);
         $key = match ($table) {
-            'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryDetails' => 'DetailId','gl_EntryHeader' => 'HeaderID','wh_PrTransTypes' => 'PrTypeId',default => 'ID'
+            'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryDetails' => 'DetailId','gl_EntryHeader' => 'HeaderID','wh_PrTransTypes' => 'PrTypeId', 'gl_TempEntryDetails' => 'DetailID', 'gl_TempEntryHeader' => 'HeaderID', 'wh_PrTransDtls' => 'DetailId', default => 'ID'
         };
         $connection = app(ArkanIntegrationSettings::class)->connection($environment);
         $source = app(ArkanSourceFactory::class)->for($connection);

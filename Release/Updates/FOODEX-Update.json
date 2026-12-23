@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.127",
-  "minimum_current_version": "1.0.125",
-  "source_base": "1a4d2ba341424c816040a7185a9ab1df59c3d574",
-  "source_commit": "a75d3780a8cf1eeb702781adbb17a5dcfd7d8130",
-  "sha256": "fd7c801c333c902d5d6704283eba75de24c7aeae46bcbbe6ebaac6e5dc6fdf46",
+  "target_version": "1.0.130",
+  "minimum_current_version": "1.0.129",
+  "source_base": "efd61b71521aa8827c80338fde2115c7345c8941",
+  "source_commit": "9651bb12d88fcb3f6b5e245098c2e99290b21f32",
+  "sha256": "9700259a2f02718d036777ab645f61e1cb6e3cb6cdb4d92c2139cd5b9b30e74b",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -229,22 +229,34 @@
     "backend/database/migrations/2026_11_05_092000_enable_existing_wholesale_flash_customer_app_discovery.php",
     "backend/database/migrations/2026_11_08_070000_create_order_customer_service_discounts.php",
     "backend/database/migrations/2026_11_08_071000_create_platform_owner_registry.php",
-    "backend/database/migrations/2026_11_08_072000_restore_customer_service_discount_permission.php"
+    "backend/database/migrations/2026_11_08_072000_restore_customer_service_discount_permission.php",
+    "backend/database/migrations/2026_11_29_100000_verify_bundled_dependency_runtime_before_schema.php",
+    "backend/database/migrations/2026_11_30_100000_create_arkan_additive_integration.php",
+    "backend/database/migrations/2026_11_30_121000_allow_mixed_units_in_cart.php",
+    "backend/database/migrations/2026_11_30_160000_create_arkan_sync_schedules.php",
+    "backend/database/migrations/2026_12_21_090000_activate_bundled_dependency_runtime.php",
+    "backend/database/migrations/2026_12_22_140000_create_arkan_preview_rows.php",
+    "backend/database/migrations/2026_12_22_140001_create_arkan_stock_preview.php",
+    "backend/database/migrations/2026_12_22_150000_create_arkan_convergence_settings.php",
+    "backend/database/migrations/2026_12_22_160000_create_arkan_operational_jobs.php",
+    "backend/database/migrations/2026_12_22_160001_create_arkan_current_stock_preview.php",
+    "backend/database/migrations/2026_12_22_160002_create_arkan_order_outbox.php"
   ],
   "delta": {
-    "file_count": 1999,
-    "source_file_count": 1882,
+    "file_count": 2060,
+    "source_file_count": 1942,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
+  "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Fix the cramped Customer Service multi-assignee control on the Orders grid with an accessible RTL/LTR modal, prechecked current members, multi-selection and clear-all, preserving team scope, history and audit (PR #2496). Forward-port the data-preserving platform_owner_registry interrupted-migration recovery and the missing orders.customer_service_discount permission backfill before BuiltInJobRoleSeeder (from Recovery 125 r2 PR #2497). Build an immutable 1.0.127 Dashboard ZIP directly upgradeable from installed 1.0.125, including all 1.0.126 Dashboard/backend functionality; no intermediate 126 installation. Exercise the exact 125→127 Update ZIP on MySQL with a partial owner registry migration, missing discount permission, live order, assignment, discount audit, .env and uploads preserved. Ship one exact-commit full Laravel Setup ZIP with Composer production dependencies, signed OIDC build provenance, SHA-256 manifest and synchronized 1.0.127+127 Customer/Driver/Van APKs, with fresh install and upgrade acceptance.",
+  "release_notes": "Add guarded Arkan ingestion, operational previews, reconciliation and local materialization. Map representatives to pending-contact driver identities, support scoped driver phone login, and record blocked outbound order intents. Preserve the v1.0.129 authenticated dependency runtime across upgrades; gate acceptance on real published v1.0.129 baselines and release validation. Production materialization and source writes remain gated pending verified operational acceptance.",
   "dashboard_fields": {
-    "target_version": "1.0.127",
-    "minimum_current_version": "1.0.125",
-    "source_commit": "a75d3780a8cf1eeb702781adbb17a5dcfd7d8130",
-    "sha256": "fd7c801c333c902d5d6704283eba75de24c7aeae46bcbbe6ebaac6e5dc6fdf46",
+    "target_version": "1.0.130",
+    "minimum_current_version": "1.0.129",
+    "source_commit": "9651bb12d88fcb3f6b5e245098c2e99290b21f32",
+    "sha256": "9700259a2f02718d036777ab645f61e1cb6e3cb6cdb4d92c2139cd5b9b30e74b",
     "contains_migrations": true,
-    "release_notes": "Fix the cramped Customer Service multi-assignee control on the Orders grid with an accessible RTL/LTR modal, prechecked current members, multi-selection and clear-all, preserving team scope, history and audit (PR #2496). Forward-port the data-preserving platform_owner_registry interrupted-migration recovery and the missing orders.customer_service_discount permission backfill before BuiltInJobRoleSeeder (from Recovery 125 r2 PR #2497). Build an immutable 1.0.127 Dashboard ZIP directly upgradeable from installed 1.0.125, including all 1.0.126 Dashboard/backend functionality; no intermediate 126 installation. Exercise the exact 125→127 Update ZIP on MySQL with a partial owner registry migration, missing discount permission, live order, assignment, discount audit, .env and uploads preserved. Ship one exact-commit full Laravel Setup ZIP with Composer production dependencies, signed OIDC build provenance, SHA-256 manifest and synchronized 1.0.127+127 Customer/Driver/Van APKs, with fresh install and upgrade acceptance."
+    "release_notes": "Add guarded Arkan ingestion, operational previews, reconciliation and local materialization. Map representatives to pending-contact driver identities, support scoped driver phone login, and record blocked outbound order intents. Preserve the v1.0.129 authenticated dependency runtime across upgrades; gate acceptance on real published v1.0.129 baselines and release validation. Production materialization and source writes remain gated pending verified operational acceptance."
   }
 }

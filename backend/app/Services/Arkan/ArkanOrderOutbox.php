@@ -11,7 +11,8 @@ final class ArkanOrderOutbox
 {
     public function capture(Order $order): void
     {
-        if ($order->channel !== 'b2b' || ! $order->checkout_idempotency_key
+        if ($order->channel !== 'b2b'
+            || app(ArkanOrderDispatchGuard::class)->isAnyImported($order)
             || ! app(ArkanOperationalAccess::class)->canRead()) {
             return;
         }

@@ -4,8 +4,11 @@ namespace App\Services\Arkan;
 
 use App\Services\LegacyStockLocationResolver;
 use DomainException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 final class ArkanOperationalSync
 {
@@ -113,24 +116,47 @@ final class ArkanOperationalSync
         $jobs = [];
         foreach ($rows as $r) {
             $domain = match ($table) {
-                'wh_Customers' => 'customer','wh_Items' => 'product','wh_SalesReps' => 'representative','wh_TransHeader','wh_TransDetails' => 'document','wh_PrTrans' => 'finance',default => null
+                'wh_PriceTypes' => 'price_tier',
+                'wh_Stores' => 'warehouse',
+                'wh_Cars' => 'car',
+                'wh_Customers' => 'customer',
+                'wh_Items' => 'product',
+                'wh_SalesReps' => 'representative',
+                'wh_ItemBarCodes' => 'barcode',
+                'wh_CustomerItemsPrice' => 'customer_item_price',
+                'wh_TransHeader', 'wh_TransDetails' => 'document',
+                'wh_PrTrans' => 'finance',
+                default => null,
             };
             if (! $domain) {
                 continue;
             }
             $id = (int) ($r[match ($table) {
-                'wh_TransHeader','wh_TransDetails' => 'HeaderId',default => 'ID'
+                'wh_TransHeader', 'wh_TransDetails' => 'HeaderId',
+                default => 'ID',
             }] ?? 0);
             if ($id <= 0) {
                 continue;
             }
-            if ($table === 'wh_TransHeader' && ! in_array((int) ($r['TransType'] ?? 0), [3, 4, 19, 20, ...self::HISTORY_TYPES], true)) {
+            if ($table === 'wh_TransHeader'
+                && ! in_array((int) ($r['TransType'] ?? 0), [3, 4, 19, 20, 50, ...self::HISTORY_TYPES], true)) {
                 continue;
             }
-            $jobs[$domain.':'.$id] = ['domain' => $domain, 'source_id' => $id, 'status' => 'pending', 'reason' => null, 'created_at' => now(), 'updated_at' => now()];
+            $jobs[$domain.':'.$id] = [
+                'domain' => $domain,
+                'source_id' => $id,
+                'status' => 'pending',
+                'reason' => null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
         }
         foreach (array_chunk(array_values($jobs), 500) as $chunk) {
-            DB::table('arkan_operational_jobs')->upsert($chunk, ['domain', 'source_id'], ['status', 'reason', 'updated_at']);
+            DB::table('arkan_operational_jobs')->upsert(
+                $chunk,
+                ['domain', 'source_id'],
+                ['status', 'reason', 'updated_at'],
+            );
         }
     }
 
@@ -138,24 +164,171 @@ final class ArkanOperationalSync
     {
         $this->local();
         // Existing imported identities are reused, never recreated on the basis of names.
-        foreach (['wh_Customers' => ['customer', 'customers'], 'wh_Items' => ['product', 'products'], 'wh_SalesReps' => ['representative', 'arkan_sales_representatives']] as $source => [$domain,$target]) {
-            $rows = DB::table('arkan_preview_rows as p')->where('p.environment', self::ENV)->where('p.source_table', $source)
-                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('legacy_import_mappings as m')->where('m.source_system', self::SOURCE)->where('m.source_table', $source)->where('m.target_table', $target)->whereRaw('m.source_key=CAST(p.source_id AS CHAR)'))
-                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('arkan_import_links as m')->where('m.source_system', self::SOURCE)->where('m.source_table', $source)->where('m.target_table', $target)->where('m.scope_key', 'global')->whereRaw('m.source_key=CAST(p.source_id AS CHAR)'))
-                ->select('p.id', 'p.payload');
-            $rows->chunkById(500, fn ($rs) => $this->enqueue($source, $rs->map(fn ($r) => json_decode($r->payload, true, 512, JSON_THROW_ON_ERROR))->all()), 'p.id', 'id');
+        $masterTables = [
+            'wh_PriceTypes' => ['price_tier', 'b2b_price_tiers'],
+            'wh_Stores' => ['warehouse', 'warehouses'],
+            'wh_Cars' => ['car', 'warehouses'],
+            'wh_Customers' => ['customer', 'customers'],
+            'wh_Items' => ['product', 'products'],
+            'wh_SalesReps' => ['representative', 'arkan_sales_representatives'],
+            'wh_ItemBarCodes' => ['barcode', 'product_selling_units'],
+        ];
+        foreach ($masterTables as $source => [$domain, $target]) {
+            $mappedKeys = $this->mappedSourceKeySet($source, $target);
+            DB::table('arkan_preview_rows')
+                ->where('environment', self::ENV)
+                ->where('source_table', $source)
+                ->orderBy('id')
+                ->chunkById(500, function ($rows) use ($mappedKeys, $domain): void {
+                    $batch = [];
+                    $now = now();
+                    foreach ($rows as $row) {
+                        $sourceId = (int) $row->source_id;
+                        if ($sourceId <= 0 || isset($mappedKeys[$sourceId]) || isset($mappedKeys[(string) $sourceId])) {
+                            continue;
+                        }
+                        $batch[] = [
+                            'domain' => $domain,
+                            'source_id' => $sourceId,
+                            'status' => 'pending',
+                            'reason' => null,
+                            'attempts' => 0,
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ];
+                    }
+                    foreach (array_chunk($batch, 500) as $chunk) {
+                        DB::table('arkan_operational_jobs')->insertOrIgnore($chunk);
+                    }
+                });
         }
-        $this->require(isset(app(ArkanConvergence::class)->state('operational.snapshot.wh_TransHeader')['complete_at'],app(ArkanConvergence::class)->state('operational.snapshot.wh_TransDetails')['complete_at'],app(ArkanConvergence::class)->state('operational.snapshot.wh_PrTrans')['complete_at']), 'full_source_snapshot_required');
-        // Seed only missing native records and mapped headers with a changed amount/status.
-        DB::statement("INSERT IGNORE INTO arkan_operational_jobs(domain,source_id,status,created_at,updated_at)
-        SELECT 'document',p.source_id,'pending',NOW(),NOW() FROM arkan_preview_rows p
-        LEFT JOIN legacy_import_mappings m ON m.source_system='foodex_sqlserver' AND m.source_table='wh_TransHeader' AND m.source_key=CAST(p.source_id AS CHAR) AND m.target_table=CASE WHEN JSON_EXTRACT(p.payload,'$.TransType') IN (4,20) THEN 'customer_account_ledger_entries' ELSE 'invoices' END
-        WHERE p.environment='production' AND p.source_table='wh_TransHeader' AND JSON_EXTRACT(p.payload,'$.TransType') IN (3,4,19,20)
-        AND ((m.id IS NULL AND JSON_EXTRACT(p.payload,'$.Status')=1) OR (m.id IS NOT NULL AND (NOT(JSON_EXTRACT(p.payload,'$.Status') <=> JSON_EXTRACT(m.metadata,'$.source.Status')) OR NOT(CAST(JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.NetTotal')) AS DECIMAL(18,3)) <=> CAST(JSON_UNQUOTE(JSON_EXTRACT(m.metadata,'$.source.NetTotal')) AS DECIMAL(18,3))) OR NOT(CAST(JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.Paid')) AS DECIMAL(18,3)) <=> CAST(JSON_UNQUOTE(JSON_EXTRACT(m.metadata,'$.source.Paid')) AS DECIMAL(18,3))))))");
-        DB::statement("INSERT IGNORE INTO arkan_operational_jobs(domain,source_id,status,created_at,updated_at)
-        SELECT 'finance',p.source_id,'pending',NOW(),NOW() FROM arkan_preview_rows p
-        LEFT JOIN legacy_import_mappings m ON m.source_system='foodex_sqlserver' AND m.source_table='wh_PrTrans' AND m.source_key=CAST(p.source_id AS CHAR) AND m.target_table='legacy_finance_transactions'
-        WHERE p.environment='production' AND p.source_table='wh_PrTrans' AND ((m.id IS NULL AND JSON_EXTRACT(p.payload,'$.Status')=1) OR (m.id IS NOT NULL AND (NOT(CAST(JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.TransVal')) AS DECIMAL(18,3)) <=> CAST(JSON_UNQUOTE(JSON_EXTRACT(m.metadata,'$.source.TransVal')) AS DECIMAL(18,3))) OR NOT(JSON_EXTRACT(p.payload,'$.Status') <=> JSON_EXTRACT(m.metadata,'$.source.Status')))))");
+
+        if (Schema::hasTable('arkan_customer_item_prices')) {
+            DB::table('arkan_preview_rows')
+                ->where('environment', self::ENV)
+                ->where('source_table', 'wh_CustomerItemsPrice')
+                ->orderBy('id')
+                ->chunkById(500, function ($rows): void {
+                    $batch = [];
+                    $now = now();
+                    foreach ($rows as $row) {
+                        $sourceId = (int) $row->source_id;
+                        if ($sourceId <= 0) {
+                            continue;
+                        }
+                        $batch[] = [
+                            'domain' => 'customer_item_price',
+                            'source_id' => $sourceId,
+                            'status' => 'pending',
+                            'reason' => null,
+                            'attempts' => 0,
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ];
+                    }
+                    foreach (array_chunk($batch, 500) as $chunk) {
+                        DB::table('arkan_operational_jobs')->insertOrIgnore($chunk);
+                    }
+                });
+        }
+
+        $this->require(isset(
+            app(ArkanConvergence::class)->state('operational.snapshot.wh_TransHeader')['complete_at'],
+            app(ArkanConvergence::class)->state('operational.snapshot.wh_TransDetails')['complete_at'],
+            app(ArkanConvergence::class)->state('operational.snapshot.wh_PrTrans')['complete_at'],
+        ), 'full_source_snapshot_required');
+
+        $headerMappings = $this->mappingMetadataByKey('wh_TransHeader', [
+            'invoices',
+            'customer_account_ledger_entries',
+            'orders',
+        ]);
+        DB::table('arkan_preview_rows')
+            ->where('environment', self::ENV)
+            ->where('source_table', 'wh_TransHeader')
+            ->orderBy('id')
+            ->chunkById(500, function ($rows) use ($headerMappings): void {
+                $batch = [];
+                $now = now();
+                foreach ($rows as $row) {
+                    $payload = json_decode((string) $row->payload, true);
+                    if (! is_array($payload)) {
+                        continue;
+                    }
+                    $type = (int) ($payload['TransType'] ?? 0);
+                    if (! in_array($type, [3, 4, 19, 20, 50], true)) {
+                        continue;
+                    }
+                    $target = match (true) {
+                        in_array($type, [4, 20], true) => 'customer_account_ledger_entries',
+                        $type === 50 => 'orders',
+                        default => 'invoices',
+                    };
+                    $key = (string) $row->source_id;
+                    $prior = $headerMappings[$target][$key] ?? null;
+                    $needsEnqueue = false;
+                    if ($prior === null) {
+                        $needsEnqueue = (int) ($payload['Status'] ?? 0) === 1;
+                    } else {
+                        $needsEnqueue = (int) ($payload['Status'] ?? -1) !== (int) ($prior['Status'] ?? -1)
+                            || round((float) ($payload['NetTotal'] ?? 0), 3) !== round((float) ($prior['NetTotal'] ?? 0), 3)
+                            || round((float) ($payload['Paid'] ?? 0), 3) !== round((float) ($prior['Paid'] ?? 0), 3)
+                            || ($type === 50 && (int) ($payload['CloseStatus'] ?? 0) !== (int) ($prior['CloseStatus'] ?? 0));
+                    }
+                    if (! $needsEnqueue) {
+                        continue;
+                    }
+                    $batch[] = [
+                        'domain' => 'document',
+                        'source_id' => (int) $row->source_id,
+                        'status' => 'pending',
+                        'reason' => null,
+                        'attempts' => 0,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
+                foreach (array_chunk($batch, 500) as $chunk) {
+                    DB::table('arkan_operational_jobs')->insertOrIgnore($chunk);
+                }
+            });
+
+        $financeMappings = $this->mappingMetadataByKey('wh_PrTrans', ['legacy_finance_transactions'])['legacy_finance_transactions'] ?? [];
+        DB::table('arkan_preview_rows')
+            ->where('environment', self::ENV)
+            ->where('source_table', 'wh_PrTrans')
+            ->orderBy('id')
+            ->chunkById(500, function ($rows) use ($financeMappings): void {
+                $batch = [];
+                $now = now();
+                foreach ($rows as $row) {
+                    $payload = json_decode((string) $row->payload, true);
+                    if (! is_array($payload)) {
+                        continue;
+                    }
+                    $key = (string) $row->source_id;
+                    $prior = $financeMappings[$key] ?? null;
+                    $needsEnqueue = $prior === null
+                        ? (int) ($payload['Status'] ?? 0) === 1
+                        : (round((float) ($payload['TransVal'] ?? 0), 3) !== round((float) ($prior['TransVal'] ?? 0), 3)
+                            || (int) ($payload['Status'] ?? -1) !== (int) ($prior['Status'] ?? -1));
+                    if (! $needsEnqueue) {
+                        continue;
+                    }
+                    $batch[] = [
+                        'domain' => 'finance',
+                        'source_id' => (int) $row->source_id,
+                        'status' => 'pending',
+                        'reason' => null,
+                        'attempts' => 0,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
+                foreach (array_chunk($batch, 500) as $chunk) {
+                    DB::table('arkan_operational_jobs')->insertOrIgnore($chunk);
+                }
+            });
 
         return $this->health();
     }
@@ -168,23 +341,52 @@ final class ArkanOperationalSync
         }
         // Retry transient transport/database failures and dependencies, but never re-post an ambiguous financial record.
         DB::table('arkan_operational_jobs')->where('status', 'error')->where('attempts', '<', 3)->where('updated_at', '<=', now()->subMinutes(2))->update(['status' => 'pending', 'reason' => null, 'updated_at' => now()]);
-        DB::table('arkan_operational_jobs')->where('status', 'review')->whereIn('reason', ['customer_identity_missing', 'invoice_product_unmapped', 'history_product_unmapped', 'history_supplier_unmapped', 'receipt_invoice_owner_unresolved', 'refund_return_unresolved', 'return_invoice_unresolved', 'receipt_settlement_missing', 'history_warehouse_missing'])->where('attempts', '<', 3)->where('updated_at', '<=', now()->subMinutes(5))->update(['status' => 'pending', 'reason' => null, 'updated_at' => now()]);
+        DB::table('arkan_operational_jobs')->where('status', 'review')->whereIn('reason', ['customer_identity_missing', 'invoice_product_unmapped', 'history_product_unmapped', 'history_supplier_unmapped', 'receipt_invoice_owner_unresolved', 'refund_return_unresolved', 'return_invoice_unresolved', 'receipt_settlement_missing', 'history_warehouse_missing', 'sales_order_product_unmapped', 'sales_order_warehouse_missing', 'unresolved_barcode_product'])->where('attempts', '<', 3)->where('updated_at', '<=', now()->subMinutes(5))->update(['status' => 'pending', 'reason' => null, 'updated_at' => now()]);
 
         $this->require($partitions >= 1 && $partitions <= 8 && $partition >= 0 && $partition < $partitions, 'invalid_worker_partition');
         $lock = Cache::lock('arkan.operational.materialize.'.($partitions > 1 ? $partition : 'single'), 3600);
         if (! $lock->get()) {
             return ['busy' => true];
         }
+        $partitionExpr = DB::getDriverName() === 'sqlite' ? '(source_id % ?) = ?' : 'MOD(source_id, ?) = ?';
         $counts = [];
         try {
             $base = DB::table('arkan_operational_jobs')->where('status', 'pending');
             if ($partitions > 1) {
-                $base->whereRaw('MOD(source_id, ?) = ?', [$partitions, $partition]);
-            } $remaining = (clone $base)->count();
-            $hasDocuments = DB::table('arkan_operational_jobs')->where('status', 'pending')->whereIn('domain', ['customer', 'product', 'representative', 'document'])->exists();
-            if ($hasDocuments) {
-                $base->whereIn('domain', ['customer', 'product', 'representative', 'document']);
-            } $jobs = $base->orderByRaw("CASE domain WHEN 'representative' THEN 0 WHEN 'customer' THEN 1 WHEN 'product' THEN 2 WHEN 'document' THEN 3 ELSE 4 END")->orderBy('id')->limit(max(1, min(2000, $limit)))->get();
+                $base->whereRaw($partitionExpr, [$partitions, $partition]);
+            }
+            $remaining = (clone $base)->count();
+            $hasPreFinance = DB::table('arkan_operational_jobs')
+                ->where('status', 'pending')
+                ->whereIn('domain', [
+                    'price_tier',
+                    'warehouse',
+                    'car',
+                    'representative',
+                    'customer',
+                    'product',
+                    'barcode',
+                    'customer_item_price',
+                    'document',
+                ])
+                ->exists();
+            if ($hasPreFinance) {
+                $base->whereIn('domain', [
+                    'price_tier',
+                    'warehouse',
+                    'car',
+                    'representative',
+                    'customer',
+                    'product',
+                    'barcode',
+                    'customer_item_price',
+                    'document',
+                ]);
+            }
+            $jobs = $base->orderByRaw("CASE domain WHEN 'price_tier' THEN 0 WHEN 'warehouse' THEN 0 WHEN 'car' THEN 0 WHEN 'representative' THEN 1 WHEN 'customer' THEN 2 WHEN 'product' THEN 3 WHEN 'barcode' THEN 4 WHEN 'customer_item_price' THEN 4 WHEN 'document' THEN 5 ELSE 6 END")
+                ->orderBy('id')
+                ->limit(max(1, min(2000, $limit)))
+                ->get();
             if ($jobs->isEmpty()) {
                 return ['waiting' => true, 'remaining' => $remaining];
             }
@@ -196,20 +398,42 @@ final class ArkanOperationalSync
                             return;
                         }
                         $status = match ($job->domain) {
-                            'customer','product','representative' => $this->master($job->domain, (int) $job->source_id),
+                            'price_tier',
+                            'warehouse',
+                            'car',
+                            'customer',
+                            'product',
+                            'representative',
+                            'barcode',
+                            'customer_item_price' => $this->master($job->domain, (int) $job->source_id),
                             'document' => $this->document((int) $job->source_id),
                             'finance' => $this->finance((int) $job->source_id),
-                            default => throw new DomainException('unsupported_domain')
+                            default => throw new DomainException('unsupported_domain'),
                         };
-                        DB::table('arkan_operational_jobs')->where('id', $job->id)->where('updated_at', $job->updated_at)->update(['status' => $status, 'reason' => null, 'attempts' => DB::raw('attempts+1'), 'updated_at' => now()]);
+                        DB::table('arkan_operational_jobs')->where('id', $job->id)->update([
+                            'status' => $status,
+                            'reason' => null,
+                            'attempts' => DB::raw('attempts+1'),
+                            'updated_at' => now(),
+                        ]);
                     }, 3);
                     $state = 'processed';
                 } catch (DomainException $e) {
                     $state = 'review';
-                    DB::table('arkan_operational_jobs')->where('id', $job->id)->where('updated_at', $job->updated_at)->update(['status' => $state, 'reason' => $e->getMessage(), 'attempts' => DB::raw('attempts+1'), 'updated_at' => now()]);
+                    DB::table('arkan_operational_jobs')->where('id', $job->id)->update([
+                        'status' => $state,
+                        'reason' => mb_substr($e->getMessage(), 0, 160),
+                        'attempts' => DB::raw('attempts+1'),
+                        'updated_at' => now(),
+                    ]);
                 } catch (\Throwable $e) {
                     $state = 'error';
-                    DB::table('arkan_operational_jobs')->where('id', $job->id)->where('updated_at', $job->updated_at)->update(['status' => $state, 'reason' => class_basename($e), 'attempts' => DB::raw('attempts+1'), 'updated_at' => now()]);
+                    DB::table('arkan_operational_jobs')->where('id', $job->id)->update([
+                        'status' => $state,
+                        'reason' => mb_substr(class_basename($e), 0, 160),
+                        'attempts' => DB::raw('attempts+1'),
+                        'updated_at' => now(),
+                    ]);
                     report($e);
                 }
                 $counts[$state] = ($counts[$state] ?? 0) + 1;
@@ -218,7 +442,29 @@ final class ArkanOperationalSync
             $lock->release();
         }
 
-        return $counts + ['remaining' => DB::table('arkan_operational_jobs')->where('status', 'pending')->when($partitions > 1, fn ($q) => $q->whereRaw('MOD(source_id, ?) = ?', [$partitions, $partition]))->count()];
+        return $counts + [
+            'remaining' => DB::table('arkan_operational_jobs')
+                ->where('status', 'pending')
+                ->when($partitions > 1, fn ($q) => $q->whereRaw($partitionExpr, [$partitions, $partition]))
+                ->count(),
+        ];
+    }
+
+    /** @param list<string> $statuses */
+    public function retryJobs(array $statuses = ['error', 'review']): int
+    {
+        $valid = array_values(array_intersect($statuses, ['error', 'review']));
+        if ($valid === []) {
+            return 0;
+        }
+
+        return DB::table('arkan_operational_jobs')
+            ->whereIn('status', $valid)
+            ->update([
+                'status' => 'pending',
+                'reason' => null,
+                'updated_at' => now(),
+            ]);
     }
 
     public function health(): array
@@ -229,19 +475,35 @@ final class ArkanOperationalSync
     private function master(string $domain, int $id): string
     {
         $source = match ($domain) {
-            'customer' => 'wh_Customers','product' => 'wh_Items','representative' => 'wh_SalesReps', default => throw new DomainException('unsupported_master_domain')
+            'price_tier' => 'wh_PriceTypes',
+            'warehouse' => 'wh_Stores',
+            'car' => 'wh_Cars',
+            'customer' => 'wh_Customers',
+            'product' => 'wh_Items',
+            'representative' => 'wh_SalesReps',
+            'barcode' => 'wh_ItemBarCodes',
+            'customer_item_price' => 'wh_CustomerItemsPrice',
+            default => throw new DomainException('unsupported_master_domain'),
         };
         $r = $this->row($source, $id);
         $store = DB::table('stores')->join('store_types', 'store_types.id', '=', 'stores.store_type_id')->where('store_types.code', 'B2B')->where('stores.is_active', true)->pluck('stores.id');
         $this->require($store->count() === 1, 'ambiguous_b2b_store');
         $storeId = (int) $store->first();
         $catalog = DB::table('catalogs')->where('store_id', $storeId)->whereRaw('LOWER(channel)=?', ['b2b'])->where('is_active', true)->where('is_migration_quarantine', false)->pluck('id');
-        $unit = DB::table('units')->where('code', 'FDX-BASE')->value('id');
+        $unit = DB::table('units')->where('code', 'FDX-BASE')->value('id') ?? DB::table('units')->orderBy('id')->value('id');
         $this->require($catalog->count() === 1 && $unit !== null, 'missing_native_catalog_or_unit');
         $m = app(ArkanAdditiveMaterializer::class);
-        $result = $m->apply(match ($domain) {
-            'customer' => 'customers','product' => 'products','representative' => 'representatives'
-        }, [$r], $storeId, (int) $catalog->first(), (int) $unit);
+        $materializerDomain = match ($domain) {
+            'price_tier' => 'price_tiers',
+            'warehouse' => 'warehouses',
+            'car' => 'cars',
+            'customer' => 'customers',
+            'product' => 'products',
+            'representative' => 'representatives',
+            'barcode' => 'barcodes',
+            'customer_item_price' => 'customer_item_prices',
+        };
+        $result = $m->apply($materializerDomain, [$r], $storeId, (int) $catalog->first(), (int) $unit);
         $this->require(! $result['conflicts'], 'master_identity_conflict');
         if ($domain === 'representative') {
             $driver = app(ArkanRepresentativeDriverProjection::class)->apply($r);
@@ -274,12 +536,84 @@ final class ArkanOperationalSync
         return true;
     }
 
+    private function detailRows(int $headerId): Collection
+    {
+        $query = DB::table('arkan_preview_rows')
+            ->where('environment', self::ENV)
+            ->where('source_table', 'wh_TransDetails');
+
+        if (Schema::hasColumn('arkan_preview_rows', 'operational_parent_id')) {
+            return $query->where('operational_parent_id', $headerId)
+                ->pluck('payload')
+                ->map(fn ($r) => json_decode($r, true, 512, JSON_THROW_ON_ERROR))
+                ->filter(fn ($r) => (int) ($r['Status'] ?? 0) === 1);
+        }
+
+        $matched = collect();
+        $query->orderBy('id')->chunkById(500, function ($rows) use ($headerId, &$matched): void {
+            foreach ($rows as $row) {
+                $decoded = json_decode((string) $row->payload, true, 512, JSON_THROW_ON_ERROR);
+                if (is_array($decoded)
+                    && (int) ($decoded['HeaderId'] ?? 0) === $headerId
+                    && (int) ($decoded['Status'] ?? 0) === 1) {
+                    $matched->push($decoded);
+                }
+            }
+        });
+
+        return $matched;
+    }
+
+    /** @return array<int|string,true> */
+    private function mappedSourceKeySet(string $sourceTable, string $targetTable): array
+    {
+        $keys = [];
+        foreach (['legacy_import_mappings', 'arkan_import_links'] as $table) {
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+            $query = DB::table($table)
+                ->where('source_system', self::SOURCE)
+                ->where('source_table', $sourceTable)
+                ->where('target_table', $targetTable);
+            if ($table === 'arkan_import_links') {
+                $query->where('scope_key', 'global');
+            }
+            foreach ($query->pluck('source_key') as $key) {
+                $keys[(string) $key] = true;
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * @param  list<string>  $targetTables
+     * @return array<string,array<string,array<string,mixed>>>
+     */
+    private function mappingMetadataByKey(string $sourceTable, array $targetTables): array
+    {
+        $result = [];
+        foreach (DB::table('legacy_import_mappings')
+            ->where('source_system', self::SOURCE)
+            ->where('source_table', $sourceTable)
+            ->whereIn('target_table', $targetTables)
+            ->get(['source_key', 'target_table', 'metadata']) as $row) {
+            $decoded = json_decode((string) ($row->metadata ?? '{}'), true);
+            $result[(string) $row->target_table][(string) $row->source_key] = is_array($decoded['source'] ?? null)
+                ? $decoded['source']
+                : [];
+        }
+
+        return $result;
+    }
+
     private function checkExistingInvoice(int $id, int $invoiceId, array $h): string
     {
         $invoice = DB::table('invoices')->where('id', $invoiceId)->lockForUpdate()->first();
         $this->require($invoice !== null, 'mapped_document_missing');
         // An edit to invoice lines, ownership, status, or net amount requires a reconciliation decision.
-        $source = DB::table('arkan_preview_rows')->where('environment', self::ENV)->where('source_table', 'wh_TransDetails')->where('operational_parent_id', $id)->pluck('payload')->map(fn ($r) => json_decode($r, true, 512, JSON_THROW_ON_ERROR))->filter(fn ($r) => (int) $r['Status'] === 1)->keyBy('DetailId');
+        $source = $this->detailRows($id)->keyBy('DetailId');
         $native = DB::table('invoice_items')->where('invoice_id', $invoiceId)->get(['quantity', 'line_total', 'unit_price', 'line_snapshot']);
         $this->require($source->count() === $native->count(), 'mapped_invoice_lines_changed');
         foreach ($native as $line) {
@@ -338,11 +672,49 @@ final class ArkanOperationalSync
     public function seedHistory(): int
     {
         $this->local();
+        $mapped = $this->mappingMetadataByKey('wh_TransHeader', [
+            'legacy_procurement_documents',
+            'legacy_operational_documents',
+        ]);
+        $queued = 0;
+        DB::table('arkan_preview_rows')
+            ->where('environment', self::ENV)
+            ->where('source_table', 'wh_TransHeader')
+            ->orderBy('id')
+            ->chunkById(500, function ($rows) use ($mapped, &$queued): void {
+                $batch = [];
+                $now = now();
+                foreach ($rows as $row) {
+                    $payload = json_decode((string) $row->payload, true);
+                    if (! is_array($payload)) {
+                        continue;
+                    }
+                    $type = (int) ($payload['TransType'] ?? 0);
+                    if ((int) ($payload['Status'] ?? 0) !== 1 || ! in_array($type, self::HISTORY_TYPES, true)) {
+                        continue;
+                    }
+                    $target = in_array($type, [1, 2], true)
+                        ? 'legacy_procurement_documents'
+                        : 'legacy_operational_documents';
+                    if (isset($mapped[$target][(string) $row->source_id])) {
+                        continue;
+                    }
+                    $batch[] = [
+                        'domain' => 'document',
+                        'source_id' => (int) $row->source_id,
+                        'status' => 'pending',
+                        'reason' => null,
+                        'attempts' => 0,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
+                foreach (array_chunk($batch, 500) as $chunk) {
+                    $queued += DB::table('arkan_operational_jobs')->insertOrIgnore($chunk);
+                }
+            });
 
-        return DB::affectingStatement("INSERT IGNORE INTO arkan_operational_jobs(domain,source_id,status,created_at,updated_at)
-        SELECT 'document',p.source_id,'pending',NOW(),NOW() FROM arkan_preview_rows p
-        LEFT JOIN legacy_import_mappings m ON m.source_system='foodex_sqlserver' AND m.source_table='wh_TransHeader' AND m.source_key=CAST(p.source_id AS CHAR) AND m.target_table=CASE WHEN JSON_EXTRACT(p.payload,'$.TransType') IN(1,2) THEN 'legacy_procurement_documents' ELSE 'legacy_operational_documents' END
-        WHERE p.environment='production' AND p.source_table='wh_TransHeader' AND JSON_EXTRACT(p.payload,'$.Status')=1 AND JSON_EXTRACT(p.payload,'$.TransType') IN(1,2,5,7,8,11,12,13,14,15,16,17,18,22,23) AND m.id IS NULL");
+        return $queued;
     }
 
     private function historical(int $id, array $h): string
@@ -356,7 +728,7 @@ final class ArkanOperationalSync
             $doc = DB::table($table)->where('id', $existing)->where('source_system', self::SOURCE)->where('source_header_id', $id)->first();
             $this->require($doc !== null, 'mapped_history_document_missing');
             $this->require($this->sameBaseline('wh_TransHeader', $id, $table, $h, ['TransType', 'TransDate', 'StoreId', 'Status', 'Total', 'NetTotal']), 'mapped_history_changed_review');
-            $source = DB::table('arkan_preview_rows')->where('environment', self::ENV)->where('source_table', 'wh_TransDetails')->where('operational_parent_id', $id)->pluck('payload')->map(fn ($r) => json_decode($r, true, 512, JSON_THROW_ON_ERROR))->filter(fn ($r) => (int) $r['Status'] === 1)->keyBy('DetailId');
+            $source = $this->detailRows($id)->keyBy('DetailId');
             $native = DB::table($lineTable)->where('document_id', $existing)->get();
             $this->require($source->count() === $native->count(), 'mapped_history_lines_changed');
             foreach ($native as $line) {
@@ -384,7 +756,7 @@ final class ArkanOperationalSync
         $this->require($procurement || $rule !== null, 'unrecognized_history_type');
         $this->require($w !== null || (! $procurement && $rule[1] === 0), 'history_warehouse_missing');
         $this->require(! DB::table($table)->where('source_system', self::SOURCE)->where('source_header_id', $id)->exists(), 'unmapped_history_collision');
-        $lines = DB::table('arkan_preview_rows')->where('environment', self::ENV)->where('source_table', 'wh_TransDetails')->where('operational_parent_id', $id)->pluck('payload')->map(fn ($s) => json_decode($s, true, 512, JSON_THROW_ON_ERROR))->filter(fn ($r) => (int) $r['Status'] === 1)->values()->all();
+        $lines = $this->detailRows($id)->values()->all();
         $processed = [];
         $sum = 0.0;
         foreach ($lines as $l) {
@@ -420,10 +792,228 @@ final class ArkanOperationalSync
         return 'applied';
     }
 
+    private function salesOrder(int $id, array $h): string
+    {
+        $existing = $this->map('wh_TransHeader', $id, 'orders');
+        $status = (int) ($h['Status'] ?? 0);
+        $closed = (int) ($h['CloseStatus'] ?? 0) === 1;
+        if ($existing) {
+            $order = DB::table('orders')->where('id', $existing)->lockForUpdate()->first();
+            $this->require($order !== null, 'mapped_sales_order_missing');
+            if (($status !== 1 || $closed) && in_array((string) $order->status, ['pending', 'confirmed', 'preparing', 'ready'], true)) {
+                DB::table('orders')->where('id', $existing)->update([
+                    'status' => 'cancelled',
+                    'updated_at' => now(),
+                ]);
+                DB::table('order_status_history')->insert([
+                    'order_id' => $existing,
+                    'store_id' => $order->store_id,
+                    'from_status' => $order->status,
+                    'to_status' => 'cancelled',
+                    'note' => 'arkan_sales_order_50_closed',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                $m = DB::table('legacy_import_mappings')->where('source_system', self::SOURCE)->where('source_table', 'wh_TransHeader')->where('source_key', (string) $id)->where('target_table', 'orders')->first();
+                if ($m) {
+                    $v = json_decode($m->metadata, true);
+                    $v['source'] = $h;
+                    DB::table('legacy_import_mappings')->where('id', $m->id)->update(['metadata' => $this->json($v), 'source_hash' => hash('sha256', $this->json($h)), 'updated_at' => now()]);
+                }
+
+                return 'applied';
+            }
+            $this->assignActiveRepDriverIfAvailable($existing, (int) $order->store_id, (int) ($h['SalesRepId'] ?? 0));
+
+            return 'unchanged';
+        }
+        if ($status !== 1 || $closed) {
+            return 'excluded';
+        }
+        $this->currency($h);
+        $date = $this->date($h['TransDate']);
+        [$c, $bid, , $account] = $this->customer((int) $h['CustomerId']);
+        $location = (int) ($h['StoreId'] ?? 0);
+        $this->require($location > 0, 'sales_order_warehouse_missing');
+        $w = $this->warehouse($location, 50);
+        $storeId = (int) $w->store_id;
+        $net = $this->money($h['NetTotal'] ?? $h['Total'] ?? 0);
+        $this->require($net >= 0, 'negative_sales_order_amount');
+
+        $lines = $this->detailRows($id)->values()->all();
+        $this->require($lines !== [], 'sales_order_lines_missing');
+        $prepared = [];
+        $subtotal = 0.0;
+        foreach ($lines as $l) {
+            $productId = $this->map('wh_Items', (int) ($l['ItemID'] ?? 0), 'products');
+            $p = $productId ? DB::table('products')->join('catalogs', 'catalogs.id', '=', 'products.catalog_id')->where('products.id', $productId)->where('catalogs.store_id', $storeId)->whereRaw('LOWER(catalogs.channel)=?', ['b2b'])->first(['products.id', 'products.sku', 'products.name']) : null;
+            $this->require($p !== null, 'sales_order_product_unmapped');
+            $raw = abs($this->money($l['Qty'] ?? 0));
+            $base = abs($this->money($l['TransPkgQty1'] ?? 0));
+            $qty = $raw > 0.0005 ? $raw : $base;
+            $total = $this->money($l['Value'] ?? 0);
+            $this->require($qty > 0 || abs($total) < 0.0005, 'invalid_sales_order_quantity');
+            $price = $this->money($l['Price'] ?? 0);
+            if (abs($price) < 0.0005 && $qty > 0) {
+                $price = round($total / $qty, 3);
+            }
+            $discount = $this->money(($l['DetailDiscount1'] ?? 0) + ($l['DetailDiscount2'] ?? 0) + ($l['DetailDiscount3'] ?? 0));
+            $prepared[] = [$l, $p, $qty, $price, $total, $discount, $raw > 0 && $base > 0 ? round($base / $raw, 3) : 1.0];
+            $subtotal += $total;
+        }
+        $orderNo = 'FDX-ORDER-50-'.$id;
+        $this->require(! DB::table('orders')->where('order_number', $orderNo)->exists(), 'unmapped_sales_order_number_collision');
+        $discount = abs($this->money($h['HdrDiscount'] ?? 0));
+        $tax = $this->money($h['HdrTax'] ?? 0);
+        $tier = $this->map('wh_PriceTypes', (int) ($h['PriceType'] ?? 0), 'b2b_price_tiers');
+        $tierCode = $tier ? DB::table('b2b_price_tiers')->where('id', $tier)->value('code') : null;
+        $payMethod = (float) ($h['PaidByVisa'] ?? 0) > 0
+            ? ((float) ($h['PaidCash'] ?? 0) > 0 ? 'legacy_mixed' : 'card')
+            : ((float) ($h['PaidCash'] ?? 0) > 0 ? 'cash' : 'legacy_pay_type_'.(int) ($h['PayType'] ?? 0));
+        $salesRepId = (int) ($h['SalesRepId'] ?? 0);
+        $snapshot = $this->json([
+            'source_system' => self::SOURCE,
+            'source_table' => 'wh_TransHeader',
+            'source_header_id' => $id,
+            'source_trans_type' => 50,
+            'source_order_kind' => 'arkan_sales_order',
+            'source_sales_rep_id' => $salesRepId ?: null,
+            'legacy_total' => $h['Total'] ?? $subtotal,
+            'legacy_net_total' => $net,
+        ]);
+
+        $orderId = DB::table('orders')->insertGetId([
+            'store_id' => $storeId,
+            'warehouse_id' => $w->id,
+            'customer_id' => $c->id,
+            'b2b_customer_id' => $bid,
+            'order_number' => $orderNo,
+            'channel' => 'b2b',
+            'status' => 'confirmed',
+            'currency' => 'EGP',
+            'subtotal' => round($subtotal, 3),
+            'discount_total' => $discount,
+            'delivery_total' => 0,
+            'tax_total' => $tax,
+            'b2b_account_id_snapshot' => $account,
+            'price_tier_id_snapshot' => $tier,
+            'price_tier_code_snapshot' => $tierCode,
+            'grand_total' => $net,
+            'payment_method' => $payMethod,
+            'pricing_snapshot' => $snapshot,
+            'commercial_locked_at' => null,
+            'created_at' => $date,
+            'updated_at' => now(),
+        ]);
+
+        foreach ($prepared as [$l, $p, $qty, $price, $total, $lineDiscount, $conversion]) {
+            $pkg = max(1, min(5, (int) ($l['Package'] ?? 1)));
+            $orderLine = DB::table('order_items')->insertGetId([
+                'order_id' => $orderId,
+                'product_id' => $p->id,
+                'sku_snapshot' => $p->sku,
+                'name_snapshot' => $p->name,
+                'selling_unit_code_snapshot' => 'PKG'.$pkg,
+                'quantity' => $qty,
+                'selling_unit_quantity' => $qty,
+                'base_quantity' => round($qty * $conversion, 3),
+                'conversion_factor_snapshot' => $conversion,
+                'unit_price' => $price,
+                'line_total' => $total,
+                'base_unit_price_snapshot' => $this->money($l['TransPkgPrice1'] ?? 0),
+                'line_discount_total' => $lineDiscount,
+                'line_tax_total' => $this->money($l['DetailTax'] ?? 0),
+                'currency' => 'EGP',
+                'b2b_account_id_snapshot' => $account,
+                'price_tier_id_snapshot' => $tier,
+                'price_tier_code_snapshot' => $tierCode,
+                'created_at' => $date,
+                'updated_at' => now(),
+            ]);
+            $this->bind('wh_TransDetails', (int) $l['DetailId'], 'order_items', $orderLine, $l);
+        }
+
+        DB::table('order_status_history')->insert([
+            'order_id' => $orderId,
+            'store_id' => $storeId,
+            'from_status' => null,
+            'to_status' => 'confirmed',
+            'note' => 'arkan_sales_order_50',
+            'created_at' => $date,
+            'updated_at' => now(),
+        ]);
+
+        $this->bind('wh_TransHeader', $id, 'orders', $orderId, $h);
+        $this->assignActiveRepDriverIfAvailable($orderId, $storeId, $salesRepId);
+
+        return 'applied';
+    }
+
+    private function assignActiveRepDriverIfAvailable(int $orderId, int $storeId, int $salesRepId): void
+    {
+        if ($salesRepId <= 0) {
+            return;
+        }
+        $driverId = $this->map('wh_SalesReps', $salesRepId, 'drivers');
+        if (! $driverId) {
+            return;
+        }
+        $driver = DB::table('drivers')
+            ->join('users', 'users.id', '=', 'drivers.user_id')
+            ->where('drivers.id', $driverId)
+            ->where('drivers.store_id', $storeId)
+            ->where('drivers.driver_type', 'b2b')
+            ->where('drivers.is_active', true)
+            ->where('users.is_active', true)
+            ->whereNotNull('users.phone_e164')
+            ->first(['drivers.id']);
+        if (! $driver) {
+            return;
+        }
+        $hasActiveAssignment = DB::table('driver_assignments')
+            ->where('order_id', $orderId)
+            ->whereNotIn('status', ['delivered', 'failed', 'cancelled', 'unassigned', 'reassigned'])
+            ->exists();
+        if ($hasActiveAssignment) {
+            return;
+        }
+
+        DB::table('driver_assignments')->insert([
+            'driver_id' => (int) $driver->id,
+            'order_id' => $orderId,
+            'store_id' => $storeId,
+            'assignment_type' => 'b2b',
+            'status' => 'assigned',
+            'assigned_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        if (Schema::hasTable('order_dispatch_states')
+            && ! DB::table('order_dispatch_states')->where('order_id', $orderId)->exists()) {
+            DB::table('order_dispatch_states')->insert([
+                'order_id' => $orderId,
+                'status' => 'assigned',
+                'routing_source' => 'arkan_sales_rep',
+                'routing_reason' => 'arkan_type_50_sales_rep',
+                'current_assignee_type' => 'driver',
+                'current_assignee_id' => (int) $driver->id,
+                'decision_key' => hash('sha256', 'arkan-50|'.$orderId.'|'.$driver->id.'|'.Str::random(8)),
+                'context' => $this->json(['source_sales_rep_id' => $salesRepId]),
+                'decided_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
     private function document(int $id): string
     {
         $h = $this->row('wh_TransHeader', $id);
         $type = (int) $h['TransType'];
+        if ($type === 50) {
+            return $this->salesOrder($id, $h);
+        }
         if (in_array($type, self::HISTORY_TYPES, true)) {
             return $this->historical($id, $h);
         } if (! in_array($type, [3, 4, 19, 20], true)) {
@@ -474,7 +1064,7 @@ final class ArkanOperationalSync
         foreach (['HdrDiscount', 'HdrTax', 'HdrAddition', 'PaidCash', 'PaidByVisa', 'Periodterm'] as $field) {
             $this->require(array_key_exists($field, $h), 'incomplete_header_snapshot');
         }
-        $lines = DB::table('arkan_preview_rows')->where('environment', self::ENV)->where('source_table', 'wh_TransDetails')->where('operational_parent_id', $id)->pluck('payload')->map(fn ($s) => json_decode($s, true, 512, JSON_THROW_ON_ERROR))->filter(fn ($r) => (int) $r['Status'] === 1)->values()->all();
+        $lines = $this->detailRows($id)->values()->all();
         if ($lines === [] && abs($net) < 0.0005 && abs($paid) < 0.0005 && abs($this->money($h['Total'])) < 0.0005) {
             return 'excluded';
         } $this->require($lines !== [], 'invoice_lines_missing');

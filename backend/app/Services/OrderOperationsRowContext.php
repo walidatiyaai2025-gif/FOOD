@@ -24,6 +24,7 @@ final readonly class OrderOperationsRowContext
      * @param  array<int,string>  $sources
      * @param  array<int,array<string,mixed>>  $settlements
      * @param  array<int,mixed>  $deliveredAt
+     * @param  array<int,bool>  $historicalImportedIds
      */
     public function __construct(
         public array $assignments,
@@ -41,5 +42,6 @@ final readonly class OrderOperationsRowContext
         public array $sources,
         public array $settlements,
         public array $deliveredAt,
+        public array $historicalImportedIds = [],
     ) {}
 }

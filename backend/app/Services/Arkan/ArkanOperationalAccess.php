@@ -18,9 +18,12 @@ final class ArkanOperationalAccess
             return Schema::hasTable('arkan_convergence_state') && (app(ArkanConvergence::class)->state('operational.control')['enabled'] ?? false);
         }
 
-        if (! config('arkan.allow_real_source_trials', false)
-            || ! config('arkan.allow_operational_reads', false)
+        if (! config('arkan.allow_operational_reads', false)
             || ! Schema::hasTable('arkan_convergence_state')) {
+            return false;
+        }
+
+        if ((app(ArkanConvergence::class)->state('operational.control')['paused'] ?? false) === true) {
             return false;
         }
 
@@ -28,7 +31,11 @@ final class ArkanOperationalAccess
 
         return $settings['enabled']
             && $settings['environment'] === 'production'
-            && $settings['connection']['mode'] === 'direct_sql';
+            && $settings['connection']['mode'] === 'direct_sql'
+            && $settings['connection']['host'] !== ''
+            && $settings['connection']['username'] !== ''
+            && $settings['connection']['password_configured']
+            && strcasecmp($settings['connection']['database'], 'Foodex') === 0;
     }
 
     public function assertRead(): void
@@ -38,10 +45,18 @@ final class ArkanOperationalAccess
         }
     }
 
+    public function canMaterialize(): bool
+    {
+        $allowedDriver = app()->runningUnitTests()
+            || in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
+
+        return $allowedDriver
+            && (app()->environment('local') || (config('arkan.allow_native_materialization', false) && $this->canRead()));
+    }
+
     public function assertMaterialization(): void
     {
-        if (! in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)
-            || ! app()->environment('local')) {
+        if (! $this->canMaterialize()) {
             throw new RuntimeException('Arkan operational materialization awaits certified production acceptance.');
         }
     }

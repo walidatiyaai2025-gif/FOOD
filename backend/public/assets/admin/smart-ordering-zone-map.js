@@ -49,10 +49,10 @@
             currentLat !== null && currentLng !== null ? [currentLat, currentLng] : defaultCenter,
             currentLat !== null && currentLng !== null ? 13 : 10
         );
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom:19,
-            attribution:'&copy; OpenStreetMap contributors'
-        }).addTo(map);
+        window.foodexAddMapTiles?.(map, {
+            onUnavailable: () => status(editor, copy.tilesUnavailable || ''),
+            onTileError: () => status(editor, copy.tilesFailed || ''),
+        });
 
         const existingBounds = [];
         zones.forEach((zone) => {

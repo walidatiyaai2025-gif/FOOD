@@ -15,6 +15,7 @@ use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\Arkan\ArkanOrderOutbox;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -381,6 +382,7 @@ final class AdminOrderManagementService
 
         $this->routing->routeCreatedOrder($order, $actor, $source);
         $this->notifier->orderCreated($order->fresh(), $source);
+        app(ArkanOrderOutbox::class)->capture($order);
 
         return $order->fresh();
     }

@@ -202,3 +202,43 @@ test('unpublished PR candidate cannot rewrite published registry history', () =>
     /may not mutate the published release registry/,
   );
 });
+
+
+test('published 128-130 catch-up accepts only the exact verified frozen ledger entries', () => {
+  const { registry: base } = fixture('1.0.127');
+  const records = [
+    ['1.0.128', 'ed11ebda5143238214972eddec362bdc322fedb64d4b9fd67572fbd4a11d722f', '1bb14f5463d0de822564c7fe1d30905a686850e9'],
+    ['1.0.129', 'e29b020a9b3dbeb13d72d7f39fa85a42313f73068df85742c35427eb45544589', 'efd61b71521aa8827c80338fde2115c7345c8941'],
+    ['1.0.130', '9700259a2f02718d036777ab645f61e1cb6e3cb6cdb4d92c2139cd5b9b30e74b', '9651bb12d88fcb3f6b5e245098c2e99290b21f32'],
+  ];
+  const head = structuredClone(base);
+  head.current_version = '1.0.130';
+  for (const [version, digest, commit] of records) {
+    head.releases.push({
+      ...base.releases[0],
+      version,
+      state: 'published',
+      registration: 'generated-release',
+      release_notes: 'docs/release/UPDATE_NOTES_' + version + '.md',
+      dashboard_update_sha256: digest,
+      note: 'Registry recovery from published GitHub release v' + version
+        + '; manifest and published asset digest verified; source ' + commit,
+    });
+  }
+  assert.doesNotThrow(() => assertAppendOnly(base, head));
+  const candidate131 = validationVersionForCandidate('1.0.131', head, base);
+  assert.equal(candidate131, '1.0.130');
+  const altered = structuredClone(head);
+  altered.releases[2].dashboard_update_sha256 = 'f'.repeat(64);
+  assert.throws(() => assertAppendOnly(base, altered), /exactly one new version/);
+  const substituted = structuredClone(head);
+  substituted.releases[3].note = 'unverified source';
+  assert.throws(() => assertAppendOnly(base, substituted), /exactly one new version/);
+  const forgedBase = structuredClone(base);
+  forgedBase.current_version = '1.0.126';
+  assert.throws(() => assertAppendOnly(forgedBase, head), /exactly one new version/);
+  const appended = structuredClone(head);
+  appended.releases.push({ ...head.releases[3], version: '1.0.131' });
+  appended.current_version = '1.0.131';
+  assert.throws(() => assertAppendOnly(base, appended), /exactly one new version/);
+});

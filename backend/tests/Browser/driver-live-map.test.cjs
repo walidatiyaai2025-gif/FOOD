@@ -9,6 +9,7 @@ const source = fs.readFileSync(path.join(backend, 'public/assets/admin/driver-li
 const loader = fs.readFileSync(path.join(backend, 'resources/views/admin/_driver-live-map-scripts.blade.php'), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
 const i18n = {
     loading:'Loading', restoring:'Refreshing restored live locations', entityRemoved:'Selected entity is no longer available', ready:'Live', noDrivers:'No locations', failed:'Failed', assetsFailed:'Assets failed',
+    tilesUnavailable:'Tiles unconfigured', tilesFailed:'Tiles unavailable',
     driver:'Driver', van:'Van', route:'Route', assignment:'Assignment',
     mapFailed:'Map failed', sessionExpired:'Sign in again', forbidden:'Permission denied',
     serverFailed:'Server unavailable', networkFailed:'Network unavailable', invalidFeed:'Invalid response', timeout:'Timed out',
@@ -49,8 +50,10 @@ function root(mode, actorKind='driver') {
         secondaryFeedUrl:actorKind === 'mixed' ? '/admin/field-operations/fleet-map/feed?channel=b2b&store_id=7' : '',
         actorKind,pollMs:'5000',mode,assetsFailed:i18n.assetsFailed
     };
-    node.parts = Object.fromEntries(['map','state','error','error-message','updated','retry','count-online','count-stale','count-offline',
-        ...(mode === 'full' ? ['list','search','apply','clear','recenter','channel','store','entity-type','status-filter','driver-id','order-id'] : [])].map(role=>[role,new Node()]));
+    const rootNodeDefaults = mode => ['map','tile-warning','tile-warning-message','state','error','error-message','updated','retry','count-online','count-stale','count-offline',
+        ...(mode === 'full' ? ['list','search','apply','clear','recenter','channel','store','entity-type','status-filter','driver-id','order-id'] : [])];
+    node.parts = Object.fromEntries(rootNodeDefaults(mode).map(role=>[role,new Node()]));
+    node.parts['tile-warning'].hidden = true;
     node.parts.updated.textContent='—';
     node.parts.error.hidden=true;
     const translations = {textContent:JSON.stringify(i18n)};
@@ -377,4 +380,23 @@ test('local production map JS/CSS and Leaflet image dependencies are present, no
             assert.ok(fs.statSync(path.join(backend,'public',path.dirname(asset),match[1])).size>0,match[1]);
         }
     }
+});
+
+test('missing or failing map tiles degrade gracefully while live locations remain active',async()=>{
+    const env=setup({
+        mode:'full',
+        response:async()=>({ok:true,json:async()=>({data:[{
+            driver_id:7,driver_name:'Tile Safe Driver',latitude:30.04,longitude:31.23,status:'online',
+            received_at:'2026-10-01T05:00:00Z'
+        }],meta:{generated_at:'2026-10-01T05:00:00Z'}})})
+    });
+    env.context.window.foodexAddMapTiles=(map,options)=>{options?.onTileError?.('tiles-error');return null;};
+    env.run();await settle();
+    const view=env.roots[0];
+    assert.equal(view.dataset.driverLiveMapReady,'1');
+    assert.equal(view.dataset.liveMapError,undefined);
+    assert.equal(view.parts.map.dataset.tileStatus,'error');
+    assert.equal(view.parts['tile-warning'].hidden,false);
+    assert.equal(view.parts['count-online'].textContent,'1');
+    assert.equal(env.layer.layers.length,1);
 });

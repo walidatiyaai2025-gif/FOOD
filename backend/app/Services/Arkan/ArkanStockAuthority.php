@@ -59,12 +59,18 @@ final class ArkanStockAuthority
         }
 
         // Never infer which Arkan warehouse owns a FOODEX principal warehouse.
-        $warehouseSources = DB::table('legacy_import_mappings')
-            ->where('source_system', 'foodex_sqlserver')
-            ->where('source_table', 'wh_Stores')
-            ->where('target_table', 'warehouses')
-            ->where('target_id', $warehouseId)
-            ->distinct()->limit(2)->pluck('source_key');
+        $warehouseKeyMap = [];
+        foreach (['arkan_import_links', 'legacy_import_mappings'] as $mappingTable) {
+            foreach (DB::table($mappingTable)
+                ->where('source_system', 'foodex_sqlserver')
+                ->where('source_table', 'wh_Stores')
+                ->where('target_table', 'warehouses')
+                ->where('target_id', $warehouseId)
+                ->distinct()->limit(3)->pluck('source_key') as $key) {
+                $warehouseKeyMap[(string) $key] = true;
+            }
+        }
+        $warehouseSources = collect(array_keys($warehouseKeyMap));
         if ($warehouseSources->count() !== 1) {
             // A mapped warehouse must have exactly one Arkan source identity.
             // Missing/ambiguous provenance must not authorize stock.

@@ -18,7 +18,17 @@ final class ArkanAdditiveMaterializer
      */
     public function apply(string $domain, array $rows, int $storeId, ?int $catalogId = null, ?int $unitId = null): array
     {
-        if (! in_array($domain, ['customers', 'products', 'representatives', 'assignments'], true)) {
+        if (! in_array($domain, [
+            'customers',
+            'products',
+            'representatives',
+            'assignments',
+            'warehouses',
+            'cars',
+            'price_tiers',
+            'barcodes',
+            'customer_item_prices',
+        ], true)) {
             throw new RuntimeException('Unknown Arkan import domain.');
         }
 
@@ -31,6 +41,11 @@ final class ArkanAdditiveMaterializer
                     'products' => $this->product($row, $storeId, $catalogId, $unitId),
                     'representatives' => $this->representative($row),
                     'assignments' => $this->assignment($row),
+                    'warehouses' => $this->warehouseLocation($row, 'wh_Stores', $storeId),
+                    'cars' => $this->warehouseLocation($row, 'wh_Cars', $storeId),
+                    'price_tiers' => $this->priceTier($row),
+                    'barcodes' => $this->barcode($row),
+                    'customer_item_prices' => $this->customerItemPrice($row),
                 };
             }, 3);
 
@@ -209,11 +224,18 @@ final class ArkanAdditiveMaterializer
         }
 
         // Account records that exist already are intentionally immutable for this import.
+        $priceId = isset($row['PriceID']) && is_numeric($row['PriceID']) && (int) $row['PriceID'] > 0
+            ? (string) (int) $row['PriceID']
+            : null;
+        $priceTierId = $priceId !== null
+            ? $this->existingTarget('wh_PriceTypes', $priceId, 'b2b_price_tiers')
+            : null;
         $accountId = DB::table('b2b_accounts')->where('customer_id', $customerId)->value('id');
         if ($accountId === null) {
             $accountId = DB::table('b2b_accounts')->insertGetId([
                 'customer_id' => $customerId,
                 'b2b_customer_id' => (int) $this->existingTarget('wh_Customers', $sourceKey, 'b2b_customers'),
+                'price_tier_id' => $priceTierId,
                 'company_name' => (string) DB::table('customers')->where('id', $customerId)->value('name'),
                 'status' => 'active',
                 'credit_limit' => is_numeric($row['CreditLimit'] ?? null)
@@ -342,7 +364,7 @@ final class ArkanAdditiveMaterializer
                 'brand_id' => null,
                 'sku' => $sku,
                 'name' => $name,
-                'description' => null,
+                'description' => $this->clean($row['Notes'] ?? null) ?: null,
                 'is_active' => ! (bool) ($row['Inactive'] ?? false),
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -392,6 +414,7 @@ final class ArkanAdditiveMaterializer
      */
     private function ensureSellingUnits(array $row, int $productId, ?int $unitId): void
     {
+        $productSku = (string) (DB::table('products')->where('id', $productId)->value('sku') ?? '');
         for ($package = 1; $package <= 5; $package++) {
             $code = 'PKG'.$package;
             if (DB::table('product_selling_units')->where('product_id', $productId)
@@ -423,6 +446,7 @@ final class ArkanAdditiveMaterializer
                 'code' => $code,
                 'name' => $name !== '' ? $name : ($package === 1 ? 'Base' : 'Package '.$package),
                 'conversion_factor' => number_format($conversion, 3, '.', ''),
+                'sku' => $productSku !== '' ? $productSku.'-P'.$package : null,
                 // Imported package prices are source observations, never native
                 // fixed-price overrides (including when the master switch is OFF).
                 'price' => null,
@@ -583,6 +607,234 @@ final class ArkanAdditiveMaterializer
             'observed_at' => now(),
             'created_at' => now(),
             'updated_at' => now(),
+        ]);
+
+        return 'created';
+    }
+
+    /** @param array<string,mixed> $row */
+    private function warehouseLocation(array $row, string $sourceTable, int $storeId): string
+    {
+        $sourceKey = $this->sourceKey($row);
+        if ($sourceKey === null) {
+            return 'skipped';
+        }
+
+        $id = $this->existingTarget($sourceTable, $sourceKey, 'warehouses');
+        if ($id !== null && app(ArkanSourceIdentityGuard::class)
+            ->conflicts($sourceTable, $sourceKey, 'warehouses', $id)) {
+            $this->conflict($sourceTable, $sourceKey, 'inconsistent_historical_source_mapping');
+
+            return 'conflicts';
+        }
+        if ($id !== null && $this->claimedByDifferentSource($sourceTable, $sourceKey, 'warehouses', $id)) {
+            $this->conflict($sourceTable, $sourceKey, 'duplicate_warehouse_target_identity');
+
+            return 'conflicts';
+        }
+
+        if ($id === null) {
+            $prefix = $sourceTable === 'wh_Cars' ? 'FDX-VAN-' : 'FDX-STORE-';
+            $code = $prefix.$sourceKey;
+            if (DB::table('warehouses')->where('code', $code)->exists()) {
+                $this->conflict($sourceTable, $sourceKey, 'ambiguous_existing_warehouse');
+
+                return 'conflicts';
+            }
+
+            $label = $this->name($row) ?: trim((string) ($row['CarNo'] ?? '')) ?: $code;
+            $id = (int) DB::table('warehouses')->insertGetId([
+                'store_id' => $storeId,
+                'code' => $code,
+                'name' => mb_substr($label, 0, 255),
+                'is_active' => ! (bool) ($row['Inactive'] ?? false),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $this->link($sourceTable, $sourceKey, 'warehouses', $id);
+
+            return 'created';
+        }
+
+        $this->link($sourceTable, $sourceKey, 'warehouses', $id);
+
+        return 'linked';
+    }
+
+    /** @param array<string,mixed> $row */
+    private function priceTier(array $row): string
+    {
+        $sourceKey = $this->sourceKey($row);
+        if ($sourceKey === null) {
+            return 'skipped';
+        }
+
+        $id = $this->existingTarget('wh_PriceTypes', $sourceKey, 'b2b_price_tiers');
+        if ($id !== null && app(ArkanSourceIdentityGuard::class)
+            ->conflicts('wh_PriceTypes', $sourceKey, 'b2b_price_tiers', $id)) {
+            $this->conflict('wh_PriceTypes', $sourceKey, 'inconsistent_historical_source_mapping');
+
+            return 'conflicts';
+        }
+        if ($id !== null && $this->claimedByDifferentSource('wh_PriceTypes', $sourceKey, 'b2b_price_tiers', $id)) {
+            $this->conflict('wh_PriceTypes', $sourceKey, 'duplicate_price_tier_identity');
+
+            return 'conflicts';
+        }
+
+        if ($id === null) {
+            $code = 'ARKAN-TIER-'.$sourceKey;
+            if (DB::table('b2b_price_tiers')->where('code', $code)->exists()) {
+                $this->conflict('wh_PriceTypes', $sourceKey, 'ambiguous_existing_price_tier');
+
+                return 'conflicts';
+            }
+
+            $name = $this->name($row) ?: 'Arkan Tier '.$sourceKey;
+            $payload = [
+                'code' => $code,
+                'name' => $name,
+                'priority' => (int) $sourceKey,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+            if (Schema::hasColumn('b2b_price_tiers', 'name_ar')) {
+                $payload['name_ar'] = $this->clean($row['Name_Ar'] ?? null) ?: $name;
+            }
+            if (Schema::hasColumn('b2b_price_tiers', 'name_en')) {
+                $payload['name_en'] = $this->clean($row['Name_En'] ?? null) ?: $name;
+            }
+            if (Schema::hasColumn('b2b_price_tiers', 'is_active')) {
+                $payload['is_active'] = true;
+            }
+            $id = (int) DB::table('b2b_price_tiers')->insertGetId($payload);
+            $this->link('wh_PriceTypes', $sourceKey, 'b2b_price_tiers', $id);
+
+            return 'created';
+        }
+
+        $this->link('wh_PriceTypes', $sourceKey, 'b2b_price_tiers', $id);
+
+        return 'linked';
+    }
+
+    /** @param array<string,mixed> $row */
+    private function barcode(array $row): string
+    {
+        $sourceKey = $this->sourceKey($row);
+        if ($sourceKey === null) {
+            return 'skipped';
+        }
+
+        $itemRaw = $row['ItemId'] ?? $row['ItemID'] ?? null;
+        $itemKey = (is_int($itemRaw) || (is_string($itemRaw) && ctype_digit($itemRaw)))
+            ? (string) (int) $itemRaw
+            : null;
+        if ($itemKey === null || $itemKey === '0') {
+            return 'skipped';
+        }
+
+        $code = mb_substr(trim((string) ($row['ItemBarCode'] ?? '')), 0, 120);
+        if ($code === '') {
+            return 'skipped';
+        }
+
+        $productId = $this->existingTarget('wh_Items', $itemKey, 'products');
+        if ($productId === null) {
+            $this->conflict('wh_ItemBarCodes', $sourceKey, 'unresolved_barcode_product');
+
+            return 'conflicts';
+        }
+
+        $package = max(1, min(5, (int) ($row['Package'] ?? 1)));
+        $unitCode = 'PKG'.$package;
+        $unit = DB::table('product_selling_units')
+            ->where('product_id', $productId)
+            ->where('code', $unitCode)
+            ->first(['id', 'barcode']);
+
+        $alreadyLinked = $this->existingTarget('wh_ItemBarCodes', $sourceKey, 'product_selling_units');
+        if ($unit === null) {
+            return 'skipped';
+        }
+
+        if ($unit->barcode === null || trim((string) $unit->barcode) === '' || $alreadyLinked === (int) $unit->id) {
+            DB::table('product_selling_units')->where('id', $unit->id)->update([
+                'barcode' => $code,
+                'updated_at' => now(),
+            ]);
+        }
+
+        if ($package === 1) {
+            $productBarcode = DB::table('products')->where('id', $productId)->value('barcode');
+            if ($productBarcode === null || trim((string) $productBarcode) === '') {
+                DB::table('products')->where('id', $productId)->update([
+                    'barcode' => $code,
+                    'updated_at' => now(),
+                ]);
+            }
+        }
+
+        $this->link('wh_ItemBarCodes', $sourceKey, 'product_selling_units', (int) $unit->id);
+
+        return $alreadyLinked === null ? 'created' : 'linked';
+    }
+
+    /** @param array<string,mixed> $row */
+    private function customerItemPrice(array $row): string
+    {
+        if (! Schema::hasTable('arkan_customer_item_prices')) {
+            return 'skipped';
+        }
+
+        $custRaw = $row['CustomerID'] ?? $row['CustomerId'] ?? null;
+        $itemRaw = $row['ItemID'] ?? $row['ItemId'] ?? null;
+        $priceRaw = $row['ItemPrice'] ?? null;
+        if (! is_numeric($custRaw) || ! is_numeric($itemRaw) || ! is_numeric($priceRaw)) {
+            return 'skipped';
+        }
+        $sourceCustomerId = (int) $custRaw;
+        $sourceItemId = (int) $itemRaw;
+        $price = (float) $priceRaw;
+        if ($sourceCustomerId <= 0 || $sourceItemId <= 0 || ! is_finite($price) || $price < 0) {
+            return 'skipped';
+        }
+
+        $package = max(1, min(5, (int) ($row['Package'] ?? 1)));
+        $b2bCustomerId = $this->existingTarget('wh_Customers', (string) $sourceCustomerId, 'b2b_customers');
+        $productId = $this->existingTarget('wh_Items', (string) $sourceItemId, 'products');
+        $discount = isset($row['DiscountPercent']) && is_numeric($row['DiscountPercent'])
+            ? round((float) $row['DiscountPercent'], 3)
+            : (isset($row['Discount']) && is_numeric($row['Discount']) ? round((float) $row['Discount'], 3) : null);
+
+        $existing = DB::table('arkan_customer_item_prices')
+            ->where('source_customer_id', $sourceCustomerId)
+            ->where('source_item_id', $sourceItemId)
+            ->where('package_number', $package)
+            ->first(['id']);
+
+        $payload = [
+            'environment' => app()->environment('local') ? 'local' : 'production',
+            'source_id' => isset($row['ID']) && is_numeric($row['ID']) ? (int) $row['ID'] : null,
+            'item_price' => round($price, 3),
+            'discount_percent' => $discount,
+            'b2b_customer_id' => $b2bCustomerId,
+            'product_id' => $productId,
+            'observed_at' => now(),
+            'updated_at' => now(),
+        ];
+
+        if ($existing !== null) {
+            DB::table('arkan_customer_item_prices')->where('id', $existing->id)->update($payload);
+
+            return 'linked';
+        }
+
+        DB::table('arkan_customer_item_prices')->insert($payload + [
+            'source_customer_id' => $sourceCustomerId,
+            'source_item_id' => $sourceItemId,
+            'package_number' => $package,
+            'created_at' => now(),
         ]);
 
         return 'created';

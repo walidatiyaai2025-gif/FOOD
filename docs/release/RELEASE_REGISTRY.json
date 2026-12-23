@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "main-authoritative-append-only",
-  "current_version": "1.0.127",
+  "current_version": "1.0.130",
   "releases": [
     {
       "version": "1.0.40",
@@ -434,6 +434,42 @@
       "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
       "dashboard_update_sha256": "fd7c801c333c902d5d6704283eba75de24c7aeae46bcbbe6ebaac6e5dc6fdf46",
       "note": "FOODEX 1.0.127 synchronized release automatically registered by Release Factory from source a75d3780a8cf1eeb702781adbb17a5dcfd7d8130. Dashboard update is directly deployable over 1.0.125; Customer 1.0.127+127 is frozen/carried forward; Driver/Van are synchronized at 1.0.127+127."
+    },
+    {
+      "version": "1.0.128",
+      "state": "published",
+      "registration": "generated-release",
+      "release_notes": "docs/release/UPDATE_NOTES_1.0.128.md",
+      "dashboard_update_manifest": "Release/Updates/FOODEX-Update.json",
+      "dashboard_update_package": "Release/Updates/FOODEX-Update.zip",
+      "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
+      "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
+      "dashboard_update_sha256": "ed11ebda5143238214972eddec362bdc322fedb64d4b9fd67572fbd4a11d722f",
+      "note": "Registry recovery from published GitHub release v1.0.128; manifest and published asset digest verified; source 1bb14f5463d0de822564c7fe1d30905a686850e9"
+    },
+    {
+      "version": "1.0.129",
+      "state": "published",
+      "registration": "generated-release",
+      "release_notes": "docs/release/UPDATE_NOTES_1.0.129.md",
+      "dashboard_update_manifest": "Release/Updates/FOODEX-Update.json",
+      "dashboard_update_package": "Release/Updates/FOODEX-Update.zip",
+      "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
+      "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
+      "dashboard_update_sha256": "e29b020a9b3dbeb13d72d7f39fa85a42313f73068df85742c35427eb45544589",
+      "note": "Registry recovery from published GitHub release v1.0.129; manifest and published asset digest verified; source efd61b71521aa8827c80338fde2115c7345c8941"
+    },
+    {
+      "version": "1.0.130",
+      "state": "published",
+      "registration": "generated-release",
+      "release_notes": "docs/release/UPDATE_NOTES_1.0.130.md",
+      "dashboard_update_manifest": "Release/Updates/FOODEX-Update.json",
+      "dashboard_update_package": "Release/Updates/FOODEX-Update.zip",
+      "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
+      "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
+      "dashboard_update_sha256": "9700259a2f02718d036777ab645f61e1cb6e3cb6cdb4d92c2139cd5b9b30e74b",
+      "note": "Registry recovery from published GitHub release v1.0.130; manifest and published asset digest verified; source 9651bb12d88fcb3f6b5e245098c2e99290b21f32"
     }
   ]
 }

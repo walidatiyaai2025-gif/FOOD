@@ -60,7 +60,7 @@ final class ArkanLivePreviewSync
                     foreach (array_chunk($batch, 100) as $rows) {
                         DB::table('arkan_preview_rows')->upsert($rows, ['environment', 'source_table', 'source_id'], ['payload', 'observed_at']);
                     }
-                    if ($changed && app()->environment('local')) {
+                    if ($changed && app(ArkanOperationalAccess::class)->canMaterialize()) {
                         app(ArkanOperationalSync::class)->enqueue($table, $changed);
                     }
                     $engine->save($scope, $state);

@@ -230,14 +230,32 @@ final class CommerceQuoteService
 
                     // An imported fixed package price must not bypass the
                     // current customer's authoritative Arkan B2B price tier.
-                    if ($line['is_available'] && $unit['price'] !== null
-                        && ! ($channel === 'b2b' && app(ArkanPriceAuthority::class)->isAuthoritative($productId))) {
+                    $arkanAuth = $channel === 'b2b' && app(ArkanPriceAuthority::class)->isAuthoritative($productId);
+                    if ($line['is_available'] && $unit['price'] !== null && ! $arkanAuth) {
                         $line['unit_price'] = round(
                             (float) $unit['price'] / (float) $unit['conversion_factor'],
                             3,
                         );
                         $line['line_subtotal'] = round($line['unit_price'] * $quantity, 3);
                         $line['line_total'] = $line['line_subtotal'];
+                    } elseif ($line['is_available'] && $arkanAuth) {
+                        $packageNumber = preg_match('/^PKG([1-5])$/i', (string) $unit['code'], $match) === 1
+                            ? (int) $match[1]
+                            : 1;
+                        $packagePrice = app(ArkanPriceAuthority::class)->resolvePackagePrice(
+                            $productId,
+                            $line['price_tier_id'],
+                            (int) $customer->getKey(),
+                            $packageNumber,
+                        );
+                        if ($packagePrice !== null) {
+                            $line['unit_price'] = round(
+                                $packagePrice / max(0.001, (float) $unit['conversion_factor']),
+                                3,
+                            );
+                            $line['line_subtotal'] = round($line['unit_price'] * $quantity, 3);
+                            $line['line_total'] = $line['line_subtotal'];
+                        }
                     }
                 }
             }
