@@ -9,7 +9,7 @@ namespace App\Services\Arkan;
  */
 final class ArkanReadinessFingerprint
 {
-    private const FIELDS = ['mode', 'host', 'port', 'database', 'username', 'trust_server_certificate', 'connector_url'];
+    private const FIELDS = ['mode', 'host', 'port', 'database', 'username', 'trust_server_certificate', 'connector_url', 'endpoint'];
 
     /** @param  array<string,mixed>  $settings */
     public static function of(array $settings): string
@@ -21,8 +21,8 @@ final class ArkanReadinessFingerprint
         }
 
         // Password rotation must also invalidate readiness without exposing it.
-        $password = (string) ($settings['password'] ?? '');
-        $material['credential_digest'] = $password === '' ? null : hash('sha256', 'arkan-cred:'.$password);
+        $credential = (string) ($settings['password'] ?? '').'|'.(string) ($settings['token'] ?? '');
+        $material['credential_digest'] = $credential === '|' ? null : hash('sha256', 'arkan-cred:'.$credential);
 
         return hash('sha256', (string) json_encode($material, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }

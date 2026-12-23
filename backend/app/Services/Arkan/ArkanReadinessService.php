@@ -66,6 +66,11 @@ final class ArkanReadinessService
         $queueDriver = (string) config('queue.default', 'sync');
         $redisRetry = (int) config('queue.connections.redis.retry_after', 0);
 
+        // #4454 W05: readiness recorded for different connection settings or
+        // credentials is stale and must never unlock anything (fail-closed).
+        $recordedFingerprint = isset($healthState['settings_fingerprint']) ? (string) $healthState['settings_fingerprint'] : null;
+        $readinessStale = $healthState !== [] && ArkanReadinessFingerprint::isStale($recordedFingerprint, $connection);
+
         $liveDetails = [
             'attempted' => false,
             'healthy' => false,
@@ -74,16 +79,19 @@ final class ArkanReadinessService
             'permissions' => ['select_catalog' => null, 'view_definition' => null, 'read_only_recommended' => null],
             'tables' => ['available' => [], 'missing' => []],
             'stock_view' => ['exists' => null, 'columns' => [], 'missing_columns' => []],
-            'error_code' => null,
+            'error_code' => $readinessStale ? 'stale_readiness_settings_changed' : null,
+            'error_category' => $healthState['last_error_category'] ?? null,
+            'error_detail' => $healthState['last_error_detail'] ?? null,
             'error_message' => null,
             'remediation' => null,
         ];
 
         if ($runLiveProbe) {
             $liveDetails = $this->executeLiveDiagnostics($connection, $mode, $hasCredentials, $drivers);
-            $this->persistHealthState($env, $mode, $liveDetails);
+            $this->persistHealthState($env, $mode, $liveDetails, ArkanReadinessFingerprint::of($connection));
             $healthState = $this->readHealthState($env);
-        } elseif (($healthState['healthy'] ?? false) === true) {
+            $readinessStale = false;
+        } elseif (($healthState['healthy'] ?? false) === true && ! $readinessStale) {
             $liveDetails['healthy'] = true;
             $liveDetails['latency_ms'] = $healthState['latency_ms'] ?? null;
             $liveDetails['database'] = $healthState['database'] ?? null;
@@ -116,6 +124,16 @@ final class ArkanReadinessService
             || ($queueDriver === 'database' && Schema::hasTable('jobs'))
             || $sharedCronApproved;
 
+        $heartbeatAt = is_string($schedulerState['last_heartbeat_at'] ?? null) ? strtotime($schedulerState['last_heartbeat_at']) : false;
+        $executionPolicy = ArkanCronFallbackPolicy::decide([
+            'queue_connection' => $queueDriver,
+            'cache_store' => (string) config('cache.default', 'file'),
+            'jobs_table' => Schema::hasTable('jobs'),
+            'cache_locks_table' => Schema::hasTable('cache_locks'),
+            'last_heartbeat_age_seconds' => $heartbeatAt === false ? null : max(0, time() - $heartbeatAt),
+        ]);
+        $driverInventory = ArkanOdbcDriverInventory::detect();
+
         $checks = [
             'php_drivers' => [
                 'passed' => $mode === 'connector_api' ? ($drivers['curl'] && $drivers['openssl'] && $drivers['bcmath']) : ($drivers['pdo_sqlsrv'] && $drivers['openssl'] && $drivers['bcmath']),
@@ -135,6 +153,7 @@ final class ArkanReadinessService
                 'passed' => $connectionOk,
                 'latency_ms' => $liveDetails['latency_ms'],
                 'error_code' => $liveDetails['error_code'],
+                'error_category' => $liveDetails['error_category'] ?? null,
                 'message' => $connectionOk
                     ? __('arkan_integration.check_connected', ['ms' => $liveDetails['latency_ms'] ?? 0])
                     : ($liveDetails['error_message'] ?? __('arkan_integration.check_not_tested')),
@@ -166,6 +185,8 @@ final class ArkanReadinessService
                     'driver' => $queueDriver,
                     'redis_retry_after' => $redisRetry,
                     'shared_hosting_cron_fallback' => $sharedCronApproved,
+                    'execution_mode' => $executionPolicy['mode'],
+                    'atomic_lock_store' => $executionPolicy['atomic_lock_store'],
                 ],
             ],
             'scheduler_heartbeat' => [
@@ -188,6 +209,14 @@ final class ArkanReadinessService
             'score' => $passedCount,
             'total_checks' => count($checks),
             'checks' => $checks,
+            'readiness_stale' => $readinessStale,
+            'connection_diagnosis' => [
+                'category' => $liveDetails['error_category'] ?? null,
+                'detail' => $liveDetails['error_detail'] ?? null,
+                'last_checked_at' => $healthState['last_checked_at'] ?? null,
+                'driver_inventory' => $driverInventory,
+                'execution_policy' => $executionPolicy,
+            ],
         ];
     }
 
@@ -207,12 +236,15 @@ final class ArkanReadinessService
             'tables' => ['available' => [], 'missing' => self::REQUIRED_TABLES],
             'stock_view' => ['exists' => false, 'columns' => [], 'missing_columns' => self::STOCK_VIEW_COLUMNS],
             'error_code' => null,
+            'error_category' => null,
+            'error_detail' => null,
             'error_message' => null,
             'remediation' => null,
         ];
 
         if (! $hasCredentials) {
             $result['error_code'] = 'missing_credentials';
+            $result['error_category'] = ArkanConnectionFailureClassifier::CONFIGURATION;
             $result['error_message'] = __('arkan_integration.err_missing_credentials');
             $result['remediation'] = __('arkan_integration.rem_missing_credentials');
 
@@ -221,6 +253,7 @@ final class ArkanReadinessService
 
         if ($mode === 'direct_sql' && ! $drivers['pdo_sqlsrv']) {
             $result['error_code'] = 'missing_pdo_sqlsrv';
+            $result['error_category'] = ArkanConnectionFailureClassifier::PHP_DRIVER_MISSING;
             $result['error_message'] = __('arkan_integration.err_missing_pdo_sqlsrv');
             $result['remediation'] = __('arkan_integration.rem_use_https_connector');
 
@@ -238,6 +271,7 @@ final class ArkanReadinessService
                 $result['latency_ms'] = $latencyMs;
                 $result['database'] = $dbName;
                 $result['error_code'] = 'database_identity_mismatch';
+                $result['error_category'] = ArkanConnectionFailureClassifier::SCHEMA;
                 $result['error_message'] = __('arkan_integration.err_database_mismatch', ['db' => $dbName ?: 'unknown']);
                 $result['remediation'] = __('arkan_integration.rem_database_foodex');
 
@@ -271,8 +305,11 @@ final class ArkanReadinessService
             return $result;
         } catch (Throwable $e) {
             $result['latency_ms'] = (int) round((hrtime(true) - $start) / 1_000_000);
-            [$code, $msg, $fix] = $this->classifyFailure($e, $mode);
+            $diagnosis = ArkanConnectionFailureClassifier::classify($e->getMessage(), null, $this->knownSecrets($connection));
+            [$code, $msg, $fix] = $this->classifyFailure($e, $mode, $diagnosis);
             $result['error_code'] = $code;
+            $result['error_category'] = $diagnosis['category'];
+            $result['error_detail'] = $diagnosis['detail'];
             $result['error_message'] = $msg;
             $result['remediation'] = $fix;
 
@@ -280,11 +317,42 @@ final class ArkanReadinessService
         }
     }
 
-    /** @return array{0:string,1:string,2:string} */
-    private function classifyFailure(Throwable $e, string $mode): array
+    /**
+     * @param  array<string,mixed>  $connection
+     * @return list<string>
+     */
+    private function knownSecrets(array $connection): array
+    {
+        $secrets = [];
+        foreach (['password', 'token', 'username', 'host', 'endpoint'] as $key) {
+            $value = trim((string) ($connection[$key] ?? ''));
+            if ($value !== '') {
+                $secrets[] = $value;
+            }
+        }
+
+        return $secrets;
+    }
+
+    /**
+     * @param  array{category:string,message_ar:string,message_en:string,remediation_ar:string,remediation_en:string}  $diagnosis
+     * @return array{0:string,1:string,2:string}
+     */
+    private function classifyFailure(Throwable $e, string $mode, array $diagnosis): array
     {
         $raw = strtolower($e->getMessage());
+        $arabic = str_starts_with((string) app()->getLocale(), 'ar');
+        $classified = static fn (string $code): array => [
+            $code,
+            $arabic ? $diagnosis['message_ar'] : $diagnosis['message_en'],
+            $arabic ? $diagnosis['remediation_ar'] : $diagnosis['remediation_en'],
+        ];
 
+        // #4454 W01/W03: a missing Microsoft ODBC driver is a host dependency,
+        // never a credential or network problem.
+        if ($diagnosis['category'] === ArkanConnectionFailureClassifier::ODBC_DRIVER_MISSING) {
+            return $classified('missing_ms_odbc_driver');
+        }
         if (str_contains($raw, 'pdo_sqlsrv') || str_contains($raw, 'could not find driver')) {
             return [
                 'missing_pdo_sqlsrv',
@@ -299,12 +367,21 @@ final class ArkanReadinessService
                 __('arkan_integration.rem_tls_trust_or_cert'),
             ];
         }
+        if ($diagnosis['category'] === ArkanConnectionFailureClassifier::DNS) {
+            return $classified('dns_resolution_failed');
+        }
         if (str_contains($raw, 'login failed') || str_contains($raw, '18456')) {
             return [
                 'sql_auth_failed',
                 __('arkan_integration.err_auth_failed'),
                 __('arkan_integration.rem_auth_credentials'),
             ];
+        }
+        if ($diagnosis['category'] === ArkanConnectionFailureClassifier::PERMISSION) {
+            return $classified('sql_permission_denied');
+        }
+        if ($diagnosis['category'] === ArkanConnectionFailureClassifier::SCHEMA) {
+            return $classified('source_schema_missing');
         }
         if (str_contains($raw, 'timeout') || str_contains($raw, 'timed out') || str_contains($raw, 'could not connect') || str_contains($raw, 'connection refused') || str_contains($raw, 'tcp provider')) {
             return [
@@ -356,7 +433,7 @@ final class ArkanReadinessService
     }
 
     /** @param array<string,mixed> $details */
-    private function persistHealthState(string $env, string $mode, array $details): void
+    private function persistHealthState(string $env, string $mode, array $details, string $fingerprint): void
     {
         if (! Schema::hasTable('arkan_convergence_state')) {
             return;
@@ -378,6 +455,9 @@ final class ArkanReadinessService
             'last_checked_at' => $now,
             'last_success_at' => ($details['healthy'] ?? false) ? $now : ($prior['last_success_at'] ?? null),
             'last_error_code' => $details['error_code'] ?? null,
+            'last_error_category' => $details['error_category'] ?? null,
+            'last_error_detail' => $details['error_detail'] ?? null,
+            'settings_fingerprint' => $fingerprint,
         ];
 
         $convergence->save('connection.health.'.$env, $next);
