@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Arkan\ArkanDirectSqlSource;
 use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanOperationalAccess;
 use App\Services\Arkan\ArkanPreviewStage;
 use App\Services\Arkan\ArkanSourceCatalog;
 use App\Services\Arkan\ArkanStockPreview;
@@ -151,6 +152,9 @@ final class ArkanPreviewController extends Controller
         $this->guard($r);
         $tables = array_merge(ArkanSourceCatalog::tables(), ['wh_ItemStockOnHand']);
         $v = $r->validate(['environment' => 'required|in:local,production', 'table' => 'required|in:'.implode(',', $tables)]);
+        if (! app()->environment('local')) {
+            abort_unless($v['environment'] === 'production' && app(ArkanOperationalAccess::class)->canRead(), 403);
+        }
         if ($r->has('save_export_setting')) {
             DB::table('arkan_convergence_settings')->updateOrInsert(['environment' => $v['environment']], ['customer_export' => $r->boolean('customer_export'), 'changed_by' => $r->user()->id, 'updated_at' => now()]);
 

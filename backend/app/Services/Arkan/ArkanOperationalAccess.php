@@ -18,8 +18,7 @@ final class ArkanOperationalAccess
             return Schema::hasTable('arkan_convergence_state') && (app(ArkanConvergence::class)->state('operational.control')['enabled'] ?? false);
         }
 
-        if (! config('arkan.allow_real_source_trials', false)
-            || ! config('arkan.allow_operational_reads', false)
+        if (! config('arkan.allow_operational_reads', false)
             || ! Schema::hasTable('arkan_convergence_state')) {
             return false;
         }
@@ -28,7 +27,11 @@ final class ArkanOperationalAccess
 
         return $settings['enabled']
             && $settings['environment'] === 'production'
-            && $settings['connection']['mode'] === 'direct_sql';
+            && $settings['connection']['mode'] === 'direct_sql'
+            && $settings['connection']['host'] !== ''
+            && $settings['connection']['username'] !== ''
+            && $settings['connection']['password_configured']
+            && strcasecmp($settings['connection']['database'], 'Foodex') === 0;
     }
 
     public function assertRead(): void

@@ -10,8 +10,14 @@ final class ArkanStockPreview
 {
     public function run(string $environment): array
     {
-        if (! app()->environment('local') || ! in_array($environment, ['local', 'production'], true)) {
-            throw new RuntimeException('Local preview only');
+        if (! in_array($environment, ['local', 'production'], true)) {
+            throw new RuntimeException('Invalid preview scope');
+        }
+        if (! app()->environment('local')) {
+            if ($environment !== 'production') {
+                throw new RuntimeException('Invalid production preview scope');
+            }
+            app(ArkanOperationalAccess::class)->assertRead();
         }
         $lock = Cache::lock('arkan.stock.preview.'.$environment, 120);
         if (! $lock->get()) {

@@ -1,8 +1,8 @@
 <?php
 
 return [
-    // Explicit permission for ongoing read-only source staging; disabled on fresh installs.
-    'allow_operational_reads' => env('ARKAN_OPERATIONAL_READS_APPROVED', false),
+    // Enabled production direct-SQL profile authorizes read-only staging; fresh installs have no enabled profile.
+    'allow_operational_reads' => env('ARKAN_OPERATIONAL_READS_APPROVED', true),
     // Real-source trials require explicit operator authorization after P0–P3 completion.
     // This is not a feature toggle for the native FOODEX platform.
     'allow_real_source_trials' => env('ARKAN_REAL_SOURCE_TRIALS_APPROVED', false),

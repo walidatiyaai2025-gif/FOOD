@@ -11,7 +11,10 @@ final class ArkanPreviewStage
     public function run(string $environment, string $table, int $maxPages = 10): array
     {
         if (! app()->environment('local')) {
-            throw new RuntimeException('Local preview only');
+            if ($environment !== 'production') {
+                throw new RuntimeException('Invalid production preview scope');
+            }
+            app(ArkanOperationalAccess::class)->assertRead();
         }
         if (! in_array($environment, ['local', 'production'], true) || $maxPages < 1 || $maxPages > 100) {
             throw new RuntimeException('Invalid preview scope');
