@@ -431,6 +431,14 @@ if (app()->environment('local')) {
 }
 
 $arkanReadAllowed = fn () => app(ArkanOperationalAccess::class)->canRead();
+Artisan::command('foodex:arkan-production-customer-outbox', function (ArkanConvergence $engine): int {
+    $this->line(json_encode($engine->scanNativeCustomers(), JSON_THROW_ON_ERROR));
+
+    return 0;
+});
+Schedule::command('foodex:arkan-production-customer-outbox')->everyMinute()->runInBackground()->withoutOverlapping(2)
+    ->when(fn () => ! app()->environment('local') && app(ArkanOperationalAccess::class)->canRead());
+
 // Native production writes remain gated separately from read-only staging.
 Artisan::command('foodex:arkan-production-materialize', function (ArkanOperationalSync $sync, ArkanConvergence $state): int {
     app(ArkanOperationalAccess::class)->assertMaterialization();

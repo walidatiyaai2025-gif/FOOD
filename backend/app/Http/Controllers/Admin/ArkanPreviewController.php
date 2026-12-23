@@ -21,14 +21,14 @@ final class ArkanPreviewController extends Controller
     {
         $u = $r->user();
         abort_unless($u instanceof User && $u->is_active && $u->hasRole('SUPER_ADMIN'), 403);
+        if (! app()->environment('local')) {
+            abort_unless(app(ArkanOperationalAccess::class)->canRead(), 403);
+        }
     }
 
     public function index(Request $r)
     {
         $this->guard($r);
-        if (! app()->environment('local')) {
-            abort_unless(app(ArkanOperationalAccess::class)->canRead(), 403);
-        }
         $tables = array_merge(ArkanSourceCatalog::tables(), ['wh_ItemStockOnHand']);
         $v = $r->validate(['environment' => 'sometimes|in:local,production', 'table' => 'sometimes|in:'.implode(',', $tables)]);
         $environment = $v['environment'] ?? 'production';

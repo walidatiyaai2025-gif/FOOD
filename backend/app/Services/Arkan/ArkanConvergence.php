@@ -9,7 +9,7 @@ final class ArkanConvergence
 {
     public function enqueue(int $customerId): void
     {
-        if (! app()->environment('local')) {
+        if (! app()->environment('local') && ! app(ArkanOperationalAccess::class)->canRead()) {
             return;
         }
         if (! DB::table('customers')->where('id', $customerId)->where('type', 'b2b')->exists()) {
@@ -50,8 +50,8 @@ final class ArkanConvergence
 
     public function scanNativeCustomers(): array
     {
-        if (! app()->environment('local')) {
-            throw new \RuntimeException('Local only');
+        if (! app()->environment('local') && ! app(ArkanOperationalAccess::class)->canRead()) {
+            return ['disabled' => true, 'enqueued' => 0, 'writer_ready' => false];
         }
         $scope = 'customer.outbox.scan';
         $s = $this->state($scope);
