@@ -16,6 +16,55 @@ final class ArkanOrderDispatchGuard
 {
     public function isHistoricalImported(Order $order): bool
     {
+        return isset($this->historicalImportedIds([$order])[(int) $order->getKey()]);
+    }
+
+    /** @param list<Order> $orders
+     * @return array<int, bool>
+     */
+    public function historicalImportedIds(array $orders): array
+    {
+        $historical = [];
+        $candidates = [];
+        foreach ($orders as $order) {
+            $decision = $this->snapshotDecision($order);
+            $id = (int) $order->getKey();
+            if ($decision === true) {
+                $historical[$id] = true;
+            } elseif ($decision === null) {
+                $candidates[] = $id;
+            }
+        }
+
+        if ($candidates === []) {
+            return $historical;
+        }
+
+        if (Schema::hasTable('order_status_history')) {
+            foreach (DB::table('order_status_history')->whereIn('order_id', $candidates)
+                ->where('note', 'legacy_foodex_import')->pluck('order_id') as $id) {
+                $historical[(int) $id] = true;
+            }
+        }
+
+        foreach (['legacy_import_mappings', 'arkan_import_links'] as $table) {
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+            foreach (DB::table($table)
+                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                ->where('source_table', 'wh_TransHeader')
+                ->where('target_table', 'orders')
+                ->whereIn('target_id', $candidates)->pluck('target_id') as $id) {
+                $historical[(int) $id] = true;
+            }
+        }
+
+        return $historical;
+    }
+
+    private function snapshotDecision(Order $order): ?bool
+    {
         $rawSnapshot = $order->pricing_snapshot;
         $snapshot = is_array($rawSnapshot) ? $rawSnapshot : [];
 
@@ -34,29 +83,7 @@ final class ArkanOrderDispatchGuard
             return true;
         }
 
-        if (Schema::hasTable('order_status_history')
-            && DB::table('order_status_history')
-                ->where('order_id', $order->getKey())
-                ->where('note', 'legacy_foodex_import')
-                ->exists()) {
-            return true;
-        }
-
-        foreach (['legacy_import_mappings', 'arkan_import_links'] as $table) {
-            if (! Schema::hasTable($table)) {
-                continue;
-            }
-            if (DB::table($table)
-                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
-                ->where('source_table', 'wh_TransHeader')
-                ->where('target_table', 'orders')
-                ->where('target_id', $order->getKey())
-                ->exists()) {
-                return true;
-            }
-        }
-
-        return false;
+        return null;
     }
 
     public function isAnyImported(Order $order): bool
