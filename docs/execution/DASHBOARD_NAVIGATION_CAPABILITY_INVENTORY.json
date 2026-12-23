@@ -2124,6 +2124,7 @@
       "reason": "JSON/data transport, auth bootstrap, validation guard, or file/report response owned by a visible parent surface; these are intentionally not independent navigation destinations.",
       "routes": [
         "admin.app-preview.targets",
+        "admin.arkan-integration.diagnostic-report",
         "admin.assistant.bootstrap",
         "admin.assistant.conversations.index",
         "admin.assistant.conversations.messages.index",

@@ -113,6 +113,9 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 <a href="{{ route('admin.settings.index') }}" class="arkan-mini">{{ __('arkan_integration.back') }}</a>
 <h1 style="margin:4px 0">{{ __('arkan_integration.title') }}</h1>
 <p class="arkan-mini" style="margin:0">{{ __('arkan_integration.b2b_van_rule') }}</p>
+@if($state['connection']['mode'] === 'direct_sql')
+<p class="arkan-mini">{{ __('arkan_integration.host') }}: {{ $state['connection']['host'] }}</p>
+@endif
 </div>
 <div class="arkan-actions">
 <span class="arkan-badge ok">{{ __('arkan_integration.read_only_badge') }}</span>
