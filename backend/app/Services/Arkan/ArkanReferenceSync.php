@@ -7,6 +7,15 @@ use Illuminate\Support\Facades\DB;
 
 final class ArkanReferenceSync
 {
+    /**
+     * A previous full snapshot must not authorize materialization when rows were
+     * deleted at the source or a resumed scan contains a stale extra identity.
+     */
+    public static function isCompleteSnapshot(int $sourceCount, int $scannedCount, int $stagedCount): bool
+    {
+        return $sourceCount >= 0 && $scannedCount === $sourceCount && $stagedCount === $sourceCount;
+    }
+
     public function run(array $tables): array
     {
         app(ArkanOperationalAccess::class)->assertRead();
@@ -23,11 +32,19 @@ final class ArkanReferenceSync
             }
             try {
                 $changed = 0;
-                $count = $source->streamSnapshot($settings->connection('production'), $table, function ($rows, $key) use ($table, &$changed) {
-                    $ids = array_map(fn ($r) => (int) $r[$key], $rows);
-                    if (in_array(0, $ids, true) || count(array_unique($ids)) !== count($ids)) {
-                        throw new \RuntimeException('Invalid source identity');
+                $scanned = 0;
+                $lastSeenId = 0;
+                $count = $source->streamSnapshot($settings->connection('production'), $table, function ($rows, $key) use ($table, &$changed, &$scanned, &$lastSeenId) {
+                    $ids = [];
+                    foreach ($rows as $r) {
+                        $id = filter_var($r[$key] ?? null, FILTER_VALIDATE_INT);
+                        if ($id === false || $id <= $lastSeenId) {
+                            throw new \RuntimeException('Invalid source snapshot order or identity');
+                        }
+                        $lastSeenId = $id;
+                        $ids[] = $id;
                     }
+                    $scanned += count($ids);
                     $prior = DB::table('arkan_preview_rows')->where('environment', 'production')->where('source_table', $table)->whereIn('source_id', $ids)->pluck('payload', 'source_id')->all();
                     $batch = [];
                     $changedRows = [];
@@ -51,10 +68,18 @@ final class ArkanReferenceSync
                     $changed += count($batch);
                 });
                 $staged = DB::table('arkan_preview_rows')->where('environment', 'production')->where('source_table', $table)->count();
-                $result[$table] = ['source_count' => $count, 'staged_count' => $staged, 'changed' => $changed, 'missing_or_deleted' => max(0, $staged - $count), 'last_success' => now()->toIso8601String()];
+                $complete = self::isCompleteSnapshot($count, $scanned, $staged);
+                $result[$table] = ['source_count' => $count, 'scanned_count' => $scanned, 'staged_count' => $staged, 'changed' => $changed, 'complete' => $complete, 'missing_or_deleted' => max(0, $staged - $count), 'last_success' => now()->toIso8601String()];
                 $state->save('reference.'.$table, $result[$table]);
-                if (in_array($table, ['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'], true) && $staged >= $count) {
-                    $state->save('operational.snapshot.'.$table, ['complete_at' => now()->toIso8601String(), 'source_count' => $count]);
+                if (in_array($table, ['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'], true)) {
+                    // Explicitly revoke a prior completion marker on a mismatched
+                    // or stale snapshot; never treat stored extras as source rows.
+                    $state->save('operational.snapshot.'.$table, [
+                        'complete_at' => $complete ? now()->toIso8601String() : null,
+                        'source_count' => $count,
+                        'scanned_count' => $scanned,
+                        'staged_count' => $staged,
+                    ]);
                 }
             } catch (\Throwable $e) {
                 $state->failure('reference.'.$table, $e);
