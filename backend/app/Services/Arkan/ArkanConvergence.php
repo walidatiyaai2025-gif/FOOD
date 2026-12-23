@@ -55,20 +55,27 @@ final class ArkanConvergence
         }
         $scope = 'customer.outbox.scan';
         $s = $this->state($scope);
-        $since = $s['since'] ?? now()->toDateTimeString();
+        // First run must include native customers registered before the scheduler
+        // started. Subsequent runs retain a five-minute overlap for commits that
+        // became visible during the previous scan. Outbox rows are idempotent.
+        $since = $s['since'] ?? null;
+        $nextSince = now()->subMinutes(5)->toDateTimeString();
         $n = 0;
-        DB::table('customers as c')->join('platform_customers as p', 'p.legacy_customer_id', '=', 'c.id')
-            ->where('c.type', 'b2b')->where('p.origin_channel', 'b2b')->where('p.registration_source', '!=', 'import')->where('c.created_at', '>=', $since)
+        $query = DB::table('customers as c')->join('platform_customers as p', 'p.legacy_customer_id', '=', 'c.id')
+            ->where('c.type', 'b2b')->where('p.origin_channel', 'b2b')->where('p.registration_source', '!=', 'import')
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('arkan_import_links as l')->where('l.source_system', 'foodex_sqlserver')->where('l.source_table', 'wh_Customers')->where('l.target_table', 'customers')->whereColumn('l.target_id', 'c.id'))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('legacy_import_mappings as l')->where('l.source_system', 'foodex_sqlserver')->where('l.source_table', 'wh_Customers')->where('l.target_table', 'customers')->whereColumn('l.target_id', 'c.id'))
-            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('arkan_customer_outbox as o')->where('o.environment', 'production')->whereColumn('o.customer_id', 'c.id'))
-            ->select('c.id')->chunkById(100, function ($rs) use (&$n) {
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('arkan_customer_outbox as o')->where('o.environment', 'production')->whereColumn('o.customer_id', 'c.id'));
+        if ($since !== null) {
+            $query->where('c.created_at', '>=', $since);
+        }
+        $query->select('c.id')->chunkById(100, function ($rs) use (&$n) {
                 foreach ($rs as $r) {
                     $this->enqueue((int) $r->id);
                     $n++;
                 }
             }, 'c.id', 'id');
-        $result = ['since' => $since, 'last_success' => now()->toIso8601String(), 'enqueued' => $n, 'writer_ready' => false];
+        $result = ['since' => $nextSince, 'previous_window_start' => $since, 'last_success' => now()->toIso8601String(), 'enqueued' => $n, 'writer_ready' => false];
         $this->save($scope, $result);
 
         return $result;
