@@ -120,9 +120,9 @@ final class ArkanReadinessService
                 ->where('scope', ArkanGateService::SCOPE)
                 ->value('state') ?: '{}'), true)['shared_hosting_cron_approved'] ?? false);
 
-        $queueOk = ($queueDriver === 'redis' && $redisRetry > 250)
-            || ($queueDriver === 'database' && Schema::hasTable('jobs'))
-            || $sharedCronApproved;
+        // #4454 W02: identical routing rule to ArkanSyncScheduleService::dispatchDue().
+        $queueRoute = ArkanCronFallbackPolicy::route($queueDriver, $redisRetry, $sharedCronApproved, Schema::hasTable('jobs'));
+        $queueOk = $queueRoute !== null;
 
         $heartbeatAt = is_string($schedulerState['last_heartbeat_at'] ?? null) ? strtotime($schedulerState['last_heartbeat_at']) : false;
         $executionPolicy = ArkanCronFallbackPolicy::decide([
@@ -185,6 +185,7 @@ final class ArkanReadinessService
                     'driver' => $queueDriver,
                     'redis_retry_after' => $redisRetry,
                     'shared_hosting_cron_fallback' => $sharedCronApproved,
+                    'dispatch_route' => $queueRoute,
                     'execution_mode' => $executionPolicy['mode'],
                     'atomic_lock_store' => $executionPolicy['atomic_lock_store'],
                 ],
