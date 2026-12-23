@@ -29,8 +29,10 @@ final class ArkanDatabaseDiscovery
             throw new RuntimeException('Invalid SQL Server connection configuration.');
         }
 
+        $trustCert = (bool) ($connection['trust_server_certificate'] ?? false);
+        $trustFlag = $trustCert ? 'yes' : 'no';
         $pdo = new PDO(
-            "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate=yes;LoginTimeout=5",
+            "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate={$trustFlag};LoginTimeout=5",
             (string) ($connection['username'] ?? ''),
             (string) ($connection['password'] ?? ''),
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::SQLSRV_ATTR_QUERY_TIMEOUT => 8],

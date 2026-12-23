@@ -226,6 +226,8 @@ test('published 128-130 catch-up accepts only the exact verified frozen ledger e
     });
   }
   assert.doesNotThrow(() => assertAppendOnly(base, head));
+  const candidate131 = validationVersionForCandidate('1.0.131', head, base);
+  assert.equal(candidate131, '1.0.130');
   const altered = structuredClone(head);
   altered.releases[2].dashboard_update_sha256 = 'f'.repeat(64);
   assert.throws(() => assertAppendOnly(base, altered), /exactly one new version/);

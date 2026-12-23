@@ -23,6 +23,10 @@ final class ArkanOperationalAccess
             return false;
         }
 
+        if ((app(ArkanConvergence::class)->state('operational.control')['paused'] ?? false) === true) {
+            return false;
+        }
+
         $settings = app(ArkanIntegrationSettings::class)->snapshot();
 
         return $settings['enabled']
@@ -43,7 +47,10 @@ final class ArkanOperationalAccess
 
     public function canMaterialize(): bool
     {
-        return in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)
+        $allowedDriver = app()->runningUnitTests()
+            || in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
+
+        return $allowedDriver
             && (app()->environment('local') || (config('arkan.allow_native_materialization', false) && $this->canRead()));
     }
 

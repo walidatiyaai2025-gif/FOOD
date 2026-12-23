@@ -19,6 +19,7 @@ use App\Models\OrderVanAssignment;
 use App\Models\Payment;
 use App\Models\User;
 use App\Services\AdminOrderManagementService;
+use App\Services\Arkan\ArkanOrderDispatchGuard;
 use App\Services\AuditLogger;
 use App\Services\B2bAccountLedgerService;
 use App\Services\CustomerServiceTeamManager;
@@ -3222,6 +3223,10 @@ final class OrderOperationsController extends Controller
 
     private function orderCanBeDispatched(Order $order): bool
     {
+        if (app(ArkanOrderDispatchGuard::class)->isHistoricalImported($order)) {
+            return false;
+        }
+
         return in_array(
             strtolower((string) $order->status),
             ['pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'failed'],

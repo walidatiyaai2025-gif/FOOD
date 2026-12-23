@@ -366,12 +366,29 @@ Artisan::command(
 
 require __DIR__.'/legacy_import.php';
 
-if (app()->environment('local')) {
-    Artisan::command('foodex:arkan-representative-drivers', function (ArkanRepresentativeDriverProjection $sync): int {
-        $this->line(json_encode($sync->synchronize(), JSON_THROW_ON_ERROR));
+Artisan::command('foodex:arkan-representative-drivers', function (ArkanRepresentativeDriverProjection $sync): int {
+    $this->line(json_encode($sync->synchronize(), JSON_THROW_ON_ERROR));
 
-        return 0;
-    })->purpose('Provision pending native driver accounts without fabricated telephone numbers.');
+    return 0;
+})->purpose('Provision pending native driver accounts without fabricated telephone numbers.');
+
+Artisan::command('foodex:arkan-operational-retry {--errors} {--review}', function (ArkanOperationalSync $sync): int {
+    $statuses = [];
+    if ($this->option('errors')) {
+        $statuses[] = 'error';
+    }
+    if ($this->option('review')) {
+        $statuses[] = 'review';
+    }
+    if ($statuses === []) {
+        $statuses = ['error', 'review'];
+    }
+    $this->line(json_encode(['retried' => $sync->retryJobs($statuses)], JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Re-queue failed or review Arkan operational jobs cleanly.');
+
+if (app()->environment('local')) {
 
     Artisan::command('foodex:arkan-operational {--seed} {--seed-history} {--enable} {--disable} {--status} {--retry-errors} {--retry-review} {--limit=100} {--drain} {--partition=0} {--partitions=1}', function (ArkanOperationalSync $sync, ArkanConvergence $state): int {
         if ($this->option('disable')) {
@@ -482,8 +499,8 @@ Schedule::command('foodex:arkan-preview-customers')->{$arkanFrequency}()->runInB
 Schedule::command('foodex:arkan-preview-delta')->{$arkanFrequency}()->runInBackground()->withoutOverlapping(2)->when($arkanReadAllowed);
 
 Artisan::command('foodex:arkan-reference {--accounting} {--history}', function (ArkanReferenceSync $sync): int {
-    $tables = $this->option('history') ? ['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'] : ($this->option('accounting') ? ['wh_PrTransDtls', 'gl_TempEntryHeader', 'gl_TempEntryDetails'] : ['wh_Items', 'wh_CustomerItemsPrice', 'wh_ItemBarCodes', 'wh_SalesReps', 'wh_Stores', 'wh_PriceTypes', 'wh_PrTransTypes', 'wh_TransTypes', 'gl_Currencys']);
-    $this->line(json_encode($sync->run($tables), JSON_PRETTY_PRINT));
+    $tables = $this->option('history') ? ['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'] : ($this->option('accounting') ? ['wh_PrTransDtls', 'gl_TempEntryHeader', 'gl_TempEntryDetails', 'gl_EntryHeader', 'gl_EntryDetails'] : ['wh_Items', 'wh_CustomerItemsPrice', 'wh_ItemBarCodes', 'wh_SalesReps', 'wh_Stores', 'wh_Cars', 'wh_PriceTypes', 'wh_PrTransTypes', 'wh_TransTypes', 'gl_Currencys']);
+    $this->line(json_encode($sync->run($tables, 45), JSON_PRETTY_PRINT));
 
     return 0;
 });
@@ -493,7 +510,7 @@ Schedule::command('foodex:arkan-reference --history')->dailyAt('01:00')->runInBa
 Artisan::command('foodex:arkan-bootstrap-history', function (ArkanReferenceSync $sync, ArkanConvergence $state): int {
     foreach (['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'] as $table) {
         if (! isset($state->state('operational.snapshot.'.$table)['complete_at'])) {
-            $result = $sync->run([$table]);
+            $result = $sync->run([$table], 45);
             $this->line(json_encode($result, JSON_THROW_ON_ERROR));
 
             return isset($result[$table]['error']) ? 1 : 0;

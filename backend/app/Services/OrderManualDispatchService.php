@@ -9,6 +9,7 @@ use App\Models\OrderVanAssignment;
 use App\Models\User;
 use App\Models\Van;
 use App\Models\VanAssignment;
+use App\Services\Arkan\ArkanOrderDispatchGuard;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -30,6 +31,7 @@ final class OrderManualDispatchService
         string $reason,
     ): OrderDispatchState {
         $reason = $this->reason($reason);
+        app(ArkanOrderDispatchGuard::class)->assertDispatchable($order);
         $this->actors->assertManualDispatchActor($order, FulfillmentActorPolicy::DRIVER);
 
         if (
@@ -113,6 +115,7 @@ final class OrderManualDispatchService
         Carbon|string|null $at = null,
     ): OrderDispatchState {
         $reason = $this->reason($reason);
+        app(ArkanOrderDispatchGuard::class)->assertDispatchable($order);
         $this->actors->assertManualDispatchActor($order, FulfillmentActorPolicy::VAN);
         $moment = $at instanceof Carbon ? $at : ($at === null ? now() : Carbon::parse($at));
 

@@ -54,11 +54,26 @@
             return;
         }
 
+        const reportTileDegraded = (reason, key) => {
+            if (!mapNode) return;
+            mapNode.dataset.tileStatus = reason;
+            const warnBox = find('tile-warning');
+            const warnMsg = find('tile-warning-message');
+            if (warnMsg && i18n[key]) warnMsg.textContent = i18n[key];
+            if (warnBox) warnBox.hidden = false;
+        };
+
         let map;
         let layer;
         try {
             map = L.map(mapNode,{zoomControl:true}).setView([26.8206,30.8025],6);
-            window.foodexAddMapTiles?.(map);
+            const tileLayer = window.foodexAddMapTiles?.(map, {
+                onUnavailable: () => reportTileDegraded('unconfigured', 'tilesUnavailable'),
+                onTileError: () => reportTileDegraded('error', 'tilesFailed'),
+            });
+            if (tileLayer && mapNode && !mapNode.dataset.tileStatus) {
+                mapNode.dataset.tileStatus = 'ready';
+            }
             layer = L.layerGroup().addTo(map);
         } catch (_) {
             map?.remove();

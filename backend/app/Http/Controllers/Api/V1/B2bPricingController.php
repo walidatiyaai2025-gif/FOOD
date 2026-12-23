@@ -7,7 +7,9 @@ use App\Http\Controllers\Controller;
 use App\Models\B2bAccount;
 use App\Models\B2bPriceRule;
 use App\Models\User;
+use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanManagedProductGuard;
+use App\Services\Arkan\ArkanPriceAuthority;
 use App\Services\AuditLogger;
 use App\Services\B2bPricingMode;
 use App\Services\CommercialPolicyService;
@@ -144,15 +146,43 @@ class B2bPricingController extends Controller
             ->where('stores.is_active', true)
             ->where('store_types.code', 'B2B');
 
+        $arkanSettings = app(ArkanIntegrationSettings::class)->snapshot();
+        $arkanPriceActive = config('arkan.allow_runtime_authority', false)
+            && $arkanSettings['enabled']
+            && $arkanSettings['products_enabled']
+            && $arkanSettings['price_authority_enabled'];
+
         if ($tiersEnabled) {
-            $query
-                ->join('b2b_price_rules', function ($join) use ($account, $storeId): void {
-                    $join->on('b2b_price_rules.product_id', '=', 'products.id')
-                        ->where('b2b_price_rules.store_id', '=', $storeId)
-                        ->where('b2b_price_rules.price_tier_id', '=', (int) $account->price_tier_id)
-                        ->where('b2b_price_rules.is_active', '=', true);
-                })
-                ->join('b2b_price_tiers', 'b2b_price_tiers.id', '=', 'b2b_price_rules.price_tier_id');
+            if ($arkanPriceActive) {
+                $query
+                    ->leftJoin('b2b_price_rules', function ($join) use ($account, $storeId): void {
+                        $join->on('b2b_price_rules.product_id', '=', 'products.id')
+                            ->where('b2b_price_rules.store_id', '=', $storeId)
+                            ->where('b2b_price_rules.price_tier_id', '=', (int) $account->price_tier_id)
+                            ->where('b2b_price_rules.is_active', '=', true);
+                    })
+                    ->leftJoin('b2b_price_tiers', 'b2b_price_tiers.id', '=', DB::raw((int) $account->price_tier_id))
+                    ->where(function ($scope): void {
+                        $scope->whereNotNull('b2b_price_rules.id')
+                            ->orWhereExists(function ($links): void {
+                                $links->selectRaw('1')
+                                    ->from('arkan_import_links')
+                                    ->where('source_system', 'foodex_sqlserver')
+                                    ->where('source_table', 'wh_Items')
+                                    ->where('target_table', 'products')
+                                    ->whereColumn('target_id', 'products.id');
+                            });
+                    });
+            } else {
+                $query
+                    ->join('b2b_price_rules', function ($join) use ($account, $storeId): void {
+                        $join->on('b2b_price_rules.product_id', '=', 'products.id')
+                            ->where('b2b_price_rules.store_id', '=', $storeId)
+                            ->where('b2b_price_rules.price_tier_id', '=', (int) $account->price_tier_id)
+                            ->where('b2b_price_rules.is_active', '=', true);
+                    })
+                    ->join('b2b_price_tiers', 'b2b_price_tiers.id', '=', 'b2b_price_rules.price_tier_id');
+            }
         }
 
         $columns = [
@@ -189,6 +219,25 @@ class B2bPricingController extends Controller
             ->values()
             ->all();
 
+        $sellingUnits = app(CommercialPolicyService::class)->sellingUnits($product);
+        if (app(ArkanPriceAuthority::class)->isAuthoritative($product)) {
+            $arkanAuthority = app(ArkanPriceAuthority::class);
+            foreach ($sellingUnits as &$unit) {
+                if (preg_match('/^PKG([1-5])$/i', (string) $unit['code'], $match) === 1) {
+                    $pkgPrice = $arkanAuthority->resolvePackagePrice(
+                        $product,
+                        $account->price_tier_id,
+                        (int) $customer->getKey(),
+                        (int) $match[1],
+                    );
+                    if ($pkgPrice !== null) {
+                        $unit['price'] = $pkgPrice;
+                    }
+                }
+            }
+            unset($unit);
+        }
+
         return response()->json([
             'id' => (int) $row->id,
             'sku' => (string) $row->sku,
@@ -213,7 +262,7 @@ class B2bPricingController extends Controller
             'pack_size' => $pricing['pack_size'],
             'case_size' => $pricing['case_size'],
             'pack_label' => $pricing['pack_label'],
-            'selling_units' => app(CommercialPolicyService::class)->sellingUnits($product),
+            'selling_units' => $sellingUnits,
             'price_tier' => $tiersEnabled ? (string) ($row->price_tier ?? '') : null,
             'pricing_tiers_enabled' => $tiersEnabled,
             ...$availability,
@@ -274,17 +323,47 @@ class B2bPricingController extends Controller
             ->when($categoryId !== null, fn ($query) => $query->where('products.category_id', $categoryId))
             ->when($brandId !== null, fn ($query) => $query->where('products.brand_id', $brandId));
 
-        if ($this->appCatalog->showInStockOnly($storeId)) {
+        $arkanSettings = app(ArkanIntegrationSettings::class)->snapshot();
+        $arkanPriceActive = config('arkan.allow_runtime_authority', false)
+            && $arkanSettings['enabled']
+            && $arkanSettings['products_enabled']
+            && $arkanSettings['price_authority_enabled'];
+        $arkanStockActive = config('arkan.allow_runtime_authority', false)
+            && $arkanSettings['enabled']
+            && $arkanSettings['products_enabled']
+            && $arkanSettings['stock_authority_enabled'];
+
+        $inStockOnly = $this->appCatalog->showInStockOnly($storeId);
+        if ($inStockOnly) {
             $this->appCatalog->restrictToAvailableStock($query, $storeId);
         }
 
         if ($tiersEnabled) {
-            $query->join('b2b_price_rules', function ($join) use ($account, $storeId): void {
-                $join->on('b2b_price_rules.product_id', '=', 'products.id')
-                    ->where('b2b_price_rules.store_id', '=', $storeId)
-                    ->where('b2b_price_rules.price_tier_id', '=', (int) $account->price_tier_id)
-                    ->where('b2b_price_rules.is_active', '=', true);
-            });
+            if ($arkanPriceActive) {
+                $query->leftJoin('b2b_price_rules', function ($join) use ($account, $storeId): void {
+                    $join->on('b2b_price_rules.product_id', '=', 'products.id')
+                        ->where('b2b_price_rules.store_id', '=', $storeId)
+                        ->where('b2b_price_rules.price_tier_id', '=', (int) $account->price_tier_id)
+                        ->where('b2b_price_rules.is_active', '=', true);
+                })->where(function ($scope): void {
+                    $scope->whereNotNull('b2b_price_rules.id')
+                        ->orWhereExists(function ($links): void {
+                            $links->selectRaw('1')
+                                ->from('arkan_import_links')
+                                ->where('source_system', 'foodex_sqlserver')
+                                ->where('source_table', 'wh_Items')
+                                ->where('target_table', 'products')
+                                ->whereColumn('target_id', 'products.id');
+                        });
+                });
+            } else {
+                $query->join('b2b_price_rules', function ($join) use ($account, $storeId): void {
+                    $join->on('b2b_price_rules.product_id', '=', 'products.id')
+                        ->where('b2b_price_rules.store_id', '=', $storeId)
+                        ->where('b2b_price_rules.price_tier_id', '=', (int) $account->price_tier_id)
+                        ->where('b2b_price_rules.is_active', '=', true);
+                });
+            }
         }
 
         $baseRows = $query
@@ -316,10 +395,14 @@ class B2bPricingController extends Controller
         );
 
         $rows = $baseRows
-            ->map(function ($row) use ($resolved, $tiersEnabled): ?array {
+            ->map(function ($row) use ($resolved, $tiersEnabled, $inStockOnly, $arkanStockActive): ?array {
                 $key = ((int) $row->store_id).':'.((int) $row->id);
                 $pricing = $resolved[$key] ?? null;
                 if ($pricing === null) {
+                    return null;
+                }
+                $availability = $this->availability->forStoreProduct((int) $row->store_id, (int) $row->id);
+                if ($inStockOnly && $arkanStockActive && ! $availability['is_available']) {
                     return null;
                 }
 
@@ -347,7 +430,7 @@ class B2bPricingController extends Controller
                     'pack_label' => $pricing['pack_label'],
                     'pricing_tiers_enabled' => $tiersEnabled,
                     'image_url' => $this->assetUrl($row->primary_image_path),
-                    ...$this->availability->forStoreProduct((int) $row->store_id, (int) $row->id),
+                    ...$availability,
                 ];
             })
             ->filter()

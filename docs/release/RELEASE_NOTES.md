@@ -1,9 +1,9 @@
-# FOODEX 1.0.130 — Arkan operational integration — Release Notes
+# FOODEX 1.0.131 — Arkan production convergence & fleet map recovery — Release Notes
 
-## Release candidate — validation pending
-- Dashboard/backend: `1.0.130`; Customer, Driver and Van apps: `1.0.130+130`.
-- Adds read-side discovery and preview, resumable operational projections and reconciliation controls, with production materialization gated pending certification.
-- Adds pending-contact driver mapping for Arkan representatives and scoped driver phone login; source representatives without real phone numbers remain inactive.
-- Captures gated order-export intents without sending orders to Arkan. Customer export remains off by default. No source write is enabled by this build.
-- Retains the verified v1.0.129 dependency runtime during supported upgrades, without overwriting vendor, storage or environment settings.
-- Stock authority, full delivery lifecycle, source write contract and financial reconciliation require verification before production activation. The release is not accepted until exact-head checks and real ZIP installation/upgrade tests pass.
+## Production convergence release
+- Dashboard/backend: `1.0.131`; Customer, Driver and Van apps: `1.0.131+131`.
+- Completes Arkan products, packages (`PKG1..PKG5`), SKUs, barcodes, tiers (`wh_PriceTypes`), customer item pricing (`wh_CustomerItemsPrice`), warehouses (`wh_Stores` / `wh_Cars`), and live `wh_vw_ItemStock2Now` stock authority.
+- Completes B2B customer `CreditLimit` and `PriceID` sync, portable ledger reconciliation (`wh_TransHeader`, `wh_PrTrans`, `gl_*`, native `B2bAccountLedgerService`), and customer ledger comparison views.
+- Adds Arkan `TransType = 50` open sales order materialization, representative-to-driver contact/password verification workflow, historical imported order dispatch protection, and blocked outbound customer/order outbox guards.
+- Adds resumable snapshot checkpoints, retries, pause/resume Super Admin controls, scoped TLS `TrustServerCertificate` warning/opt-in, and centralized fleet map tile provider handling with graceful degradation.
+- Carries forward the verified v1.0.129 dependency runtime across supported v1.0.129 and v1.0.130 upgrades without overwriting vendor, storage, or environment files.

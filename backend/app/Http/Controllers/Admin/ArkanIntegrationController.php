@@ -4,7 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Arkan\ArkanConvergence;
 use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanOperationalAccess;
+use App\Services\Arkan\ArkanOperationalSync;
+use App\Services\Arkan\ArkanReferenceSync;
 use App\Services\Arkan\ArkanSourceFactory;
 use App\Services\Arkan\ArkanSyncCoordinator;
 use App\Services\Arkan\ArkanSyncScheduleService;
@@ -16,6 +20,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Throwable;
 
@@ -120,7 +125,7 @@ final class ArkanIntegrationController extends Controller
                     'history.sequence',
                     'history.observed_at',
                 ]),
-
+            'operationalControl' => $this->operationalSummary(),
         ]);
     }
 
@@ -137,6 +142,7 @@ final class ArkanIntegrationController extends Controller
             'password' => ['nullable', 'string', 'max:500'],
             'endpoint' => ['nullable', 'string', 'url', 'max:500'],
             'token' => ['nullable', 'string', 'max:500'],
+            'trust_server_certificate' => ['sometimes', 'boolean'],
             'enabled' => ['sometimes', 'boolean'],
             'customers_enabled' => ['sometimes', 'boolean'],
             'products_enabled' => ['sometimes', 'boolean'],
@@ -149,7 +155,7 @@ final class ArkanIntegrationController extends Controller
 
         $before = $this->settings->snapshot();
         // Settings may be preconfigured, but live reads/apply remain separately trial-gated.
-        foreach (['enabled', 'customers_enabled', 'products_enabled',
+        foreach (['enabled', 'trust_server_certificate', 'customers_enabled', 'products_enabled',
             'representatives_enabled', 'assignments_enabled',
             'price_authority_enabled', 'stock_authority_enabled'] as $toggle) {
             $input[$toggle] = $request->boolean($toggle);
@@ -281,6 +287,100 @@ final class ArkanIntegrationController extends Controller
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.sync_unavailable'));
         }
+    }
+
+    public function control(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['pause', 'resume', 'retry_errors', 'retry_review', 'bootstrap_step'])],
+        ]);
+
+        $action = (string) $data['action'];
+        $convergence = app(ArkanConvergence::class);
+
+        if ($action === 'pause' || $action === 'resume') {
+            $current = $convergence->state('operational.control');
+            $paused = $action === 'pause';
+            $convergence->save('operational.control', [
+                ...$current,
+                'enabled' => ! $paused,
+                'paused' => $paused,
+                'updated_by' => (int) $user->getKey(),
+                'updated_at' => now()->toIso8601String(),
+            ]);
+            $this->audit->record('arkan.operational.control.updated', $user, null, null, ['action' => $action, 'paused' => $paused], $request);
+
+            return redirect()->route('admin.arkan-integration.index')
+                ->with('arkan_status', __($paused ? 'arkan_integration.control_paused_msg' : 'arkan_integration.control_resumed_msg'));
+        }
+
+        if ($action === 'retry_errors' || $action === 'retry_review') {
+            $statuses = $action === 'retry_errors' ? ['error'] : ['review'];
+            $count = app(ArkanOperationalSync::class)->retryJobs($statuses);
+            $this->audit->record('arkan.operational.jobs.retried', $user, null, null, ['action' => $action, 'retried' => $count], $request);
+
+            return redirect()->route('admin.arkan-integration.index')
+                ->with('arkan_status', __('arkan_integration.control_retried_msg', ['count' => $count]));
+        }
+
+        if (! app()->environment('local')
+            && (! config('arkan.allow_real_source_trials', false) || ! app(ArkanOperationalAccess::class)->canRead())) {
+            return redirect()->route('admin.arkan-integration.index')
+                ->with('arkan_error', __('arkan_integration.sync_unavailable'));
+        }
+
+        try {
+            $result = app(ArkanReferenceSync::class)->run(['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'], 15);
+            $this->audit->record('arkan.operational.bootstrap_step', $user, null, null, ['tables' => array_keys($result)], $request);
+
+            return redirect()->route('admin.arkan-integration.index')
+                ->with('arkan_status', __('arkan_integration.control_bootstrap_msg'));
+        } catch (Throwable) {
+            return redirect()->route('admin.arkan-integration.index')
+                ->with('arkan_error', __('arkan_integration.connection_failed'));
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function operationalSummary(): array
+    {
+        $convergence = Schema::hasTable('arkan_convergence_state') ? app(ArkanConvergence::class) : null;
+        $control = $convergence ? $convergence->state('operational.control') : [];
+        $bootstrap = $convergence ? $convergence->state('operational.production_bootstrap') : [];
+        $currentStock = $convergence ? $convergence->state('current.stock') : [];
+
+        $jobCounts = Schema::hasTable('arkan_operational_jobs')
+            ? DB::table('arkan_operational_jobs')->select('status')->selectRaw('COUNT(*) as n')->groupBy('status')->pluck('n', 'status')->all()
+            : [];
+        $customerOutboxBlocked = Schema::hasTable('arkan_customer_outbox')
+            ? DB::table('arkan_customer_outbox')->where('status', 'blocked')->count()
+            : 0;
+        $orderOutboxBlocked = Schema::hasTable('arkan_order_outbox')
+            ? DB::table('arkan_order_outbox')->where('status', 'blocked')->count()
+            : 0;
+        $pendingDrivers = Schema::hasTable('legacy_import_mappings')
+            ? DB::table('legacy_import_mappings')
+                ->join('drivers', 'drivers.id', '=', 'legacy_import_mappings.target_id')
+                ->where('legacy_import_mappings.source_system', 'foodex_sqlserver')
+                ->where('legacy_import_mappings.source_table', 'wh_SalesReps')
+                ->where('legacy_import_mappings.target_table', 'drivers')
+                ->where('drivers.is_active', false)
+                ->count()
+            : 0;
+
+        return [
+            'paused' => (bool) ($control['paused'] ?? false),
+            'enabled' => (bool) ($control['enabled'] ?? false),
+            'bootstrap_complete_at' => $bootstrap['complete_at'] ?? null,
+            'current_stock_at' => $currentStock['last_success'] ?? null,
+            'jobs_pending' => (int) ($jobCounts['pending'] ?? 0),
+            'jobs_applied' => (int) ($jobCounts['applied'] ?? 0) + (int) ($jobCounts['unchanged'] ?? 0),
+            'jobs_review' => (int) ($jobCounts['review'] ?? 0),
+            'jobs_error' => (int) ($jobCounts['error'] ?? 0),
+            'outbox_blocked' => $customerOutboxBlocked + $orderOutboxBlocked,
+            'pending_drivers' => $pendingDrivers,
+        ];
     }
 
     private function authorizeSuperAdmin(Request $request): User

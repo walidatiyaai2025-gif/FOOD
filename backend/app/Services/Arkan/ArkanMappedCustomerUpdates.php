@@ -3,6 +3,7 @@
 namespace App\Services\Arkan;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class ArkanMappedCustomerUpdates
 {
@@ -20,7 +21,15 @@ final class ArkanMappedCustomerUpdates
             $name = $this->text($r['Name_En'] ?? null);
         }
 
-        return ['name' => $name, 'phone' => $this->text($r['Mobile'] ?? null) ?? $this->text($r['Phone1'] ?? null), 'email' => $this->text($r['email'] ?? null), 'address' => $this->text($r['Address'] ?? null), 'address2' => $this->text($r['Address2'] ?? null)];
+        $profile = ['name' => $name, 'phone' => $this->text($r['Mobile'] ?? null) ?? $this->text($r['Phone1'] ?? null), 'email' => $this->text($r['email'] ?? null), 'address' => $this->text($r['Address'] ?? null), 'address2' => $this->text($r['Address2'] ?? null)];
+        if (array_key_exists('CreditLimit', $r) && is_numeric($r['CreditLimit'])) {
+            $profile['credit_limit'] = round(max(0.0, (float) $r['CreditLimit']), 3);
+        }
+        if (array_key_exists('PriceID', $r) && is_numeric($r['PriceID'])) {
+            $profile['price_id'] = (int) $r['PriceID'] > 0 ? (string) (int) $r['PriceID'] : null;
+        }
+
+        return $profile;
     }
 
     public function apply(array $row): string
@@ -143,10 +152,82 @@ final class ArkanMappedCustomerUpdates
                     }
                 }
             }
+
+            $account = DB::table('b2b_accounts')
+                ->where('customer_id', $id)
+                ->where('b2b_customer_id', $native['b2b_customers']->id)
+                ->lockForUpdate()
+                ->first();
+            if ($account !== null) {
+                if (array_key_exists('credit_limit', $next)) {
+                    $desiredLimit = (float) $next['credit_limit'];
+                    $currentLimit = round((float) $account->credit_limit, 3);
+                    $baseLimit = array_key_exists('credit_limit', $old) ? round((float) $old['credit_limit'], 3) : null;
+                    if (abs($currentLimit - $desiredLimit) < 0.001) {
+                        $stateNext['credit_limit'] = $desiredLimit;
+                    } elseif (($baseLimit !== null && abs($currentLimit - $baseLimit) < 0.001)
+                        || ($baseLimit === null && abs($currentLimit) < 0.001)) {
+                        DB::table('b2b_accounts')->where('id', $account->id)->update([
+                            'credit_limit' => $desiredLimit,
+                            'updated_at' => now(),
+                        ]);
+                        $stateNext['credit_limit'] = $desiredLimit;
+                    } else {
+                        $conflicts[] = 'credit_limit';
+                    }
+                }
+                if (array_key_exists('price_id', $next)) {
+                    $priceIdKey = $next['price_id'];
+                    $desiredTierId = $priceIdKey === null ? null : $this->mappedTierId((string) $priceIdKey);
+                    if ($priceIdKey !== null && $desiredTierId === null) {
+                        $conflicts[] = 'price_tier_id';
+                    } else {
+                        $currentTierId = $account->price_tier_id === null ? null : (int) $account->price_tier_id;
+                        $baseTierId = array_key_exists('price_tier_id', $old)
+                            ? ($old['price_tier_id'] === null ? null : (int) $old['price_tier_id'])
+                            : null;
+                        if ($currentTierId === $desiredTierId) {
+                            $stateNext['price_tier_id'] = $desiredTierId;
+                        } elseif (($baseTierId !== null && $currentTierId === $baseTierId)
+                            || ($baseTierId === null && $currentTierId === null)) {
+                            DB::table('b2b_accounts')->where('id', $account->id)->update([
+                                'price_tier_id' => $desiredTierId,
+                                'updated_at' => now(),
+                            ]);
+                            $stateNext['price_tier_id'] = $desiredTierId;
+                        } else {
+                            $conflicts[] = 'price_tier_id';
+                        }
+                    }
+                }
+            }
             $stateNext['conflicts'] = $conflicts;
             $state->save($scope, $stateNext);
 
             return $conflicts ? 'conflict' : 'applied';
         }, 3);
+    }
+
+    private function mappedTierId(string $priceIdKey): ?int
+    {
+        foreach (['arkan_import_links', 'legacy_import_mappings'] as $table) {
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+            $query = DB::table($table)
+                ->where('source_system', 'foodex_sqlserver')
+                ->where('source_table', 'wh_PriceTypes')
+                ->where('source_key', $priceIdKey)
+                ->where('target_table', 'b2b_price_tiers');
+            if ($table === 'arkan_import_links') {
+                $query->where('scope_key', 'global');
+            }
+            $targetId = $query->value('target_id');
+            if ($targetId !== null) {
+                return (int) $targetId;
+            }
+        }
+
+        return null;
     }
 }

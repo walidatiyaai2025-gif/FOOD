@@ -102,6 +102,10 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <label>{{ __('arkan_integration.password') }}<input name="password" type="password" autocomplete="new-password" maxlength="500" value=""></label>
 <label>{{ __('arkan_integration.endpoint') }}<input name="endpoint" type="url" maxlength="500" value="{{ old('endpoint',$state['connection']['endpoint']) }}"></label>
 <label>{{ __('arkan_integration.token') }}<input name="token" type="password" autocomplete="new-password" maxlength="500" value=""></label>
+<label class="wide"><span><input type="checkbox" name="trust_server_certificate" value="1" @checked($state['connection']['trust_server_certificate'] ?? false)> {{ __('arkan_integration.trust_server_certificate') }}</span></label>
+@if($state['connection']['trust_server_certificate'] ?? false)
+<div class="arkan-notice wide" role="alert">{{ __('arkan_integration.trust_server_certificate_warning') }}</div>
+@endif
 <div class="wide"><h2>{{ __('arkan_integration.domains') }}</h2></div>
 <label class="wide"><span><input type="checkbox" name="customers_enabled" value="1" @checked($state['customers_enabled'])> {{ __('arkan_integration.enable_customers') }}</span></label>
 <label class="wide"><span><input type="checkbox" name="products_enabled" value="1" @checked($state['products_enabled'])> {{ __('arkan_integration.enable_products') }}</span></label>
@@ -115,6 +119,34 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <p class="wide">{{ __('arkan_integration.secret_help') }}</p>
 <div class="arkan-actions wide"><button type="submit" class="foodex-primary">{{ __('arkan_integration.save') }}</button></div>
 </form>
+</section>
+<section class="arkan-card" aria-labelledby="arkan-control-title">
+<h2 id="arkan-control-title">{{ __('arkan_integration.control_center_title') }}</h2>
+<p>{{ __('arkan_integration.control_center_desc') }}</p>
+<div class="arkan-kpis">
+<div><span>{{ __('arkan_integration.control_state') }}</span><strong>{{ ($operationalControl['paused'] ?? false) ? __('arkan_integration.control_paused') : __('arkan_integration.control_active') }}</strong></div>
+<div><span>{{ __('arkan_integration.jobs_pending') }}</span><strong>{{ $operationalControl['jobs_pending'] ?? 0 }}</strong></div>
+<div><span>{{ __('arkan_integration.jobs_applied') }}</span><strong>{{ $operationalControl['jobs_applied'] ?? 0 }}</strong></div>
+<div><span>{{ __('arkan_integration.jobs_review') }}</span><strong>{{ $operationalControl['jobs_review'] ?? 0 }}</strong></div>
+<div><span>{{ __('arkan_integration.jobs_error') }}</span><strong>{{ $operationalControl['jobs_error'] ?? 0 }}</strong></div>
+<div><span>{{ __('arkan_integration.outbox_blocked') }}</span><strong>{{ $operationalControl['outbox_blocked'] ?? 0 }}</strong></div>
+<div><span>{{ __('arkan_integration.pending_drivers') }}</span><strong>{{ $operationalControl['pending_drivers'] ?? 0 }}</strong></div>
+</div>
+<div class="arkan-actions" style="margin-top:10px">
+<form method="post" action="{{ route('admin.arkan-integration.control') }}">@csrf
+<input type="hidden" name="action" value="{{ ($operationalControl['paused'] ?? false) ? 'resume' : 'pause' }}">
+<button class="foodex-primary" type="submit">{{ ($operationalControl['paused'] ?? false) ? __('arkan_integration.control_resume_btn') : __('arkan_integration.control_pause_btn') }}</button>
+</form>
+<form method="post" action="{{ route('admin.arkan-integration.control') }}">@csrf
+<input type="hidden" name="action" value="retry_errors">
+<button class="foodex-primary" type="submit">{{ __('arkan_integration.control_retry_errors') }}</button>
+</form>
+<form method="post" action="{{ route('admin.arkan-integration.control') }}">@csrf
+<input type="hidden" name="action" value="retry_review">
+<button class="foodex-primary" type="submit">{{ __('arkan_integration.control_retry_review') }}</button>
+</form>
+<a class="arkan-tab" href="{{ route('admin.b2b.module', ['module' => 'drivers']) }}">{{ __('arkan_integration.manage_rep_drivers') }}</a>
+</div>
 </section>
 <section class="arkan-card" aria-labelledby="arkan-probe-title">
 <h2 id="arkan-probe-title">{{ __('arkan_integration.test') }}</h2>

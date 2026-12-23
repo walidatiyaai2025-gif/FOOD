@@ -54,7 +54,13 @@
             : ($trackingActor === 'van' ? __('admin.driver_live_tracking.vans') : __('admin.driver_live_tracking.drivers')),
         'entityId' => $trackingActor === 'van' ? __('admin.driver_live_tracking.van_id') : __('admin.driver_live_tracking.driver_id'),
         'route' => __('admin.driver_live_tracking.route'),
+        'tilesUnavailable' => __('admin.driver_live_tracking.tiles_unavailable'),
+        'tilesFailed' => __('admin.driver_live_tracking.tiles_failed'),
     ];
+    $configuredMapProvider = trim((string) config('foodex_maps.provider', ''));
+    $resolvedMapProvider = $configuredMapProvider !== ''
+        ? $configuredMapProvider
+        : (trim((string) config('foodex_maps.tile_url', '')) !== '' ? 'configured' : 'none');
 @endphp
 
 <div
@@ -223,10 +229,14 @@
                 </div>
             </div>
 
+            <div class="tracking-error" data-live-map="tile-warning" role="status" hidden>
+                <span data-live-map="tile-warning-message">{{ __('admin.driver_live_tracking.tiles_unavailable') }}</span>
+            </div>
+
             <div
                 class="driver-live-map-canvas"
                 data-live-map="map"
-                data-map-provider="openstreetmap"
+                data-map-provider="{{ $resolvedMapProvider }}"
                 data-map-library="leaflet-1.9.4"
             ></div>
 

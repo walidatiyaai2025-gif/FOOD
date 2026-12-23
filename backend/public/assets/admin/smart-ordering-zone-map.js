@@ -49,7 +49,10 @@
             currentLat !== null && currentLng !== null ? [currentLat, currentLng] : defaultCenter,
             currentLat !== null && currentLng !== null ? 13 : 10
         );
-        window.foodexAddMapTiles?.(map);
+        window.foodexAddMapTiles?.(map, {
+            onUnavailable: () => status(editor, copy.tilesUnavailable || ''),
+            onTileError: () => status(editor, copy.tilesFailed || ''),
+        });
 
         const existingBounds = [];
         zones.forEach((zone) => {

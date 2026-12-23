@@ -21,6 +21,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\AdminOrderManagementService;
 use App\Services\Arkan\ArkanManagedProductGuard;
+use App\Services\Arkan\ArkanOrderDispatchGuard;
 use App\Services\AuditLogger;
 use App\Services\B2bAccountLedgerService;
 use App\Services\B2bCustomerService;
@@ -312,6 +313,8 @@ class B2bWorkspaceController extends Controller
         abort_unless($driver !== null && $driver->store_id !== null && $order !== null, 422);
         $principalStoreId = $this->principal->storeId();
         abort_unless((int) $driver->store_id === $principalStoreId && (int) $order->store_id === $principalStoreId, 422, 'Driver and order must belong to the main Wholesale operation.');
+        $orderModel = Order::query()->findOrFail($orderId);
+        app(ArkanOrderDispatchGuard::class)->assertDispatchable($orderModel);
         $this->operationalScope->assertStore($actor, $principalStoreId, 'drivers.b2b.manage', 'b2b');
 
         $deliveries->assign($request, $audit, $dashboardNotifier);
@@ -334,6 +337,7 @@ class B2bWorkspaceController extends Controller
             ->where('channel', 'b2b')
             ->whereNotNull('b2b_customer_id')
             ->firstOrFail();
+        app(ArkanOrderDispatchGuard::class)->assertDispatchable($orderModel);
         $this->operationalScope->assertStore($actor, $principalStoreId, 'drivers.b2b.manage', 'b2b');
 
         $request->merge([
@@ -363,6 +367,7 @@ class B2bWorkspaceController extends Controller
             ->where('channel', 'b2b')
             ->whereNotNull('b2b_customer_id')
             ->firstOrFail();
+        app(ArkanOrderDispatchGuard::class)->assertDispatchable($orderModel);
         $this->operationalScope->assertStore($actor, $principalStoreId, 'drivers.b2b.manage', 'b2b');
 
         $deliveries->unassign($request, (int) $orderModel->getKey(), $audit, $dashboardNotifier);
@@ -443,6 +448,124 @@ class B2bWorkspaceController extends Controller
         return back()->with('status', $this->msg(
             'تم تعيين كلمة مرور جديدة للسائق وإلغاء جلساته الحالية.',
             'Driver password reset and existing sessions were revoked.',
+        ));
+    }
+
+    public function updateDriverContact(Request $request, int $driver): RedirectResponse
+    {
+        $actor = $this->actor($request);
+        $data = $request->validate([
+            'phone_e164' => ['required', 'string', 'max:24', 'regex:/^\+?[0-9]{8,15}$/'],
+            'password' => ['nullable', 'string', 'min:8', 'max:255', 'confirmed'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $storeId = $this->principal->storeId();
+        $this->operationalScope->assertStore($actor, $storeId, 'drivers.b2b.manage', 'b2b');
+
+        $driverModel = Driver::query()
+            ->whereKey($driver)
+            ->where('driver_type', 'b2b')
+            ->where('store_id', $storeId)
+            ->firstOrFail();
+        $driverUser = User::query()->findOrFail($driverModel->user_id);
+
+        $digits = ltrim(trim((string) $data['phone_e164']), '+');
+        $normalizedPhone = '+'.$digits;
+        $phoneTaken = User::query()
+            ->whereIn('phone_e164', [$digits, $normalizedPhone])
+            ->where('id', '!=', $driverUser->getKey())
+            ->exists();
+        if ($phoneTaken) {
+            throw ValidationException::withMessages([
+                'phone_e164' => [$this->msg(
+                    'رقم الهاتف مسجل لمستخدم آخر بالفعل.',
+                    'This telephone number is already registered to another user.',
+                )],
+            ]);
+        }
+
+        $activate = $request->boolean('is_active', true);
+        $password = isset($data['password']) && trim((string) $data['password']) !== ''
+            ? (string) $data['password']
+            : null;
+        if ($activate
+            && $driverUser->phone_e164 === null
+            && str_ends_with((string) $driverUser->email, '@drivers.invalid')
+            && $password === null) {
+            throw ValidationException::withMessages([
+                'password' => [$this->msg(
+                    'يجب تعيين كلمة مرور أولية قبل تفعيل سائق أركان.',
+                    'An initial password is required before activating an Arkan representative driver.',
+                )],
+            ]);
+        }
+
+        $before = [
+            'driver_id' => (int) $driverModel->getKey(),
+            'user_id' => (int) $driverUser->getKey(),
+            'phone_configured' => $driverUser->phone_e164 !== null,
+            'is_active' => (bool) $driverModel->is_active,
+        ];
+
+        DB::transaction(function () use ($driverModel, $driverUser, $normalizedPhone, $activate, $password, $actor): void {
+            $userUpdates = [
+                'phone_e164' => $normalizedPhone,
+                'phone_verified_at' => now(),
+                'is_active' => $activate,
+            ];
+            if ($password !== null) {
+                $userUpdates['password'] = Hash::make($password);
+            }
+            $driverUser->forceFill($userUpdates)->save();
+
+            $driverModel->forceFill([
+                'is_active' => $activate,
+                'is_available' => $activate ? (bool) $driverModel->is_available : false,
+            ])->save();
+
+            if (! $activate || $password !== null) {
+                $driverUser->tokens()->delete();
+            }
+
+            $mapping = DB::table('legacy_import_mappings')
+                ->where('source_system', 'foodex_sqlserver')
+                ->where('source_table', 'wh_SalesReps')
+                ->where('target_table', 'drivers')
+                ->where('target_id', $driverModel->getKey())
+                ->first(['id', 'metadata']);
+            if ($mapping !== null) {
+                $meta = json_decode((string) ($mapping->metadata ?? '{}'), true);
+                if (! is_array($meta)) {
+                    $meta = [];
+                }
+                $meta['pending_contact_verification'] = false;
+                $meta['verified_by_user_id'] = (int) $actor->getKey();
+                $meta['verified_at'] = now()->toIso8601String();
+                DB::table('legacy_import_mappings')
+                    ->where('id', $mapping->id)
+                    ->update(['metadata' => json_encode($meta, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
+            }
+        }, 3);
+
+        $this->audit->record(
+            'b2b.driver.contact_updated',
+            $actor,
+            $driverModel->fresh(),
+            $before,
+            [
+                'driver_id' => (int) $driverModel->getKey(),
+                'user_id' => (int) $driverUser->getKey(),
+                'phone_configured' => true,
+                'is_active' => $activate,
+                'password_changed' => $password !== null,
+            ],
+            $request,
+        );
+
+        return back()->with('status', $this->msg(
+            'تم حفظ رقم هاتف السائق وحالة التفعيل بنجاح.',
+            'Driver telephone and activation status saved.',
         ));
     }
 
@@ -1455,20 +1578,43 @@ class B2bWorkspaceController extends Controller
                     ->where('drivers.driver_type', 'b2b')
                     ->whereIn('drivers.store_id', $storeIds)
                     ->orderBy('users.name')
-                    ->get(['drivers.id', 'drivers.store_id', 'users.name', 'users.username', 'users.email', 'drivers.is_available', 'drivers.is_active'])
-                    ->map(fn ($row) => [
-                        '_id' => (int) $row->id,
-                        'name' => $row->name,
-                        'username' => $row->username,
-                        'email' => $row->email,
-                        'availability' => (bool) $row->is_available,
-                        'active' => (bool) $row->is_active,
-                        'assignments' => DB::table('driver_assignments')
-                            ->where('driver_id', $row->id)
-                            ->where('store_id', $row->store_id)
-                            ->where('assignment_type', 'b2b')
-                            ->count(),
-                    ])->all(),
+                    ->get([
+                        'drivers.id',
+                        'drivers.store_id',
+                        'users.name',
+                        'users.username',
+                        'users.email',
+                        'users.phone_e164',
+                        'drivers.is_available',
+                        'drivers.is_active',
+                    ])
+                    ->map(function ($row): array {
+                        $repMap = DB::table('legacy_import_mappings')
+                            ->where('source_system', 'foodex_sqlserver')
+                            ->where('source_table', 'wh_SalesReps')
+                            ->where('target_table', 'drivers')
+                            ->where('target_id', $row->id)
+                            ->first(['source_key', 'metadata']);
+                        $meta = $repMap ? json_decode((string) ($repMap->metadata ?? '{}'), true) : [];
+
+                        return [
+                            '_id' => (int) $row->id,
+                            'name' => $row->name,
+                            'username' => $row->username,
+                            'email' => $row->email,
+                            'phone_e164' => $row->phone_e164,
+                            'arkan_rep_key' => $repMap?->source_key,
+                            'pending_contact' => (bool) ($meta['pending_contact_verification'] ?? false),
+                            'source_phone_hint' => $meta['source_phone_hint'] ?? null,
+                            'availability' => (bool) $row->is_available,
+                            'active' => (bool) $row->is_active,
+                            'assignments' => DB::table('driver_assignments')
+                                ->where('driver_id', $row->id)
+                                ->where('store_id', $row->store_id)
+                                ->where('assignment_type', 'b2b')
+                                ->count(),
+                        ];
+                    })->all(),
                 'drivers' => DB::table('drivers')
                     ->join('users', 'users.id', '=', 'drivers.user_id')
                     ->where('drivers.driver_type', 'b2b')
@@ -1483,6 +1629,10 @@ class B2bWorkspaceController extends Controller
                     ->where('orders.channel', 'b2b')
                     ->whereNotNull('orders.b2b_customer_id')
                     ->whereNotIn('orders.status', ['delivered', 'cancelled'])
+                    ->where(function ($query): void {
+                        $query->where('orders.order_number', 'not like', 'FDX-ORDER-%')
+                            ->orWhere('orders.order_number', 'like', 'FDX-ORDER-50-%');
+                    })
                     ->whereNotExists(function ($query): void {
                         $query->selectRaw('1')
                             ->from('driver_assignments')

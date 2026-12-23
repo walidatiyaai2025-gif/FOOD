@@ -3,17 +3,24 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\B2bCustomer;
 use App\Models\User;
+use App\Services\Arkan\ArkanAdditiveMaterializer;
 use App\Services\Arkan\ArkanDirectSqlSource;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanOperationalAccess;
 use App\Services\Arkan\ArkanPreviewStage;
+use App\Services\Arkan\ArkanReconciliationService;
 use App\Services\Arkan\ArkanSourceCatalog;
 use App\Services\Arkan\ArkanStockPreview;
+use App\Services\B2bAccountLedgerService;
 use App\Support\AdminNavigation;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class ArkanPreviewController extends Controller
 {
@@ -75,16 +82,54 @@ final class ArkanPreviewController extends Controller
             $customers->where('payload', 'like', '%'.$v['q'].'%');
         }
         $customers = $customers->orderBy('source_id')->paginate(25, ['*'], 'customers_page')->withQueryString();
-        $customer = $invoices = $payments = $lines = null;
+        $customer = $invoices = $payments = $lines = $nativeLedger = null;
         if (isset($v['customer'])) {
-            $customer = (clone $base)->where('source_table', 'wh_Customers')->where('source_id', $v['customer'])->first();
+            $sourceCustomerId = (int) $v['customer'];
+            $customer = (clone $base)->where('source_table', 'wh_Customers')->where('source_id', $sourceCustomerId)->first();
             abort_unless($customer !== null, 404);
-            $invoices = (clone $base)->where('source_table', 'wh_TransHeader')->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(payload, '$.CustomerId')) = ?", [(string) $v['customer']])->orderByDesc('source_id')->paginate(25, ['*'], 'invoices_page')->withQueryString();
-            $payments = (clone $base)->where('source_table', 'wh_PrTrans')->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(payload, '$.CustomerId')) = ?", [(string) $v['customer']])->orderByDesc('source_id')->paginate(25, ['*'], 'payments_page')->withQueryString();
+
+            $matchingInvoices = (clone $base)->where('source_table', 'wh_TransHeader')
+                ->orderByDesc('source_id')
+                ->get()
+                ->filter(static function (object $row) use ($sourceCustomerId): bool {
+                    $decoded = json_decode((string) $row->payload, true);
+
+                    return is_array($decoded) && (int) ($decoded['CustomerId'] ?? 0) === $sourceCustomerId;
+                })
+                ->values();
+            $invoices = $this->paginateCollection($matchingInvoices, 25, 'invoices_page', $r);
+
+            $matchingPayments = (clone $base)->where('source_table', 'wh_PrTrans')
+                ->orderByDesc('source_id')
+                ->get()
+                ->filter(static function (object $row) use ($sourceCustomerId): bool {
+                    $decoded = json_decode((string) $row->payload, true);
+
+                    return is_array($decoded) && (int) ($decoded['CustomerId'] ?? 0) === $sourceCustomerId;
+                })
+                ->values();
+            $payments = $this->paginateCollection($matchingPayments, 25, 'payments_page', $r);
+
             if (isset($v['invoice'])) {
-                abort_unless((clone $base)->where('source_table', 'wh_TransHeader')->where('source_id', $v['invoice'])->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(payload, '$.CustomerId')) = ?", [(string) $v['customer']])->exists(), 404);
-                $lines = (clone $base)->where('source_table', 'wh_TransDetails')->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(payload, '$.HeaderId')) = ?", [(string) $v['invoice']])->orderBy('source_id')->paginate(50, ['*'], 'lines_page')->withQueryString();
+                $invoiceId = (int) $v['invoice'];
+                $ownedInvoice = $matchingInvoices->contains(
+                    static fn (object $row): bool => (int) $row->source_id === $invoiceId,
+                );
+                abort_unless($ownedInvoice, 404);
+
+                $matchingLines = (clone $base)->where('source_table', 'wh_TransDetails')
+                    ->orderBy('source_id')
+                    ->get()
+                    ->filter(static function (object $row) use ($invoiceId): bool {
+                        $decoded = json_decode((string) $row->payload, true);
+
+                        return is_array($decoded) && (int) ($decoded['HeaderId'] ?? 0) === $invoiceId;
+                    })
+                    ->values();
+                $lines = $this->paginateCollection($matchingLines, 50, 'lines_page', $r);
             }
+
+            $nativeLedger = $this->nativeCustomerLedger($sourceCustomerId);
         }
         $names = [];
         foreach ((clone $base)->where('source_table', 'wh_Items')->pluck('payload', 'source_id') as $id => $raw) {
@@ -92,64 +137,75 @@ final class ArkanPreviewController extends Controller
             $names[$id] = $a['Name_Ar'] ?? $a['Name_En'] ?? $id;
         }
 
-        return response()->view('admin.arkan-customer-ledger', array_merge($this->navigation($r), compact('customers', 'customer', 'invoices', 'payments', 'lines', 'names')))->header('Cache-Control', 'private, no-store');
+        return response()->view('admin.arkan-customer-ledger', array_merge($this->navigation($r), compact('customers', 'customer', 'invoices', 'payments', 'lines', 'names', 'nativeLedger')))->header('Cache-Control', 'private, no-store');
     }
 
-    public function reconciliation(Request $r)
+    public function reconciliation(Request $r, ArkanReconciliationService $reconciler)
     {
         $this->guard($r);
         $v = $r->validate(['environment' => 'sometimes|in:local,production']);
         $environment = $v['environment'] ?? 'production';
         abort_unless(app()->environment('local') || $environment === 'production', 403);
-        $base = DB::table('arkan_preview_rows')->where('environment', $environment);
-        $groups = [];
-        $samples = [];
-        foreach (['wh_TransHeader' => ['TransType', 'CurrencyId', 'BranchID', 'PayType', 'Status', 'GlPosted'], 'wh_PrTrans' => ['PrTransType', 'CurrencyId', 'BranchID', 'Status', 'GlPosted']] as $table => $keys) {
-            $query = (clone $base)->where('source_table', $table);
-            $fields = $table === 'wh_TransHeader' ? ['Total', 'NetTotal', 'Paid', 'Balance'] : ['TransVal'];
-            $parts = [];
-            foreach ($keys as $k) {
-                $parts[] = "JSON_UNQUOTE(JSON_EXTRACT(payload, '$.".$k."'))";
-            }
-            $agg = [];
-            foreach ($fields as $f) {
-                $agg[] = "SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(payload, '$.".$f."')) AS DECIMAL(30,6))) AS ".$f;
-            }
-            $groups[$table] = (clone $query)->selectRaw(implode(', ', array_map(fn ($p, $k) => $p.' AS '.$k, $parts, $keys)).', COUNT(*) AS records, '.implode(', ', $agg))->groupByRaw(implode(', ', $parts))->get();
-            $samples[$table] = [];
-            $types = $table === 'wh_TransHeader' ? [3, 4, 19, 20, 31, 39] : [1, 2, 3, 4, 6, 7];
-            $typeKey = $table === 'wh_TransHeader' ? 'TransType' : 'PrTransType';
-            foreach ($types as $type) {
-                foreach ((clone $query)->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(payload, '$.".$typeKey."')) = ?", [(string) $type])->orderByDesc('source_id')->limit(3)->get() as $row) {
-                    $data = json_decode($row->payload, true);
-                    $samples[$table][] = array_intersect_key($data, array_flip(array_merge($keys, $fields, ['HeaderId', 'ID', 'Code', 'ReceiptNo', 'TransDate', 'CustomerId', 'StoreId', 'SalesRepId', 'InvHeaderID'])));
-                }
-            }
-        }
-        $counts = Cache::get('arkan.preview.counts.'.$environment, []);
-        $staged = (clone $base)->selectRaw('source_table, COUNT(*) AS n')->groupBy('source_table')->pluck('n', 'source_table')->all();
-        $staged['wh_ItemStockOnHand'] = DB::table('arkan_stock_preview')->where('environment', $environment)->count();
-        $stock = DB::table('arkan_stock_preview')->where('environment', $environment)->orderBy('id')->limit(10)->pluck('payload')->map(fn ($p) => json_decode($p, true));
-        $names = [];
-        foreach (['wh_Customers', 'wh_Items', 'wh_SalesReps', 'wh_Stores', 'wh_TransTypes', 'wh_PrTransTypes', 'wh_PriceTypes'] as $t) {
-            $names[$t] = [];
-            foreach ((clone $base)->where('source_table', $t)->pluck('payload', 'source_id') as $id => $raw) {
-                $a = json_decode($raw, true);
-                $names[$t][$id] = $a['Name_Ar'] ?? $a['Name_AR'] ?? $a['Caption_Ar'] ?? $a['PrTypeName'] ?? $a['Name_En'] ?? $a['Name'] ?? null;
-            }
-        }
-        $invoiceLines = [];
-        foreach ($samples['wh_TransHeader'] as $invoice) {
-            $id = $invoice['HeaderId'] ?? null;
-            if (! $id) {
-                continue;
-            }$invoiceLines[$id] = (clone $base)->where('source_table', 'wh_TransDetails')->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(payload, '$.HeaderId')) = ?", [(string) $id])->limit(30)->pluck('payload')->map(fn ($p) => json_decode($p, true))->all();
-        }
-        $products = (clone $base)->where('source_table', 'wh_Items')->orderBy('source_id')->limit(15)->pluck('payload')->map(fn ($p) => json_decode($p, true));
-        $customerExamples = (clone $base)->where('source_table', 'wh_Customers')->orderBy('source_id')->limit(10)->pluck('payload')->map(fn ($p) => json_decode($p, true));
-        $generated = now()->toIso8601String();
 
-        return response()->view('admin.arkan-reconciliation', array_merge($this->navigation($r), compact('environment', 'groups', 'samples', 'counts', 'staged', 'stock', 'generated', 'names', 'invoiceLines', 'products', 'customerExamples')))->header('Cache-Control', 'private, no-store');
+        $report = $reconciler->buildReport($environment);
+
+        return response()->view('admin.arkan-reconciliation', array_merge($this->navigation($r), $report))->header('Cache-Control', 'private, no-store');
+    }
+
+    private function paginateCollection(Collection $items, int $perPage, string $pageName, Request $r): LengthAwarePaginator
+    {
+        $page = max(1, (int) $r->query($pageName, 1));
+        $slice = $items->forPage($page, $perPage)->values();
+
+        return (new LengthAwarePaginator($slice, $items->count(), $perPage, $page, [
+            'path' => $r->url(),
+            'pageName' => $pageName,
+        ]))->withQueryString();
+    }
+
+    /** @return array<string,mixed>|null */
+    private function nativeCustomerLedger(int $sourceCustomerId): ?array
+    {
+        $b2bId = null;
+        foreach (['arkan_import_links', 'legacy_import_mappings'] as $table) {
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+            $query = DB::table($table)
+                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                ->where('source_table', 'wh_Customers')
+                ->where('source_key', (string) $sourceCustomerId)
+                ->where('target_table', 'b2b_customers');
+            if ($table === 'arkan_import_links') {
+                $query->where('scope_key', 'global');
+            }
+            $b2bId = $query->value('target_id');
+            if ($b2bId !== null) {
+                break;
+            }
+        }
+        if ($b2bId === null) {
+            return null;
+        }
+        $b2b = B2bCustomer::query()->find((int) $b2bId);
+        if (! $b2b instanceof B2bCustomer) {
+            return null;
+        }
+        try {
+            $summary = app(B2bAccountLedgerService::class)->summary($b2b);
+
+            return [
+                'b2b_customer_id' => (int) $b2bId,
+                'credit_limit' => (float) $summary['credit_limit'],
+                'balance' => (float) $summary['balance'],
+                'balance_direction' => (string) $summary['balance_direction'],
+                'outstanding_receivable' => (float) $summary['outstanding_receivable'],
+                'available_credit_line' => (float) $summary['available_credit_line'],
+                'currency' => (string) $summary['currency'],
+            ];
+        } catch (\Throwable) {
+            return ['b2b_customer_id' => (int) $b2bId, 'error' => true];
+        }
     }
 
     public function run(Request $r)

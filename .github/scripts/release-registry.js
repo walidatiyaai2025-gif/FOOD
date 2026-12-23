@@ -247,6 +247,11 @@ function validationVersionForCandidate(repoVersion, registry, baseRegistry, root
     return registry.current_version;
   }
 
+  if (compareVersions(repoVersion, registry.current_version) > 0
+      && isVerifiedPublished128To130Catchup(baseRegistry, registry)) {
+    return registry.current_version;
+  }
+
   if (JSON.stringify(registry) !== JSON.stringify(baseRegistry)) {
     fail(
       'A PR with an unpublished VERSION may not mutate the published release registry. ' +

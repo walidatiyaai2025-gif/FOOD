@@ -44,10 +44,9 @@
 
             return;
         }
-        // 1.0.130 intentionally has the exact same Composer requirements as
-        // 1.0.129. Retain the signed 129 activation pointer rather than mutating
-        // storage during an update (which the installed updater cannot roll back).
-        $carryForward = $version === '1.0.130'
+        // 1.0.130 and 1.0.131 intentionally share the exact Composer requirements
+        // with 1.0.129. Retain the signed 129 activation pointer cleanly.
+        $carryForward = in_array($version, ['1.0.130', '1.0.131'], true)
             && $pointer['app_version'] === '1.0.129'
             && $pointer['directory'] === 'deps-1.0.129';
         if ((string) $pointer['app_version'] !== $version && ! $carryForward) {
@@ -73,7 +72,7 @@
 
     $status = json_decode((string) @file_get_contents($system.'/dependency-runtime-status.json'), true);
     if (is_array($status) && (($status['version'] ?? null) === $version
-            || ($version === '1.0.130' && ($status['version'] ?? null) === '1.0.129'))
+            || (in_array($version, ['1.0.130', '1.0.131'], true) && ($status['version'] ?? null) === '1.0.129'))
         && ($status['state'] ?? 'pending') !== 'pending') {
         $refuse('activation state is '.$status['state'].' but no pointer exists');
 

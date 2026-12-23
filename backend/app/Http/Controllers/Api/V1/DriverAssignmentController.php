@@ -8,6 +8,7 @@ use App\Models\DriverAssignment;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Arkan\ArkanOrderDispatchGuard;
 use App\Services\AuditLogger;
 use App\Services\DashboardOperationalNotifier;
 use App\Services\DriverOrderService;
@@ -98,6 +99,7 @@ class DriverAssignmentController extends Controller
             'customer_service_override' => ['nullable', 'boolean'],
         ]);
         $order = Order::query()->findOrFail($data['order_id']);
+        app(ArkanOrderDispatchGuard::class)->assertDispatchable($order);
         $channel = strtolower((string) $order->channel);
         $manualWholesaleOverride = $channel === 'b2b'
             && (bool) ($data['customer_service_override'] ?? false)

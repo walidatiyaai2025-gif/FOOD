@@ -38,6 +38,7 @@ final class ArkanSourceCatalog
         'wh_PriceTypes' => ['ID', 'Name_Ar', 'Name_En', 'Code'],
         'wh_ItemBarCodes' => ['ID', 'ItemId', 'Package', 'ItemBarCode'],
         'wh_Stores' => ['ID', 'Name_Ar', 'Name_En', 'Code'],
+        'wh_Cars' => ['ID', 'Name_Ar', 'Name_En', 'Code', 'CarNo', 'SalesRepId', 'StoreId', 'Status', 'Inactive'],
         'wh_TransHeader' => ['HeaderId', 'CustomerId', 'StoreId', 'SalesRepId', 'TransType', 'Code', 'TransDate', 'BranchID', 'SupplierId', 'PriceType', 'PayType', 'CarHeaderId', 'toStoreId', 'TransferHeaderID', 'ProductionId', 'SalesHeaderId', 'DocTransNo', 'ReferenceNo', 'HdrDiscount', 'HdrAddition', 'HdrTax', 'PaidCash', 'PaidByVisa', 'CurrencyRate', 'TotalCurrency', 'Periodterm', 'Notes', 'Total', 'NetTotal', 'Paid', 'Balance', 'CurrencyId', 'Status', 'InvStatus', 'GlPosted', 'CloseStatus', 'InsertDateTime', 'UpdateDateTime'],
         'wh_TransDetails' => ['DetailId', 'HeaderId', 'ItemID', 'ItemBarCode', 'Package', 'Qty', 'TransPkgQty1', 'TransPkgPrice1', 'Pkg2Qty', 'Pkg3Qty', 'Price', 'OriginalPrice', 'Value', 'DetailDiscount1', 'DetailDiscount2', 'DetailDiscount3', 'CostPrice', 'DetailRemark', 'ItemValue', 'ItemNetValue', 'DetailTax', 'Status', 'InsertDateTime', 'UpdateDateTime'],
     ];

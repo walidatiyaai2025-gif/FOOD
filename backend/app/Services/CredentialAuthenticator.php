@@ -14,22 +14,41 @@ class CredentialAuthenticator
      */
     public function authenticateArkanDriver(string $identifier, string $password): ?User
     {
-        if (! preg_match('/^\+?[0-9]{8,15}$/D', $identifier)) {
+        $normalized = preg_replace('/[\s()-]+/', '', trim($identifier)) ?? '';
+        if (! preg_match('/^\+?[0-9]{8,15}$/D', $normalized)) {
             return null;
         }
-        $number = ltrim($identifier, '+');
+        $number = ltrim($normalized, '+');
         $users = User::query()
             ->whereIn('phone_e164', [$number, '+'.$number])
             ->where('is_active', true)
             ->whereExists(function ($query): void {
                 $query->selectRaw('1')->from('drivers')
-                    ->join('legacy_import_mappings', 'legacy_import_mappings.target_id', '=', 'drivers.id')
                     ->whereColumn('drivers.user_id', 'users.id')
                     ->where('drivers.driver_type', 'b2b')
                     ->where('drivers.is_active', true)
-                    ->where('legacy_import_mappings.source_system', 'foodex_sqlserver')
-                    ->where('legacy_import_mappings.source_table', 'wh_SalesReps')
-                    ->where('legacy_import_mappings.target_table', 'drivers');
+                    ->where(function ($mapped): void {
+                        $mapped->whereExists(function ($legacy): void {
+                            $legacy->selectRaw('1')->from('legacy_import_mappings')
+                                ->whereColumn('legacy_import_mappings.target_id', 'drivers.id')
+                                ->where('legacy_import_mappings.source_system', 'foodex_sqlserver')
+                                ->where('legacy_import_mappings.source_table', 'wh_SalesReps')
+                                ->where('legacy_import_mappings.target_table', 'drivers');
+                        })->orWhereExists(function ($links): void {
+                            $links->selectRaw('1')->from('arkan_import_links')
+                                ->whereColumn('arkan_import_links.target_id', 'drivers.id')
+                                ->where('arkan_import_links.source_system', 'foodex_sqlserver')
+                                ->where('arkan_import_links.source_table', 'wh_SalesReps')
+                                ->where('arkan_import_links.target_table', 'drivers');
+                        });
+                    });
+            })
+            ->whereExists(function ($roleQuery): void {
+                $roleQuery->selectRaw('1')->from('role_user')
+                    ->join('roles', 'roles.id', '=', 'role_user.role_id')
+                    ->whereColumn('role_user.user_id', 'users.id')
+                    ->where('roles.code', 'B2B_DRIVER')
+                    ->where('roles.is_active', true);
             })
             ->limit(2)->get();
         if ($users->count() !== 1) {

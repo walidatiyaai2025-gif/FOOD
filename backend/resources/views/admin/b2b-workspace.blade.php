@@ -579,19 +579,41 @@
       </form>
       @endif
 
-      @if($module==='drivers' && $user->hasPermission('drivers.b2b.manage') && !empty($moduleData['drivers']))
+      @if($module==='drivers' && $user->hasPermission('drivers.b2b.manage') && !empty($moduleData['rows']))
       <div class="panel" style="margin-bottom:12px">
-        <strong>{{ app()->getLocale()==='ar'?'إعادة تعيين كلمة مرور السائق':'Reset driver password' }}</strong>
-        <p class="muted">{{ app()->getLocale()==='ar'?'اختر السائق وحدد كلمة مرور جديدة. سيتم إلغاء جلسات السائق الحالية فوراً.':'Choose a driver and set a new password. Existing driver sessions will be revoked immediately.' }}</p>
+        <strong>{{ app()->getLocale()==='ar'?'إعادة تعيين كلمة مرور السائق':'Reset driver password' }} · {{ app()->getLocale()==='ar'?'توثيق الهاتف والتفعيل':'Driver phone verification & activation' }}</strong>
+        <p class="muted">{{ app()->getLocale()==='ar'?'اختر السائق لتوثيق رقم الهاتف (بصيغة E.164 مثل +2010...) وتفعيل الحساب أو إعادة تعيين كلمة المرور مع إلغاء الجلسات الحالية فوراً.':'Choose a driver to verify the phone number (E.164 e.g. +2010...), manage activation, or reset the password with immediate session revocation.' }}</p>
         <div style="display:grid;gap:8px">
-          @foreach($moduleData['drivers'] as $driver)
+          @foreach($moduleData['rows'] as $driverRow)
           <details data-foodex-operational-modal style="border:1px solid var(--foodex-border);border-radius:12px;padding:10px 12px;background:#fbfcfd">
-                        <summary style="cursor:pointer;font-weight:700">{{ $driver['name'] }} · {{ app()->getLocale()==='ar'?'اسم المستخدم':'Username' }}: {{ $driver['username'] ?? '—' }} · {{ $driver['email'] }}</summary>
-            <form method="post" action="{{ route('admin.b2b.drivers.password',['driver'=>$driver['id']]) }}" class="links workspace-inline-form" style="margin-top:10px">
+            <summary style="cursor:pointer;font-weight:700">
+              {{ $driverRow['name'] }}
+              · {{ app()->getLocale()==='ar'?'الهاتف':'Phone' }}: {{ $driverRow['phone_e164'] ?? ($driverRow['pending_contact'] ? (app()->getLocale()==='ar'?'بانتظار التوثيق':'Pending verification') : '—') }}
+              @if(!empty($driverRow['arkan_rep_key']))
+                · Arkan #{{ $driverRow['arkan_rep_key'] }}
+              @endif
+              · {{ $driverRow['active'] ? (app()->getLocale()==='ar'?'مفعل':'Active') : (app()->getLocale()==='ar'?'غير مفعل':'Inactive') }}
+            </summary>
+            @if(!empty($driverRow['source_phone_hint']))
+              <p class="muted" style="margin:6px 0 0">{{ app()->getLocale()==='ar'?'هاتف مرجعي مسجل بأركان (يتطلب مراجعة):':'Source phone hint (requires verification):' }} {{ $driverRow['source_phone_hint'] }}</p>
+            @endif
+            <form method="post" action="{{ route('admin.b2b.drivers.contact',['driver'=>$driverRow['_id']]) }}" class="links workspace-inline-form" style="margin-top:10px">
               @csrf @method('patch')
-              <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="{{ app()->getLocale()==='ar'?'كلمة المرور الجديدة':'New password' }}">
+              <input name="phone_e164" value="{{ $driverRow['phone_e164'] ?? '' }}" required maxlength="24" placeholder="+201001234567">
+              <input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="{{ app()->getLocale()==='ar'?'كلمة المرور الجديدة (مطلوبة للتفعيل الأولي)':'New password (required for first activation)' }}">
+              <input name="password_confirmation" type="password" minlength="8" autocomplete="new-password" placeholder="{{ app()->getLocale()==='ar'?'تأكيد كلمة المرور':'Confirm password' }}">
+              <label style="display:flex;align-items:center;gap:6px">
+                <input type="hidden" name="is_active" value="0">
+                <input type="checkbox" name="is_active" value="1" @checked((bool)$driverRow['active'])>
+                <span>{{ app()->getLocale()==='ar'?'نشط':'Active' }}</span>
+              </label>
+              <button class="foodex-primary foodex-driver-premium-btn" type="submit">{{ app()->getLocale()==='ar'?'حفظ الهاتف والتفعيل':'Save contact & status' }}</button>
+            </form>
+            <form method="post" action="{{ route('admin.b2b.drivers.password',['driver'=>$driverRow['_id']]) }}" class="links workspace-inline-form" style="margin-top:8px">
+              @csrf @method('patch')
+              <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="{{ app()->getLocale()==='ar'?'إعادة تعيين كلمة المرور فقط':'Reset password only' }}">
               <input name="password_confirmation" type="password" required minlength="8" autocomplete="new-password" placeholder="{{ app()->getLocale()==='ar'?'تأكيد كلمة المرور':'Confirm password' }}">
-              <button class="foodex-primary foodex-driver-premium-btn" type="submit">{{ app()->getLocale()==='ar'?'إعادة تعيين كلمة المرور':'Reset password' }}</button>
+              <button class="foodex-driver-premium-secondary" type="submit">{{ app()->getLocale()==='ar'?'إعادة تعيين كلمة المرور':'Reset password' }}</button>
             </form>
           </details>
           @endforeach
