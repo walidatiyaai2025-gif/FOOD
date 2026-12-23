@@ -110,13 +110,10 @@ final class ArkanSyncScheduleService
         $this->markTimedOut();
 
         $gate = app(ArkanGateService::class);
-        $redisReady = config('queue.default') === 'redis'
-            // Redis retry_after must exceed the job's 250s execution timeout
-            // or the same source job may be delivered twice before it finishes.
-            && (int) config('queue.connections.redis.retry_after', 0) > 250;
-        $sharedCronReady = app()->runningInConsole() && $gate->allowsSharedHostingCron();
+        // #4454 W02: the same routing decision drives readiness and dispatch.
+        $route = $this->queueRoute($gate);
 
-        if (! $gate->allowsRealSourceTrials() || (! $redisReady && ! $sharedCronReady)) {
+        if (! $gate->allowsRealSourceTrials() || $route === null) {
             return 0;
         }
 
@@ -157,12 +154,9 @@ final class ArkanSyncScheduleService
             }
 
             try {
-                if ($redisReady) {
+                if ($route === ArkanCronFallbackPolicy::ROUTE_REDIS || $route === ArkanCronFallbackPolicy::ROUTE_DATABASE) {
                     ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
-                        ->onConnection('redis');
-                } elseif (config('queue.default') === 'database' && Schema::hasTable('jobs')) {
-                    ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
-                        ->onConnection('database');
+                        ->onConnection($route);
                 } else {
                     ArkanScheduledSyncJob::dispatchSync($claim['id'], $claim['token'], $claim['revision']);
                 }
@@ -213,6 +207,16 @@ final class ArkanSyncScheduleService
         return $anchor->addSeconds($steps * $period);
     }
 
+    private function queueRoute(ArkanGateService $gate): ?string
+    {
+        return ArkanCronFallbackPolicy::route(
+            (string) config('queue.default', 'sync'),
+            (int) config('queue.connections.redis.retry_after', 0),
+            app()->runningInConsole() && $gate->allowsSharedHostingCron(),
+            Schema::hasTable('jobs'),
+        );
+    }
+
     /** @param array<string,mixed> $state */
     public function isAllowed(object $row, array $state): bool
     {
@@ -225,9 +229,7 @@ final class ArkanSyncScheduleService
         };
 
         $gate = app(ArkanGateService::class);
-        $queueOk = (config('queue.default') === 'redis'
-            && (int) config('queue.connections.redis.retry_after', 0) > 250)
-            || (app()->runningInConsole() && $gate->allowsSharedHostingCron());
+        $queueOk = $this->queueRoute($gate) !== null;
 
         return $flag !== null
             && $gate->allowsRealSourceTrials()

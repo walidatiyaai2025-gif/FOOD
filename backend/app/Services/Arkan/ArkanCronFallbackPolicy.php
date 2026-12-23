@@ -19,6 +19,32 @@ final class ArkanCronFallbackPolicy
 
     public const HEARTBEAT_STALE_SECONDS = 180;
 
+    public const ROUTE_REDIS = 'redis';
+
+    public const ROUTE_DATABASE = 'database';
+
+    public const ROUTE_SYNC = 'sync';
+
+    /** Redis retry_after must exceed the 250s job timeout or a job may be delivered twice. */
+    public const MIN_REDIS_RETRY_AFTER = 251;
+
+    /**
+     * Single routing rule shared by readiness and dispatch (#4454 W02).
+     * Returns null when no safe execution path exists (fail-closed).
+     */
+    public static function route(string $queueConnection, int $redisRetryAfter, bool $sharedCronAllowed, bool $jobsTable): ?string
+    {
+        if ($queueConnection === 'redis' && $redisRetryAfter >= self::MIN_REDIS_RETRY_AFTER) {
+            return self::ROUTE_REDIS;
+        }
+
+        if (! $sharedCronAllowed) {
+            return null;
+        }
+
+        return $queueConnection === 'database' && $jobsTable ? self::ROUTE_DATABASE : self::ROUTE_SYNC;
+    }
+
     /**
      * @param  array{queue_connection?:string|null,cache_store?:string|null,redis_available?:bool,jobs_table?:bool,cache_locks_table?:bool,last_heartbeat_age_seconds?:int|null,emergency_stop?:bool}  $env
      * @return array{mode:string,can_dispatch:bool,ready:bool,reasons:list<string>,heartbeat:string,atomic_lock_store:string|null}

@@ -47,6 +47,20 @@ class ArkanExecutionPolicyTest extends TestCase
         $this->assertContains('emergency_stop_active', $stopped['reasons']);
     }
 
+    public function test_dispatch_route_matches_production_shared_hosting(): void
+    {
+        // Production: QUEUE_CONNECTION=sync, Redis retry_after=90.
+        $this->assertNull(ArkanCronFallbackPolicy::route('sync', 90, false, false));
+        $this->assertSame(ArkanCronFallbackPolicy::ROUTE_SYNC, ArkanCronFallbackPolicy::route('sync', 90, true, false));
+        // Redis with retry_after below the job timeout is never trusted.
+        $this->assertNull(ArkanCronFallbackPolicy::route('redis', 90, false, false));
+        $this->assertSame(ArkanCronFallbackPolicy::ROUTE_SYNC, ArkanCronFallbackPolicy::route('redis', 90, true, false));
+        $this->assertSame(ArkanCronFallbackPolicy::ROUTE_REDIS, ArkanCronFallbackPolicy::route('redis', 300, false, false));
+        // Database queue requires the jobs table and approved cron draining.
+        $this->assertSame(ArkanCronFallbackPolicy::ROUTE_DATABASE, ArkanCronFallbackPolicy::route('database', 0, true, true));
+        $this->assertNull(ArkanCronFallbackPolicy::route('database', 0, false, true));
+    }
+
     public function test_stale_heartbeat_blocks_readiness(): void
     {
         $decision = ArkanCronFallbackPolicy::decide([
