@@ -48,7 +48,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 @include('admin._global-header')
 @include('admin._admin-center-switcher',['active'=>'settings'])
 <div class="arkan-workspace">@php
-    $arkanPreviewAvailable = app()->environment('local');
+    $arkanPreviewAvailable = true;
 @endphp
 @if($arkanPreviewAvailable)<a class="arkan-tab" href="{{ route('admin.arkan-integration.preview') }}">{{ __('arkan_operational.preview') }}</a>@endif
 <div class="foodex-page-toolbar">

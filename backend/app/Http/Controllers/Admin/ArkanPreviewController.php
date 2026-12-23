@@ -19,7 +19,7 @@ final class ArkanPreviewController extends Controller
     private function guard(Request $r): void
     {
         $u = $r->user();
-        abort_unless(app()->environment('local') && $u instanceof User && $u->is_active && $u->hasRole('SUPER_ADMIN'), 403);
+        abort_unless($u instanceof User && $u->is_active && $u->hasRole('SUPER_ADMIN'), 403);
     }
 
     public function index(Request $r)
