@@ -780,7 +780,10 @@ backend/app/Services/Arkan/ArkanConnectorSource.php
 backend/app/Services/Arkan/ArkanConvergence.php
 backend/app/Services/Arkan/ArkanCurrentStockSync.php
 backend/app/Services/Arkan/ArkanDatabaseDiscovery.php
+backend/app/Services/Arkan/ArkanDiagnosticReportService.php
 backend/app/Services/Arkan/ArkanDirectSqlSource.php
+backend/app/Services/Arkan/ArkanGateService.php
+backend/app/Services/Arkan/ArkanImportWizardService.php
 backend/app/Services/Arkan/ArkanIntegrationSettings.php
 backend/app/Services/Arkan/ArkanLivePreviewSync.php
 backend/app/Services/Arkan/ArkanManagedProductGuard.php
@@ -792,9 +795,11 @@ backend/app/Services/Arkan/ArkanOrderOutbox.php
 backend/app/Services/Arkan/ArkanPreviewStage.php
 backend/app/Services/Arkan/ArkanPriceAuthority.php
 backend/app/Services/Arkan/ArkanReadSource.php
+backend/app/Services/Arkan/ArkanReadinessService.php
 backend/app/Services/Arkan/ArkanReconciliationService.php
 backend/app/Services/Arkan/ArkanReferenceSync.php
 backend/app/Services/Arkan/ArkanRepresentativeDriverProjection.php
+backend/app/Services/Arkan/ArkanRepresentativeScopeService.php
 backend/app/Services/Arkan/ArkanScheduledSyncJob.php
 backend/app/Services/Arkan/ArkanSourceCatalog.php
 backend/app/Services/Arkan/ArkanSourceFactory.php
@@ -1488,6 +1493,7 @@ backend/database/migrations/2026_12_22_160000_create_arkan_operational_jobs.php
 backend/database/migrations/2026_12_22_160001_create_arkan_current_stock_preview.php
 backend/database/migrations/2026_12_22_160002_create_arkan_order_outbox.php
 backend/database/migrations/2026_12_23_100000_add_arkan_convergence_v131_extensions.php
+backend/database/migrations/2026_12_23_120000_create_arkan_import_wizard_and_sync_tables.php
 backend/database/seeders/BuiltInJobRoleSeeder.php
 backend/database/seeders/CoreReferenceSeeder.php
 backend/database/seeders/DashboardDemoSeeder.php
