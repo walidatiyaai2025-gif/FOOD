@@ -56,8 +56,8 @@ final class ArkanScheduledSyncJob implements ShouldQueue
 
         try {
             $resumeAfter = 0;
-            if ($schedule->last_status === 'failed' && is_string($schedule->last_run_id) && $schedule->last_run_id !== '') {
-                $prevSummary = json_decode((string) (DB::table('arkan_sync_runs')->where('id', $schedule->last_run_id)->value('summary') ?? '{}'), true);
+            if (is_string($schedule->last_run_id) && $schedule->last_run_id !== '') {
+                $prevSummary = json_decode((string) (DB::table('arkan_sync_runs')->where('id', $schedule->last_run_id)->where('status', 'failed')->value('summary') ?? '{}'), true);
                 $resumeAfter = max(0, (int) ($prevSummary['last_completed_cursor'] ?? 0));
             }
             $result = $coordinator->run(

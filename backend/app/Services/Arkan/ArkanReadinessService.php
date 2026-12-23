@@ -255,7 +255,7 @@ final class ArkanReadinessService
                 $result['stock_view'] = $sqlMeta['stock_view'];
             } else {
                 $schemaTables = $adapter->schema($connection);
-                $found = array_values(array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $schemaTables));
+                $found = array_map(static fn (array $t): string => $t['name'], $schemaTables);
                 $result['permissions'] = ['select_catalog' => true, 'view_definition' => true, 'read_only_recommended' => true];
                 $result['tables'] = [
                     'available' => $found,

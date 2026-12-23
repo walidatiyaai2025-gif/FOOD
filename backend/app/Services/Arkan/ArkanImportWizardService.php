@@ -42,7 +42,6 @@ final class ArkanImportWizardService
     ];
 
     public function __construct(
-        private readonly ArkanIntegrationSettings $settings,
         private readonly ArkanGateService $gate,
         private readonly ArkanReadinessService $readiness,
         private readonly ArkanAdditiveMaterializer $materializer,
@@ -276,7 +275,7 @@ final class ArkanImportWizardService
             try {
                 $materializerDomain = $domain === 'sub_categories' ? 'categories' : $domain;
                 $res = $this->materializer->apply($materializerDomain, [$decoded], $storeId, $catalogId, $unitId);
-                if (($res['conflicts'] ?? 0) > 0) {
+                if (($res['conflicts']) > 0) {
                     $stillFailed++;
                     DB::table('arkan_import_wizard_items')->where('id', $item->id)->update([
                         'attempts' => (int) $item->attempts + 1,
@@ -285,7 +284,7 @@ final class ArkanImportWizardService
                 } else {
                     $retried++;
                     DB::table('arkan_import_wizard_items')->where('id', $item->id)->update([
-                        'status' => ($res['created'] ?? 0) > 0 ? 'imported' : 'linked',
+                        'status' => ($res['created']) > 0 ? 'imported' : 'linked',
                         'error_code' => null,
                         'error_message' => null,
                         'attempts' => (int) $item->attempts + 1,
@@ -547,13 +546,13 @@ final class ArkanImportWizardService
                     try {
                         $counts = $this->materializer->apply($materializerDomain, [$decoded], $storeId, $catalogId, $unitId);
                         foreach (['created', 'linked', 'skipped', 'conflicts'] as $k) {
-                            $results[$domain][$k] += (int) ($counts[$k] ?? 0);
+                            $results[$domain][$k] += (int) ($counts[$k]);
                         }
-                        if (($counts['conflicts'] ?? 0) > 0) {
+                        if (($counts['conflicts']) > 0) {
                             $this->recordItem($run['id'], $domain, (int) $row->source_id, 'failed', 'conflict', 'Identity or baseline conflict');
                             $results[$domain]['failed']++;
                         } else {
-                            $itemStatus = ($counts['created'] ?? 0) > 0 ? 'imported' : (($counts['linked'] ?? 0) > 0 ? 'linked' : 'skipped');
+                            $itemStatus = ($counts['created']) > 0 ? 'imported' : (($counts['linked']) > 0 ? 'linked' : 'skipped');
                             $this->recordItem($run['id'], $domain, (int) $row->source_id, $itemStatus);
                         }
                     } catch (Throwable $e) {

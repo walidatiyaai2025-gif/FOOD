@@ -194,6 +194,6 @@ final class ArkanConnectorSource implements ArkanReadSource
             }
         }
 
-        throw new RuntimeException('Arkan Connector returned an unsuccessful response'.($lastResponse ? ' (HTTP '.$lastResponse->status().')' : '').'.');
+        throw new RuntimeException('Arkan Connector returned an unsuccessful response'.' (HTTP '.$lastResponse->status().')'.'.');
     }
 }
