@@ -28,6 +28,7 @@ final class ArkanAdditiveMaterializer
             'price_tiers',
             'barcodes',
             'customer_item_prices',
+            'categories',
         ], true)) {
             throw new RuntimeException('Unknown Arkan import domain.');
         }
@@ -46,6 +47,7 @@ final class ArkanAdditiveMaterializer
                     'price_tiers' => $this->priceTier($row),
                     'barcodes' => $this->barcode($row),
                     'customer_item_prices' => $this->customerItemPrice($row),
+                    'categories' => $this->category($row, $catalogId),
                 };
             }, 3);
 
@@ -193,6 +195,71 @@ final class ArkanAdditiveMaterializer
         $this->ensureAddress($row, $sourceKey, $customerId);
 
         return $created ? 'created' : 'linked';
+    }
+
+    /** @param array<string,mixed> $row */
+    private function category(array $row, ?int $catalogId): string
+    {
+        $sourceKey = $this->sourceKey($row);
+        if ($sourceKey === null) {
+            return 'skipped';
+        }
+        if ($catalogId === null) {
+            throw new RuntimeException('B2B catalog is required for category sync.');
+        }
+
+        $sourceTable = (string) ($row['_arkan_table'] ?? (array_key_exists('ParentID', $row) ? 'wh_ItemSubGroups' : 'wh_ItemGroups'));
+        $id = $this->existingTarget($sourceTable, $sourceKey, 'categories');
+        if ($id !== null && app(ArkanSourceIdentityGuard::class)
+            ->conflicts($sourceTable, $sourceKey, 'categories', $id)) {
+            $this->conflict($sourceTable, $sourceKey, 'inconsistent_historical_source_mapping');
+
+            return 'conflicts';
+        }
+        if ($id !== null && $this->claimedByDifferentSource($sourceTable, $sourceKey, 'categories', $id)) {
+            $this->conflict($sourceTable, $sourceKey, 'duplicate_category_target_identity');
+
+            return 'conflicts';
+        }
+
+        if ($id !== null && DB::table('categories')->where('id', $id)->exists()) {
+            $this->link($sourceTable, $sourceKey, 'categories', $id);
+
+            return 'linked';
+        }
+
+        $name = $this->clean($row['Name_Ar'] ?? $row['Name_AR'] ?? $row['Name_En'] ?? $row['Name'] ?? '');
+        if ($name === '') {
+            $this->conflict($sourceTable, $sourceKey, 'missing_category_name');
+
+            return 'conflicts';
+        }
+
+        $parentId = null;
+        if ($sourceTable === 'wh_ItemSubGroups' && isset($row['ParentID']) && is_numeric($row['ParentID']) && (int) $row['ParentID'] > 0) {
+            $parentId = $this->existingTarget('wh_ItemGroups', (string) (int) $row['ParentID'], 'categories');
+        }
+
+        $slug = ($sourceTable === 'wh_ItemSubGroups' ? 'arkan-subgroup-' : 'arkan-group-').$sourceKey;
+        $existingBySlug = DB::table('categories')->where('slug', $slug)->value('id');
+        if ($existingBySlug !== null) {
+            $this->link($sourceTable, $sourceKey, 'categories', (int) $existingBySlug);
+
+            return 'linked';
+        }
+
+        $id = (int) DB::table('categories')->insertGetId([
+            'catalog_id' => $catalogId,
+            'parent_id' => $parentId,
+            'name' => $name,
+            'slug' => $slug,
+            'is_active' => ! isset($row['Status']) || (int) $row['Status'] !== 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->link($sourceTable, $sourceKey, 'categories', $id);
+
+        return 'created';
     }
 
     /** @param array<string,mixed> $row */
@@ -357,10 +424,17 @@ final class ArkanAdditiveMaterializer
                 return 'conflicts';
             }
 
+            $subGroupId = isset($row['ItemSubGroupId']) && is_numeric($row['ItemSubGroupId']) && (int) $row['ItemSubGroupId'] > 0
+                ? $this->existingTarget('wh_ItemSubGroups', (string) (int) $row['ItemSubGroupId'], 'categories')
+                : null;
+            $groupId = isset($row['ItemGroupId']) && is_numeric($row['ItemGroupId']) && (int) $row['ItemGroupId'] > 0
+                ? $this->existingTarget('wh_ItemGroups', (string) (int) $row['ItemGroupId'], 'categories')
+                : null;
+
             $id = (int) DB::table('products')->insertGetId([
                 'catalog_id' => $catalogId,
                 'unit_id' => $unitId,
-                'category_id' => null,
+                'category_id' => $subGroupId ?? $groupId,
                 'brand_id' => null,
                 'sku' => $sku,
                 'name' => $name,

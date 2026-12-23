@@ -15,7 +15,10 @@ final class ArkanScheduledSyncJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 1;
+    public int $tries = 3;
+
+    /** @var list<int> */
+    public array $backoff = [30, 120, 300];
 
     public int $timeout = 250;
 
@@ -52,6 +55,11 @@ final class ArkanScheduledSyncJob implements ShouldQueue
         $runId = null;
 
         try {
+            $resumeAfter = 0;
+            if (is_string($schedule->last_run_id) && $schedule->last_run_id !== '') {
+                $prevSummary = json_decode((string) (DB::table('arkan_sync_runs')->where('id', $schedule->last_run_id)->where('status', 'failed')->value('summary') ?? '{}'), true);
+                $resumeAfter = max(0, (int) ($prevSummary['last_completed_cursor'] ?? 0));
+            }
             $result = $coordinator->run(
                 $schedule->domain,
                 $schedule->environment,
@@ -62,6 +70,7 @@ final class ArkanScheduledSyncJob implements ShouldQueue
                 (int) $schedule->updated_by,
                 (int) $schedule->id,
                 $this->token,
+                $resumeAfter,
             );
             $runId = $result['run_id'] ?? null;
         } catch (Throwable $exception) {

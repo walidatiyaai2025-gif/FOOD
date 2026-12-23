@@ -143,7 +143,7 @@ final class ArkanIntegrationSettings
                 $state['stock_authority_enabled'] = (bool) ($input['stock_authority_enabled'] ?? false);
                 if ($state['enabled']
                     && ($state['price_authority_enabled'] || $state['stock_authority_enabled'])
-                    && ! config('arkan.allow_runtime_authority', false)) {
+                    && ! app(ArkanGateService::class)->allowsRuntimeAuthority()) {
                     throw ValidationException::withMessages([
                         'price_authority_enabled' => [__('arkan_integration.authority_warning')],
                     ]);

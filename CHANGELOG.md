@@ -1,3 +1,12 @@
+## 1.0.132 - Arkan Production Integration Control Center
+
+- Fix Production Gate deadlock via `ArkanGateService` with fail-closed defaults, `.env` emergency kill-switches, and explicit Super Admin readiness certification.
+- Add `ArkanReadinessService` checking PHP drivers, TLS, latency, SQL permissions, required tables, `dbo.wh_vw_ItemStock2Now` columns, queue availability, and scheduler heartbeat.
+- Redesign `/admin/settings/arkan` into a bilingual (AR/EN, RTL/LTR, Tajawal) 10-tab Control Center with 8-column KPI grid, toggle switches, 3-dot action menus, and sanitized JSON/CSV diagnostic exports.
+- Add 9-step resumable `ArkanImportWizardService` with checkpoint migration, Pause/Resume/Retry Failed, concurrency locking, and entity preview counts.
+- Complete `wh_ItemGroups`/`wh_ItemSubGroups` category sync, `ArkanConnectorSource` retry/backoff + full table PK support, `bcmath` decimal reconciliation with opening-balance double-count detection, and `ArkanRepresentativeScopeService` customer isolation.
+- Carry forward the signed v1.0.129 dependency runtime and synchronize Customer/Driver/Van identities to `1.0.132+132`.
+
 ## 1.0.131 - Arkan production convergence & fleet map recovery (#4447)
 
 - Complete Arkan catalog sync (`wh_Items`, `wh_ItemBarCodes`, `wh_Stores`, `wh_Cars`, `wh_PriceTypes`, `wh_CustomerItemsPrice`), package-level pricing, and `wh_vw_ItemStock2Now` stock authority.

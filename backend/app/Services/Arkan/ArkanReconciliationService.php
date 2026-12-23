@@ -18,6 +18,30 @@ final class ArkanReconciliationService
         private readonly B2bAccountLedgerService $ledger,
     ) {}
 
+    private function dec(mixed $value): string
+    {
+        if (! is_numeric($value) || ! is_finite((float) $value)) {
+            return '0.000';
+        }
+
+        return number_format((float) $value, 3, '.', '');
+    }
+
+    private function bcAdd3(string $a, string $b): string
+    {
+        return function_exists('bcadd') ? bcadd($a, $b, 3) : number_format((float) $a + (float) $b, 3, '.', '');
+    }
+
+    private function bcSub3(string $a, string $b): string
+    {
+        return function_exists('bcsub') ? bcsub($a, $b, 3) : number_format((float) $a - (float) $b, 3, '.', '');
+    }
+
+    private function isNonZero(string $a): bool
+    {
+        return function_exists('bccomp') ? bccomp(ltrim($a, '-'), '0.000', 3) > 0 : abs((float) $a) > 0.0005;
+    }
+
     /** @return array<string,mixed> */
     public function buildReport(string $environment = 'production'): array
     {
@@ -266,6 +290,8 @@ final class ArkanReconciliationService
         $customerExamples = (clone $base)->where('source_table', 'wh_Customers')->orderBy('source_id')->limit(10)->pluck('payload')->map(fn ($p) => json_decode((string) $p, true));
 
         $nativeComparison = $this->compareCustomers($environment, $customerSources);
+        $stockComparison = $this->compareStock($environment);
+        $priceComparison = $this->comparePrices($environment);
         $accountingSummary = [
             'gl_currencys' => (int) ($staged['gl_Currencys'] ?? 0),
             'gl_temp_headers' => (int) ($staged['gl_TempEntryHeader'] ?? 0),
@@ -303,7 +329,168 @@ final class ArkanReconciliationService
             'products' => $products,
             'customerExamples' => $customerExamples,
             'nativeComparison' => $nativeComparison,
+            'stockComparison' => $stockComparison,
+            'priceComparison' => $priceComparison,
             'accountingSummary' => $accountingSummary,
+        ];
+    }
+
+    /**
+     * Compare Arkan `wh_vw_ItemStock2Now` observations against FOODEX native warehouse inventories.
+     *
+     * @return array{rows:list<array<string,mixed>>,summary:array<string,int>}
+     */
+    private function compareStock(string $environment): array
+    {
+        if (! Schema::hasTable('arkan_current_stock_preview')) {
+            return ['rows' => [], 'summary' => ['checked' => 0, 'matched' => 0, 'differences' => 0, 'unmapped' => 0]];
+        }
+
+        $productLinks = DB::table('arkan_import_links')
+            ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+            ->where('source_table', 'wh_Items')
+            ->where('target_table', 'products')
+            ->where('scope_key', 'global')
+            ->pluck('target_id', 'source_key')
+            ->all();
+
+        $warehouseLinks = [];
+        foreach (['wh_Stores', 'wh_Cars'] as $table) {
+            foreach (DB::table('arkan_import_links')
+                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                ->where('source_table', $table)
+                ->where('target_table', 'warehouses')
+                ->where('scope_key', 'global')
+                ->get(['source_key', 'target_id']) as $l) {
+                $warehouseLinks[($table === 'wh_Cars' ? '1:' : '0:').$l->source_key] = (int) $l->target_id;
+            }
+        }
+
+        $previewRows = DB::table('arkan_current_stock_preview')
+            ->where('environment', $environment)
+            ->orderBy('source_item_id')
+            ->limit(250)
+            ->get();
+
+        $prodIds = [];
+        $whIds = [];
+        foreach ($previewRows as $r) {
+            $pid = $productLinks[(string) $r->source_item_id] ?? null;
+            $wid = $warehouseLinks[($r->is_car ? '1:' : '0:').$r->source_location_id] ?? null;
+            if ($pid !== null) {
+                $prodIds[] = (int) $pid;
+            }
+            if ($wid !== null) {
+                $whIds[] = (int) $wid;
+            }
+        }
+
+        $nativeInventories = [];
+        if ($prodIds !== [] && $whIds !== [] && Schema::hasTable('inventories')) {
+            foreach (DB::table('inventories')
+                ->whereIn('product_id', array_values(array_unique($prodIds)))
+                ->whereIn('warehouse_id', array_values(array_unique($whIds)))
+                ->get(['product_id', 'warehouse_id', 'quantity', 'reserved_quantity']) as $inv) {
+                $nativeInventories[$inv->product_id.':'.$inv->warehouse_id] = $inv;
+            }
+        }
+
+        $rows = [];
+        $matched = 0;
+        $differences = 0;
+        $unmapped = 0;
+        foreach ($previewRows as $r) {
+            $pid = $productLinks[(string) $r->source_item_id] ?? null;
+            $wid = $warehouseLinks[($r->is_car ? '1:' : '0:').$r->source_location_id] ?? null;
+            $srcQty = $this->dec($r->quantity);
+            if ($pid === null || $wid === null) {
+                $unmapped++;
+                $rows[] = [
+                    'source_item_id' => (int) $r->source_item_id,
+                    'source_location_id' => (int) $r->source_location_id,
+                    'is_car' => (bool) $r->is_car,
+                    'source_qty' => (float) $srcQty,
+                    'native_qty' => null,
+                    'diff' => null,
+                    'status' => 'unmapped',
+                ];
+
+                continue;
+            }
+            $inv = $nativeInventories[$pid.':'.$wid] ?? null;
+            $nativeQty = $inv !== null ? $this->dec($inv->quantity) : '0.000';
+            $diff = $this->bcSub3($nativeQty, $srcQty);
+            $isDiff = $this->isNonZero($diff);
+            $isDiff ? $differences++ : $matched++;
+            $rows[] = [
+                'source_item_id' => (int) $r->source_item_id,
+                'source_location_id' => (int) $r->source_location_id,
+                'is_car' => (bool) $r->is_car,
+                'product_id' => (int) $pid,
+                'warehouse_id' => (int) $wid,
+                'source_qty' => (float) $srcQty,
+                'native_qty' => (float) $nativeQty,
+                'diff' => (float) $diff,
+                'status' => $isDiff ? 'difference' : 'matched',
+            ];
+        }
+
+        return [
+            'rows' => array_slice($rows, 0, 100),
+            'summary' => [
+                'checked' => count($rows),
+                'matched' => $matched,
+                'differences' => $differences,
+                'unmapped' => $unmapped,
+            ],
+        ];
+    }
+
+    /** @return array{rows:list<array<string,mixed>>,summary:array<string,int>} */
+    private function comparePrices(string $environment): array
+    {
+        if (! Schema::hasTable('arkan_price_observations')) {
+            return ['rows' => [], 'summary' => ['checked' => 0, 'matched' => 0, 'differences' => 0]];
+        }
+
+        $obs = DB::table('arkan_price_observations as o')
+            ->join('products as p', 'p.id', '=', 'o.product_id')
+            ->leftJoin('store_products as sp', 'sp.product_id', '=', 'o.product_id')
+            ->where('o.package_number', 1)
+            ->where('o.tier_number', 5)
+            ->orderByDesc('o.id')
+            ->limit(250)
+            ->get(['o.product_id', 'o.source_item_key', 'o.source_price', 'p.name', 'p.sku', 'sp.price as native_price']);
+
+        $seen = [];
+        $rows = [];
+        $matched = 0;
+        $differences = 0;
+        foreach ($obs as $o) {
+            if (isset($seen[$o->product_id])) {
+                continue;
+            }
+            $seen[$o->product_id] = true;
+            $src = $this->dec($o->source_price);
+            $nat = $o->native_price !== null ? $this->dec($o->native_price) : null;
+            $diff = $nat !== null ? $this->bcSub3($nat, $src) : null;
+            $isDiff = $diff === null || $this->isNonZero($diff);
+            $isDiff ? $differences++ : $matched++;
+            $rows[] = [
+                'product_id' => (int) $o->product_id,
+                'sku' => (string) $o->sku,
+                'name' => (string) $o->name,
+                'source_item_id' => (int) $o->source_item_key,
+                'source_price' => (float) $src,
+                'native_price' => $nat !== null ? (float) $nat : null,
+                'diff' => $diff !== null ? (float) $diff : null,
+                'status' => $isDiff ? 'difference' : 'matched',
+            ];
+        }
+
+        return [
+            'rows' => array_slice($rows, 0, 100),
+            'summary' => ['checked' => count($rows), 'matched' => $matched, 'differences' => $differences],
         ];
     }
 
@@ -348,6 +535,24 @@ final class ArkanReconciliationService
         $discrepancies = 0;
         $creditMismatches = 0;
 
+        // Batch check for potential opening-balance double counting across mapped customers.
+        $doubleCountCustomerIds = [];
+        if ($mapped !== [] && Schema::hasTable('customer_account_ledger_entries')) {
+            $b2bIds = array_values($mapped);
+            foreach (DB::table('customer_account_ledger_entries')
+                ->whereIn('b2b_customer_id', $b2bIds)
+                ->whereIn('entry_type', ['opening_balance', 'legacy_opening_balance'])
+                ->whereIn('b2b_customer_id', static function ($sub): void {
+                    $sub->select('b2b_customer_id')
+                        ->from('customer_account_ledger_entries')
+                        ->whereIn('source', ['legacy_foodex_import', 'legacy_foodex_finance']);
+                })
+                ->distinct()
+                ->pluck('b2b_customer_id') as $dcId) {
+                $doubleCountCustomerIds[(int) $dcId] = true;
+            }
+        }
+
         foreach ($mapped as $sourceId => $b2bCustomerId) {
             $b2bCustomer = B2bCustomer::query()->find($b2bCustomerId);
             $account = DB::table('b2b_accounts')->where('b2b_customer_id', $b2bCustomerId)->first();
@@ -364,12 +569,14 @@ final class ArkanReconciliationService
                 'refunds_debit' => 0.0,
                 'type50_orders' => 0,
             ];
-            $srcCredits = $src['returns_credit'] + $src['invoices_paid'] + $src['receipts_credit'];
-            $srcDebits = $src['invoices_net'] + $src['refunds_debit'];
-            $srcBalance = round($srcCredits - $srcDebits, 3);
-            $srcCreditLimit = is_numeric($srcPayload['CreditLimit'] ?? null)
-                ? round((float) $srcPayload['CreditLimit'], 3)
+            $srcCredits = $this->bcAdd3($this->bcAdd3($this->dec($src['returns_credit']), $this->dec($src['invoices_paid'])), $this->dec($src['receipts_credit']));
+            $srcDebits = $this->bcAdd3($this->dec($src['invoices_net']), $this->dec($src['refunds_debit']));
+            $srcBalanceStr = $this->bcSub3($srcCredits, $srcDebits);
+            $srcBalance = (float) $srcBalanceStr;
+            $srcCreditLimitStr = is_numeric($srcPayload['CreditLimit'] ?? null)
+                ? $this->dec($srcPayload['CreditLimit'])
                 : null;
+            $srcCreditLimit = $srcCreditLimitStr !== null ? (float) $srcCreditLimitStr : null;
 
             $nativeSummary = null;
             $nativeError = null;
@@ -379,17 +586,32 @@ final class ArkanReconciliationService
                 $nativeError = class_basename($e);
             }
 
-            $nativeBalance = $nativeSummary !== null ? (float) $nativeSummary['balance'] : null;
-            $nativeCreditLimit = round((float) $account->credit_limit, 3);
-            $balanceDiff = $nativeBalance !== null ? round($nativeBalance - $srcBalance, 3) : null;
-            $creditDiff = $srcCreditLimit !== null ? round($nativeCreditLimit - $srcCreditLimit, 3) : 0.0;
+            $nativeBalanceStr = $nativeSummary !== null ? $this->dec($nativeSummary['balance']) : null;
+            $nativeBalance = $nativeBalanceStr !== null ? (float) $nativeBalanceStr : null;
+            $nativeCreditLimitStr = $this->dec($account->credit_limit);
+            $nativeCreditLimit = (float) $nativeCreditLimitStr;
+            $balanceDiffStr = $nativeBalanceStr !== null ? $this->bcSub3($nativeBalanceStr, $srcBalanceStr) : null;
+            $balanceDiff = $balanceDiffStr !== null ? (float) $balanceDiffStr : null;
+            $creditDiffStr = $srcCreditLimitStr !== null ? $this->bcSub3($nativeCreditLimitStr, $srcCreditLimitStr) : '0.000';
+            $creditDiff = (float) $creditDiffStr;
 
-            $isCreditMismatch = $srcCreditLimit !== null && abs($creditDiff) > 0.01;
-            $isBalanceMismatch = $balanceDiff === null || abs($balanceDiff) > 0.01;
+            $isCreditMismatch = $srcCreditLimitStr !== null && $this->isNonZero($creditDiffStr);
+            $isBalanceMismatch = $balanceDiffStr === null || $this->isNonZero($balanceDiffStr);
+            $hasDoubleCountRisk = isset($doubleCountCustomerIds[$b2bCustomerId]);
+            $reasons = [];
+            if ($isBalanceMismatch) {
+                $reasons[] = $nativeError !== null ? 'native_ledger_error' : 'balance_variance';
+            }
+            if ($isCreditMismatch) {
+                $reasons[] = 'credit_limit_diff';
+            }
+            if ($hasDoubleCountRisk) {
+                $reasons[] = 'potential_opening_balance_double_count';
+            }
             if ($isCreditMismatch) {
                 $creditMismatches++;
             }
-            if ($isBalanceMismatch || $isCreditMismatch) {
+            if ($isBalanceMismatch || $isCreditMismatch || $hasDoubleCountRisk) {
                 $discrepancies++;
             } else {
                 $matched++;
@@ -406,8 +628,9 @@ final class ArkanReconciliationService
                 'native_balance' => $nativeBalance,
                 'balance_diff' => $balanceDiff,
                 'type50_orders' => (int) $src['type50_orders'],
+                'reasons' => $reasons,
                 'native_error' => $nativeError,
-                'status' => ($isBalanceMismatch || $isCreditMismatch) ? 'discrepancy' : 'matched',
+                'status' => ($isBalanceMismatch || $isCreditMismatch || $hasDoubleCountRisk) ? 'discrepancy' : 'matched',
             ];
         }
 

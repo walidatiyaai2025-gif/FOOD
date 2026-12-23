@@ -7,8 +7,8 @@ use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 /**
- * Production shadow reads are a separate opt-in, not an implicit consequence of
- * saving credentials. Native materialization stays a separate certification gate.
+ * Production shadow reads support both direct SQL Server and verified HTTPS Connector API
+ * after Super Admin activation. Native materialization remains gated by certification.
  */
 final class ArkanOperationalAccess
 {
@@ -18,7 +18,7 @@ final class ArkanOperationalAccess
             return Schema::hasTable('arkan_convergence_state') && (app(ArkanConvergence::class)->state('operational.control')['enabled'] ?? false);
         }
 
-        if (! config('arkan.allow_operational_reads', false)
+        if (! app(ArkanGateService::class)->allowsOperationalReads()
             || ! Schema::hasTable('arkan_convergence_state')) {
             return false;
         }
@@ -28,14 +28,21 @@ final class ArkanOperationalAccess
         }
 
         $settings = app(ArkanIntegrationSettings::class)->snapshot();
+        if (! $settings['enabled'] || $settings['environment'] !== 'production') {
+            return false;
+        }
 
-        return $settings['enabled']
-            && $settings['environment'] === 'production'
-            && $settings['connection']['mode'] === 'direct_sql'
-            && $settings['connection']['host'] !== ''
-            && $settings['connection']['username'] !== ''
-            && $settings['connection']['password_configured']
-            && strcasecmp($settings['connection']['database'], 'Foodex') === 0;
+        $conn = $settings['connection'];
+        if (($conn['mode'] ?? '') === 'connector_api') {
+            return trim((string) ($conn['endpoint'] ?? '')) !== ''
+                && (bool) ($conn['token_configured'] ?? false);
+        }
+
+        return ($conn['mode'] ?? '') === 'direct_sql'
+            && trim((string) ($conn['host'] ?? '')) !== ''
+            && trim((string) ($conn['username'] ?? '')) !== ''
+            && (bool) ($conn['password_configured'] ?? false)
+            && strcasecmp((string) ($conn['database'] ?? ''), 'Foodex') === 0;
     }
 
     public function assertRead(): void
@@ -51,7 +58,7 @@ final class ArkanOperationalAccess
             || in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
 
         return $allowedDriver
-            && (app()->environment('local') || (config('arkan.allow_native_materialization', false) && $this->canRead()));
+            && (app()->environment('local') || (app(ArkanGateService::class)->allowsNativeMaterialization() && $this->canRead()));
     }
 
     public function assertMaterialization(): void

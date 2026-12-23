@@ -32,11 +32,13 @@ final class ArkanSyncCoordinator
         ?int $actorId = null,
         ?int $scheduleId = null,
         ?string $dispatchToken = null,
+        int $resumeAfterId = 0,
     ): array {
         $table = match ($domain) {
             'customers', 'assignments' => 'wh_Customers',
             'products' => 'wh_Items',
             'representatives' => 'wh_SalesReps',
+            'categories' => 'wh_ItemGroups',
             default => throw new RuntimeException('Unsupported Arkan sync domain.'),
         };
 
@@ -49,15 +51,15 @@ final class ArkanSyncCoordinator
             $this->assertScheduleActive($scheduleId, $dispatchToken);
         }
 
-        // No real source experimentation until P3 has been programmed and an operator gate is opened.
-        if (! config('arkan.allow_real_source_trials', false)) {
-            throw new RuntimeException('Arkan source trials are locked until P0–P3 programming and approval.');
+        // Real-source synchronization requires either explicit env override or Super Admin Production Gate approval.
+        if (! app(ArkanGateService::class)->allowsRealSourceTrials()) {
+            throw new RuntimeException('Arkan source trials require readiness check and Super Admin approval.');
         }
 
         $snapshot = $this->settings->snapshot();
         $flag = match ($domain) {
             'customers' => 'customers_enabled',
-            'products' => 'products_enabled',
+            'products', 'categories' => 'products_enabled',
             'representatives' => 'representatives_enabled',
             'assignments' => 'assignments_enabled',
         };
@@ -130,8 +132,8 @@ final class ArkanSyncCoordinator
                 'updated_at' => now(),
             ]);
 
-            $afterId = 0;
-            // Bounded batches avoid exhausting cPanel; a checkpointed job is required for large tenants.
+            $afterId = max(0, $resumeAfterId);
+            // Bounded batches avoid exhausting cPanel; a checkpointed job resumes cleanly across restarts.
             for ($pageIndex = 0; $pageIndex < 1000; $pageIndex++) {
                 if ($scheduleId !== null) {
                     $this->assertScheduleActive($scheduleId, $dispatchToken);
@@ -139,7 +141,7 @@ final class ArkanSyncCoordinator
                 if ($budget->exhausted()) {
                     throw new RuntimeException('Arkan sync exceeded its safe lease budget; reconcile before retry.');
                 }
-                $page = $adapter->page($connection, $table, $afterId, 100);
+                $page = $this->fetchPageWithBackoff($adapter, $connection, $table, $afterId);
                 if ($budget->exhausted()) {
                     throw new RuntimeException('Arkan source page exceeded the safe lease budget.');
                 }
@@ -217,5 +219,26 @@ final class ArkanSyncCoordinator
                 ->isAllowed($schedule, $this->settings->snapshot())) {
             throw new RuntimeException('Arkan schedule changed or was disabled; import stopped.');
         }
+    }
+
+    /** @return array{rows:list<array<string,mixed>>,next_cursor:int|null} */
+    private function fetchPageWithBackoff(ArkanReadSource $adapter, array $connection, string $table, int $afterId): array
+    {
+        $attempt = 0;
+        while ($attempt < 3) {
+            $attempt++;
+            try {
+                return $adapter->page($connection, $table, $afterId, 100);
+            } catch (Throwable $exception) {
+                if ($attempt >= 3) {
+                    throw $exception;
+                }
+                if (! app()->runningUnitTests()) {
+                    usleep($attempt === 1 ? 250_000 : 750_000);
+                }
+            }
+        }
+
+        return ['rows' => [], 'next_cursor' => null];
     }
 }

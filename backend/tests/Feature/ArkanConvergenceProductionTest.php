@@ -576,10 +576,9 @@ class ArkanConvergenceProductionTest extends TestCase
 
         // Control Center page renders TLS notice, never prints secret password/token
         $this->actingAs($superAdmin)
-            ->get('/admin/settings/arkan?environment=production')
+            ->get('/admin/settings/arkan?tab=connection&environment=production')
             ->assertOk()
             ->assertSee('Trust SQL Server TLS certificate', false)
-            ->assertSee('Operational convergence control center', false)
             ->assertDontSee('top-secret-password', false);
 
         // Pausing immediately blocks operational reads
