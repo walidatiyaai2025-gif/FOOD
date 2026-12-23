@@ -431,6 +431,25 @@ if (app()->environment('local')) {
 }
 
 $arkanReadAllowed = fn () => app(ArkanOperationalAccess::class)->canRead();
+// Native production writes remain gated separately from read-only staging.
+Artisan::command('foodex:arkan-production-materialize', function (ArkanOperationalSync $sync, ArkanConvergence $state): int {
+    app(ArkanOperationalAccess::class)->assertMaterialization();
+    foreach (['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'] as $table) {
+        if (! isset($state->state('operational.snapshot.'.$table)['complete_at'])) {
+            return 0;
+        }
+    }
+    if (! ($state->state('operational.control')['enabled'] ?? false)) {
+        $sync->seed();
+        $sync->seedHistory();
+        $state->save('operational.control', ['enabled' => true]);
+    }
+    $this->line(json_encode($sync->run(100), JSON_THROW_ON_ERROR));
+
+    return 0;
+});
+Schedule::command('foodex:arkan-production-materialize')->everyMinute()->runInBackground()->withoutOverlapping(120)->when(fn () => ! app()->environment('local') && app(ArkanOperationalAccess::class)->canMaterialize());
+
 // Disabled integrations and web heartbeat must not hold schedule:run open for a minute.
 $arkanFrequency = app()->runningInConsole() && (app()->environment('local') || (config('arkan.allow_real_source_trials', false) && config('arkan.allow_operational_reads', false))) ? 'everyFifteenSeconds' : 'everyMinute';
 

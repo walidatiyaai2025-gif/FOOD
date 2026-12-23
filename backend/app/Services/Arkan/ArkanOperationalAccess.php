@@ -41,10 +41,15 @@ final class ArkanOperationalAccess
         }
     }
 
+    public function canMaterialize(): bool
+    {
+        return in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)
+            && (app()->environment('local') || (config('arkan.allow_native_materialization', false) && $this->canRead()));
+    }
+
     public function assertMaterialization(): void
     {
-        if (! in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)
-            || ! app()->environment('local')) {
+        if (! $this->canMaterialize()) {
             throw new RuntimeException('Arkan operational materialization awaits certified production acceptance.');
         }
     }

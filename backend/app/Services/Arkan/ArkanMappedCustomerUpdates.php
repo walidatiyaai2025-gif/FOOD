@@ -25,7 +25,7 @@ final class ArkanMappedCustomerUpdates
 
     public function apply(array $row): string
     {
-        if (! app()->environment('local')) {
+        if (! app(ArkanOperationalAccess::class)->canMaterialize()) {
             throw new \RuntimeException('Local only');
         }
         $key = (string) ($row['ID'] ?? '');

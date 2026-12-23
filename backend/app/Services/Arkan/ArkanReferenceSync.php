@@ -44,7 +44,7 @@ final class ArkanReferenceSync
                         app(ArkanOperationalAccess::class)->assertRead();
                         if ($batch) {
                             DB::table('arkan_preview_rows')->upsert($batch, ['environment', 'source_table', 'source_id'], ['payload', 'observed_at']);
-                        }if ($changedRows && app()->environment('local')) {
+                        }if ($changedRows && app(ArkanOperationalAccess::class)->canMaterialize()) {
                             app(ArkanOperationalSync::class)->enqueue($table, $changedRows);
                         }
                     });

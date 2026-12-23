@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'allow_native_materialization' => env('ARKAN_NATIVE_MATERIALIZATION_APPROVED', false),
     // Enabled production direct-SQL profile authorizes read-only staging; fresh installs have no enabled profile.
     'allow_operational_reads' => env('ARKAN_OPERATIONAL_READS_APPROVED', true),
     // Real-source trials require explicit operator authorization after P0–P3 completion.
