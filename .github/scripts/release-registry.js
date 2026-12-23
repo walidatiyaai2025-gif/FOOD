@@ -147,6 +147,37 @@ function validateRegistry(root, registry, expectedVersion = null, options = {}) 
   return { version: repoVersion, digest };
 }
 
+// One-time registry recovery for the already published 1.0.128-1.0.130 releases.
+// The release evidence is tied to immutable GitHub release assets and tag sources.
+// This does not modify the normal one-version-per-PR rule for other changes.
+const RECOVERY_128_130 = Object.freeze([
+  ['1.0.128', 'ed11ebda5143238214972eddec362bdc322fedb64d4b9fd67572fbd4a11d722f', '1bb14f5463d0de822564c7fe1d30905a686850e9'],
+  ['1.0.129', 'e29b020a9b3dbeb13d72d7f39fa85a42313f73068df85742c35427eb45544589', 'efd61b71521aa8827c80338fde2115c7345c8941'],
+  ['1.0.130', '9700259a2f02718d036777ab645f61e1cb6e3cb6cdb4d92c2139cd5b9b30e74b', '9651bb12d88fcb3f6b5e245098c2e99290b21f32'],
+]);
+
+function isVerifiedPublished128To130Catchup(base, head) {
+  if (base?.current_version !== '1.0.127'
+      || head?.current_version !== '1.0.130'
+      || head.releases.length !== base.releases.length + RECOVERY_128_130.length) {
+    return false;
+  }
+  return RECOVERY_128_130.every(([version, digest, commit], offset) => {
+    const entry = head.releases[base.releases.length + offset];
+    return entry?.version === version
+      && entry.state === 'published'
+      && entry.registration === 'generated-release'
+      && entry.dashboard_update_sha256 === digest
+      && entry.note === 'Registry recovery from published GitHub release v' + version
+        + '; manifest and published asset digest verified; source ' + commit
+      && entry.release_notes === 'docs/release/UPDATE_NOTES_' + version + '.md'
+      && entry.dashboard_update_manifest === 'Release/Updates/FOODEX-Update.json'
+      && entry.dashboard_update_package === 'Release/Updates/FOODEX-Update.zip'
+      && entry.dashboard_update_checksum === 'Release/Updates/FOODEX-Update.sha256.txt'
+      && entry.dashboard_update_file_list === 'Release/Updates/FOODEX-Update.files.txt';
+  });
+}
+
 function assertAppendOnly(base, head) {
   if (!base) return;
   if (!Array.isArray(base.releases) || !Array.isArray(head.releases)) {
@@ -169,7 +200,8 @@ function assertAppendOnly(base, head) {
     return;
   }
 
-  if (head.releases.length !== base.releases.length + 1) {
+  if (head.releases.length !== base.releases.length + 1
+      && !isVerifiedPublished128To130Catchup(base, head)) {
     fail('A release PR must append exactly one new version.');
   }
   if (compareVersions(head.current_version, base.current_version) <= 0) {
