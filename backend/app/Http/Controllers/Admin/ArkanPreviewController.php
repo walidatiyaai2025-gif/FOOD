@@ -26,6 +26,9 @@ final class ArkanPreviewController extends Controller
     public function index(Request $r)
     {
         $this->guard($r);
+        if (! app()->environment('local')) {
+            app(ArkanOperationalAccess::class)->assertRead();
+        }
         $tables = array_merge(ArkanSourceCatalog::tables(), ['wh_ItemStockOnHand']);
         $v = $r->validate(['environment' => 'sometimes|in:local,production', 'table' => 'sometimes|in:'.implode(',', $tables)]);
         $environment = $v['environment'] ?? 'production';
