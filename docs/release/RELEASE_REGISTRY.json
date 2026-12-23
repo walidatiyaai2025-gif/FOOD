@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "main-authoritative-append-only",
-  "current_version": "1.0.131",
+  "current_version": "1.0.132",
   "releases": [
     {
       "version": "1.0.40",
@@ -482,6 +482,18 @@
       "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
       "dashboard_update_sha256": "f5ba1be024e2455ee7b130a664a47737fb1399bb6fc9f454c9056d58d45b7b8f",
       "note": "FOODEX 1.0.131 synchronized release automatically registered by Release Factory from source 02409c59f4b57c74a8e7539aa562f5d61b0b1413. Dashboard update is directly deployable over 1.0.130; Customer 1.0.131+131 is frozen/carried forward; Driver/Van are synchronized at 1.0.131+131."
+    },
+    {
+      "version": "1.0.132",
+      "state": "published",
+      "registration": "generated-release",
+      "release_notes": "docs/release/UPDATE_NOTES_1.0.132.md",
+      "dashboard_update_manifest": "Release/Updates/FOODEX-Update.json",
+      "dashboard_update_package": "Release/Updates/FOODEX-Update.zip",
+      "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
+      "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
+      "dashboard_update_sha256": "2ae44da3e63d1a631f8686f1baac65a8da2d3a30722ea881fd639977bb720f27",
+      "note": "FOODEX 1.0.132 synchronized release automatically registered by Release Factory from source 752bb3b98161497cefdd3a8c67293785e0d67cbb. Dashboard update is directly deployable over 1.0.131; Customer 1.0.132+132 is frozen/carried forward; Driver/Van are synchronized at 1.0.132+132."
     }
   ]
 }
