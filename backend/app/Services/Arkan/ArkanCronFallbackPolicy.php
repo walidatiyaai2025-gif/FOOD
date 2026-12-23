@@ -28,12 +28,19 @@ final class ArkanCronFallbackPolicy
     /** Redis retry_after must exceed the 250s job timeout or a job may be delivered twice. */
     public const MIN_REDIS_RETRY_AFTER = 251;
 
+    /** Queue connections with a known, reviewed execution path. */
+    public const SUPPORTED_QUEUE_CONNECTIONS = ['sync', 'redis', 'database'];
+
     /**
      * Single routing rule shared by readiness and dispatch (#4454 W02).
      * Returns null when no safe execution path exists (fail-closed).
      */
     public static function route(string $queueConnection, int $redisRetryAfter, bool $sharedCronAllowed, bool $jobsTable): ?string
     {
+        if (! in_array($queueConnection, self::SUPPORTED_QUEUE_CONNECTIONS, true)) {
+            return null;
+        }
+
         if ($queueConnection === 'redis' && $redisRetryAfter >= self::MIN_REDIS_RETRY_AFTER) {
             return self::ROUTE_REDIS;
         }
@@ -73,7 +80,7 @@ final class ArkanCronFallbackPolicy
         $mode = match (true) {
             $queue === 'redis' && $redis => self::MODE_QUEUE_WORKER,
             $queue === 'database' && $jobsTable => self::MODE_DATABASE_QUEUE_CRON,
-            in_array($queue, ['sync', 'redis', 'database'], true) => self::MODE_BOUNDED_CRON,
+            in_array($queue, self::SUPPORTED_QUEUE_CONNECTIONS, true) => self::MODE_BOUNDED_CRON,
             default => self::MODE_BLOCKED,
         };
 
@@ -93,13 +100,14 @@ final class ArkanCronFallbackPolicy
             default => 'stale',
         };
 
-        if (($env['emergency_stop'] ?? false) === true) {
+        $emergencyStop = ($env['emergency_stop'] ?? false) === true;
+        if ($emergencyStop) {
             $reasons[] = 'emergency_stop_active';
         }
 
         $canDispatch = $mode !== self::MODE_BLOCKED
             && $lockStore !== null
-            && ! in_array('emergency_stop_active', $reasons, true);
+            && ! $emergencyStop;
 
         return [
             'mode' => $mode,

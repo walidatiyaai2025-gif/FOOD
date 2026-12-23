@@ -61,6 +61,17 @@ class ArkanExecutionPolicyTest extends TestCase
         $this->assertNull(ArkanCronFallbackPolicy::route('database', 0, false, true));
     }
 
+    public function test_unsupported_queue_connection_fails_closed_for_route_and_policy(): void
+    {
+        $this->assertNull(ArkanCronFallbackPolicy::route('beanstalkd', 0, true, true));
+        $this->assertNull(ArkanCronFallbackPolicy::route('sqs', 900, true, true));
+
+        $decision = ArkanCronFallbackPolicy::decide(['queue_connection' => 'beanstalkd', 'cache_store' => 'file']);
+        $this->assertSame(ArkanCronFallbackPolicy::MODE_BLOCKED, $decision['mode']);
+        $this->assertFalse($decision['can_dispatch']);
+        $this->assertContains('unsupported_queue_connection', $decision['reasons']);
+    }
+
     public function test_stale_heartbeat_blocks_readiness(): void
     {
         $decision = ArkanCronFallbackPolicy::decide([

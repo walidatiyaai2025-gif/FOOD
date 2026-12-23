@@ -15,7 +15,7 @@ final class ArkanOdbcDriverInventory
     public static function parseOdbcinstIni(string $ini): array
     {
         $drivers = [];
-        foreach (preg_split('/\R/', $ini) ?: [] as $line) {
+        foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $ini)) as $line) {
             $line = trim($line);
             if (preg_match('/^\[([^\]]+)\]$/', $line, $m) === 1) {
                 $name = trim($m[1]);
@@ -45,7 +45,7 @@ final class ArkanOdbcDriverInventory
             if (preg_match('/^ODBC Driver (\d+) for SQL Server$/i', $driver, $m) === 1) {
                 $msDrivers[] = $driver;
                 $versions[] = (int) $m[1];
-            } elseif (stripos($driver, 'freetds') !== false) {
+            } elseif (str_contains(strtolower($driver), 'freetds')) {
                 $freetds = true;
             } else {
                 $other[] = $driver;
@@ -85,12 +85,15 @@ final class ArkanOdbcDriverInventory
      */
     public static function detect(): array
     {
-        $paths = array_filter([
-            getenv('ODBCSYSINI') ? rtrim((string) getenv('ODBCSYSINI'), '/').'/odbcinst.ini' : null,
+        $sysIni = getenv('ODBCSYSINI');
+        $paths = [
             '/etc/odbcinst.ini',
             '/usr/local/etc/odbcinst.ini',
             '/opt/homebrew/etc/odbcinst.ini',
-        ]);
+        ];
+        if (is_string($sysIni) && $sysIni !== '') {
+            array_unshift($paths, rtrim($sysIni, '/').'/odbcinst.ini');
+        }
 
         $drivers = [];
         foreach ($paths as $path) {

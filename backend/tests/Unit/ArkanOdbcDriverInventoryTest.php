@@ -10,7 +10,7 @@ class ArkanOdbcDriverInventoryTest extends TestCase
 {
     public function test_parses_odbcinst_sections(): void
     {
-        $ini = "[ODBC]\nTrace=No\n\n[ODBC Driver 18 for SQL Server]\nDriver=/opt/microsoft/msodbcsql18/lib64/libmsodbcsql-18.so\n\n[FreeTDS]\nDriver=/usr/lib/libtdsodbc.so\n";
+        $ini = "[ODBC]\r\nTrace=No\n\n[ODBC Driver 18 for SQL Server]\nDriver=/opt/microsoft/msodbcsql18/lib64/libmsodbcsql-18.so\n\n[FreeTDS]\nDriver=/usr/lib/libtdsodbc.so\n";
 
         $this->assertSame(['ODBC Driver 18 for SQL Server', 'FreeTDS'], ArkanOdbcDriverInventory::parseOdbcinstIni($ini));
     }
