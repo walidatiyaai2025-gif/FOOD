@@ -455,6 +455,30 @@ Artisan::command('foodex:arkan-reference {--accounting} {--history}', function (
 });
 Schedule::command('foodex:arkan-reference')->{$arkanFrequency}()->runInBackground()->withoutOverlapping(5)->when($arkanReadAllowed);
 Schedule::command('foodex:arkan-reference --history')->dailyAt('01:00')->runInBackground()->withoutOverlapping(120)->when($arkanReadAllowed);
+// Bootstrap historical staging immediately rather than waiting for the nightly reconciliation.
+Artisan::command('foodex:arkan-bootstrap-history', function (ArkanReferenceSync $sync, ArkanConvergence $state): int {
+    foreach (['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'] as $table) {
+        if (! isset($state->state('operational.snapshot.'.$table)['complete_at'])) {
+            $result = $sync->run([$table]);
+            $this->line(json_encode($result, JSON_THROW_ON_ERROR));
+
+            return isset($result[$table]['error']) ? 1 : 0;
+        }
+    }
+
+    return 0;
+});
+Schedule::command('foodex:arkan-bootstrap-history')->everyMinute()->runInBackground()->withoutOverlapping(120)->when($arkanReadAllowed)->when(function () {
+    $state = app(ArkanConvergence::class);
+    foreach (['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'] as $table) {
+        if (! isset($state->state('operational.snapshot.'.$table)['complete_at'])) {
+            return true;
+        }
+    }
+
+    return false;
+});
+
 Schedule::command('foodex:arkan-reference --accounting')->dailyAt('02:15')->runInBackground()->withoutOverlapping(120)->when($arkanReadAllowed);
 
 Artisan::command('foodex:arkan-current-stock', function (ArkanCurrentStockSync $sync): int {

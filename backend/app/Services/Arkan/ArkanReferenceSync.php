@@ -53,6 +53,9 @@ final class ArkanReferenceSync
                 $staged = DB::table('arkan_preview_rows')->where('environment', 'production')->where('source_table', $table)->count();
                 $result[$table] = ['source_count' => $count, 'staged_count' => $staged, 'changed' => $changed, 'missing_or_deleted' => max(0, $staged - $count), 'last_success' => now()->toIso8601String()];
                 $state->save('reference.'.$table, $result[$table]);
+                if (in_array($table, ['wh_TransHeader', 'wh_TransDetails', 'wh_PrTrans'], true) && $staged >= $count) {
+                    $state->save('operational.snapshot.'.$table, ['complete_at' => now()->toIso8601String(), 'source_count' => $count]);
+                }
             } catch (\Throwable $e) {
                 $state->failure('reference.'.$table, $e);
                 $result[$table] = ['error' => class_basename($e)];
