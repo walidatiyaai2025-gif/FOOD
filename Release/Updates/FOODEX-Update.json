@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.132",
-  "minimum_current_version": "1.0.131",
-  "source_base": "02409c59f4b57c74a8e7539aa562f5d61b0b1413",
-  "source_commit": "752bb3b98161497cefdd3a8c67293785e0d67cbb",
-  "sha256": "2ae44da3e63d1a631f8686f1baac65a8da2d3a30722ea881fd639977bb720f27",
+  "target_version": "1.0.133",
+  "minimum_current_version": "1.0.132",
+  "source_base": "752bb3b98161497cefdd3a8c67293785e0d67cbb",
+  "source_commit": "ecc342aafc755f0e40ef58f8e4777e905d823c6e",
+  "sha256": "8290b16a4a087b6094ac28796a2af8292f5e97cbd480f6e575c9518f316787da",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -245,20 +245,20 @@
     "backend/database/migrations/2026_12_23_120000_create_arkan_import_wizard_and_sync_tables.php"
   ],
   "delta": {
-    "file_count": 2071,
-    "source_file_count": 1953,
+    "file_count": 2079,
+    "source_file_count": 1961,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Fix Production Gate deadlock via `ArkanGateService` with fail-closed defaults, `.env` emergency kill-switches, and explicit Super Admin readiness certification. Add `ArkanReadinessService` checking PHP drivers, TLS, latency, SQL permissions, required tables, `dbo.wh_vw_ItemStock2Now` columns, queue availability, and scheduler heartbeat. Redesign `/admin/settings/arkan` into a bilingual (AR/EN, RTL/LTR, Tajawal) 10-tab Control Center with 8-column KPI grid, toggle switches, 3-dot action menus, and sanitized JSON/CSV diagnostic exports. Add 9-step resumable `ArkanImportWizardService` with checkpoint migration, Pause/Resume/Retry Failed, concurrency locking, and entity preview counts. Complete `wh_ItemGroups`/`wh_ItemSubGroups` category sync, `ArkanConnectorSource` retry/backoff + full table PK support, `bcmath` decimal reconciliation with opening-balance double-count detection, and `ArkanRepresentativeScopeService` customer isolation. Carry forward the signed v1.0.129 dependency runtime and synchronize Customer/Driver/Van identities to `1.0.132+132`.",
+  "release_notes": "Add automatic `pdo_sqlsrv` -> `PDO_ODBC` FreeTDS/GnuTLS connection strategy resolution (`ArkanLegacyTlsOdbcConfig`, `ArkanDirectSqlSource`) with private atomic configuration generation under `storage/app/private/arkan-odbc/`. Keep SQL Server 18456 authentication rejections distinct from TLS failures and cache winning strategies per configuration fingerprint. Complete #4454 diagnostics, decimal safeguards, opening-balance deduplication, secret redaction, readiness fingerprints, and shared-hosting cron fallback policy. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.133+133` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.132",
-    "minimum_current_version": "1.0.131",
-    "source_commit": "752bb3b98161497cefdd3a8c67293785e0d67cbb",
-    "sha256": "2ae44da3e63d1a631f8686f1baac65a8da2d3a30722ea881fd639977bb720f27",
+    "target_version": "1.0.133",
+    "minimum_current_version": "1.0.132",
+    "source_commit": "ecc342aafc755f0e40ef58f8e4777e905d823c6e",
+    "sha256": "8290b16a4a087b6094ac28796a2af8292f5e97cbd480f6e575c9518f316787da",
     "contains_migrations": true,
-    "release_notes": "Fix Production Gate deadlock via `ArkanGateService` with fail-closed defaults, `.env` emergency kill-switches, and explicit Super Admin readiness certification. Add `ArkanReadinessService` checking PHP drivers, TLS, latency, SQL permissions, required tables, `dbo.wh_vw_ItemStock2Now` columns, queue availability, and scheduler heartbeat. Redesign `/admin/settings/arkan` into a bilingual (AR/EN, RTL/LTR, Tajawal) 10-tab Control Center with 8-column KPI grid, toggle switches, 3-dot action menus, and sanitized JSON/CSV diagnostic exports. Add 9-step resumable `ArkanImportWizardService` with checkpoint migration, Pause/Resume/Retry Failed, concurrency locking, and entity preview counts. Complete `wh_ItemGroups`/`wh_ItemSubGroups` category sync, `ArkanConnectorSource` retry/backoff + full table PK support, `bcmath` decimal reconciliation with opening-balance double-count detection, and `ArkanRepresentativeScopeService` customer isolation. Carry forward the signed v1.0.129 dependency runtime and synchronize Customer/Driver/Van identities to `1.0.132+132`."
+    "release_notes": "Add automatic `pdo_sqlsrv` -> `PDO_ODBC` FreeTDS/GnuTLS connection strategy resolution (`ArkanLegacyTlsOdbcConfig`, `ArkanDirectSqlSource`) with private atomic configuration generation under `storage/app/private/arkan-odbc/`. Keep SQL Server 18456 authentication rejections distinct from TLS failures and cache winning strategies per configuration fingerprint. Complete #4454 diagnostics, decimal safeguards, opening-balance deduplication, secret redaction, readiness fingerprints, and shared-hosting cron fallback policy. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.133+133` with `deps-1.0.129` runtime carry-forward."
   }
 }
