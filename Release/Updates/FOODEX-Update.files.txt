@@ -779,6 +779,7 @@ backend/app/Services/AppPreviewSessionService.php
 backend/app/Services/AppPreviewTargetService.php
 backend/app/Services/AppVersionPolicy.php
 backend/app/Services/Arkan/ArkanAdditiveMaterializer.php
+backend/app/Services/Arkan/ArkanArabicRepairService.php
 backend/app/Services/Arkan/ArkanConnectionFailureClassifier.php
 backend/app/Services/Arkan/ArkanConnectorSource.php
 backend/app/Services/Arkan/ArkanConvergence.php
@@ -824,6 +825,7 @@ backend/app/Services/Arkan/ArkanStockPreview.php
 backend/app/Services/Arkan/ArkanSyncCoordinator.php
 backend/app/Services/Arkan/ArkanSyncLeaseBudget.php
 backend/app/Services/Arkan/ArkanSyncScheduleService.php
+backend/app/Services/Arkan/ArkanUnicodeIntegrityService.php
 backend/app/Services/AssistantExternalAiClient.php
 backend/app/Services/AssistantHybridBrain.php
 backend/app/Services/AssistantModelRegistry.php
