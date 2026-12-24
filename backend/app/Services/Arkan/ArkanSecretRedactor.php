@@ -10,21 +10,25 @@ final class ArkanSecretRedactor
     /** @param  list<string>  $knownSecrets */
     public static function redact(string $text, array $knownSecrets = []): string
     {
+        $patterns = [
+            // Do not parse individual values: a malformed or braced DSN can contain
+            // semicolons, escaped braces and newlines. Drop the whole trailing field.
+            '/\b(pwd|password|passwd|uid|user id|username|server|address|addr|data source|access_token|client_secret|token|api_key|apikey)\s*=[\s\S]*/i' => '$1='.self::MASK,
+            '/("?(?:password|secret|token|api_key|apikey)"?\s*:\s*)"[\s\S]*/i' => '$1'.self::MASK,
+            '/\b(login failed for user\s+)[\s\S]*/i' => '$1'.self::MASK,
+            '/\b(sqlsrv|odbc|dblib|mysql|pgsql):[\s\S]*/i' => '$1:'.self::MASK,
+            '/\bbearer\s+[A-Za-z0-9._~+\/-]+=*/i' => 'Bearer '.self::MASK,
+            '/\b(?:\d{1,3}\.){3}\d{1,3}\b/' => self::MASK,
+        ];
+
+        $text = preg_replace(array_keys($patterns), array_values($patterns), $text) ?? self::MASK;
         foreach ($knownSecrets as $secret) {
-            if (strlen($secret) >= 3) {
+            if ($secret !== '') {
                 $text = str_replace($secret, self::MASK, $text);
             }
         }
 
-        $patterns = [
-            '/\b(pwd|password|passwd|uid|user id|username|server|address|addr|data source)\s*=\s*[^;\s]*/i' => '$1='.self::MASK,
-            '/("?(?:password|secret|token|api_key|apikey)"?\s*[:=]\s*)"[^"]*"/i' => '$1"'.self::MASK.'"',
-            '/\bbearer\s+[A-Za-z0-9._~+\/-]+=*/i' => 'Bearer '.self::MASK,
-            '/\b(?:\d{1,3}\.){3}\d{1,3}\b/' => self::MASK,
-            '/(sqlsrv|odbc|dblib|mysql|pgsql):[^\s\'"]+/i' => '$1:'.self::MASK,
-        ];
-
-        return (string) preg_replace(array_keys($patterns), array_values($patterns), $text);
+        return $text;
     }
 
     /**
@@ -35,7 +39,7 @@ final class ArkanSecretRedactor
     {
         $out = [];
         foreach ($data as $key => $value) {
-            if (preg_match('/pass|secret|token|pwd|credential|api_key/i', (string) $key) === 1) {
+            if (preg_match('/pass|secret|token|pwd|credential|api[_-]?key|connection[_-]?string|^dsn$/i', (string) $key) === 1) {
                 $out[$key] = $value === null || $value === '' ? $value : self::MASK;
 
                 continue;
