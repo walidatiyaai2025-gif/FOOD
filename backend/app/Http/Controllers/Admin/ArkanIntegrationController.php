@@ -142,7 +142,7 @@ final class ArkanIntegrationController extends Controller
 
         $arabicRepair = app(ArkanArabicRepairService::class);
         $arabicRepairRun = $arabicRepair->latestRun($env);
-        $arabicScan = $activeTab === 'data_integrity' ? $arabicRepair->scan($env) : null;
+        $arabicScan = $arabicRepair->cachedScan($env);
 
         return view('admin.arkan-integration', [
             'activeTab' => $activeTab,
@@ -748,20 +748,52 @@ final class ArkanIntegrationController extends Controller
         $action = (string) $input['repair_action'];
 
         try {
-            match ($action) {
-                'scan' => $repair->scan($env),
-                'start' => $repair->start($env, (int) $user->getKey()),
-                'step' => $repair->processNextBatch((string) ($input['run_id'] ?? '')),
-                'pause', 'resume', 'retry', 'cancel' => $repair->transition((string) ($input['run_id'] ?? ''), $action),
+            $message = match ($action) {
+                'scan' => (function () use ($repair, $env, $user): string {
+                    $repair->enqueueScan($env, (int) $user->getKey());
+
+                    return __('arkan_integration.arabic_repair_scan_queued');
+                })(),
+                'start' => (function () use ($repair, $env, $user): string {
+                    $repair->start($env, (int) $user->getKey());
+
+                    return __('arkan_integration.arabic_repair_queued');
+                })(),
+                'step' => (function () use ($repair, $input): string {
+                    $repair->transition((string) ($input['run_id'] ?? ''), 'resume');
+
+                    return __('arkan_integration.arabic_repair_queued');
+                })(),
+                'pause', 'resume', 'retry', 'cancel' => (function () use ($repair, $input, $action): string {
+                    $repair->transition((string) ($input['run_id'] ?? ''), $action);
+
+                    return __('arkan_integration.arabic_repair_updated');
+                })(),
             };
             $this->audit->record('arkan.arabic_repair.'.$action, $user, null, null, ['environment' => $env], $request);
 
             return redirect()->route('admin.arkan-integration.index', ['tab' => 'data_integrity', 'environment' => $env])
-                ->with('arkan_status', __('arkan_integration.arabic_repair_updated'));
+                ->with('arkan_status', $message);
         } catch (Throwable $e) {
             return redirect()->route('admin.arkan-integration.index', ['tab' => 'data_integrity', 'environment' => $env])
                 ->with('arkan_error', $e->getMessage());
         }
+    }
+
+    public function arabicRepairStatus(Request $request, ArkanArabicRepairService $repair): JsonResponse
+    {
+        $this->authorizeSuperAdmin($request);
+        $env = (string) ($request->query('environment') ?: $this->settings->snapshot()['environment']);
+        if (! in_array($env, ['local', 'production'], true)) {
+            $env = 'production';
+        }
+
+        return response()->json([
+            'ok' => true,
+            'environment' => $env,
+            'scan' => $repair->cachedScan($env),
+            'run' => $repair->latestRun($env),
+        ]);
     }
 
     public function arabicRepairReport(Request $request, ArkanArabicRepairService $repair): Response
@@ -773,7 +805,7 @@ final class ArkanIntegrationController extends Controller
         }
         $payload = [
             'environment' => $env,
-            'scan' => $repair->scan($env),
+            'scan' => $repair->cachedScan($env),
             'latest_run' => $repair->latestRun($env),
         ];
 

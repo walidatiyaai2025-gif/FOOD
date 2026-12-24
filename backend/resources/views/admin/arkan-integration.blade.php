@@ -470,13 +470,12 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 <h2>{{ __('arkan_integration.arabic_repair_title') }}</h2>
 <p class="arkan-mini">{{ __('arkan_integration.arabic_repair_subtitle') }}</p>
 <div class="arkan-actions" style="margin:12px 0">
-<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="repair_action" value="scan"><button class="arkan-btn" type="submit">{{ __('arkan_integration.arabic_repair_scan') }}</button></form>
-<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="repair_action" value="start"><button class="arkan-btn primary" type="submit">{{ __('arkan_integration.arabic_repair_start') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}" data-mutation-lock>@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="repair_action" value="scan"><button class="arkan-btn" type="submit">{{ __('arkan_integration.arabic_repair_scan') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}" data-mutation-lock>@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="repair_action" value="start"><button class="arkan-btn primary" type="submit">{{ __('arkan_integration.arabic_repair_start') }}</button></form>
 @if($arabicRepairRun)
-<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="step"><button class="arkan-btn" type="submit">{{ __('arkan_integration.arabic_repair_step') }}</button></form>
-<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="pause"><button class="arkan-btn" type="submit">{{ __('arkan_integration.wizard_pause_btn') }}</button></form>
-<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="resume"><button class="arkan-btn" type="submit">{{ __('arkan_integration.wizard_resume_btn') }}</button></form>
-<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="cancel"><button class="arkan-btn" type="submit">{{ __('arkan_integration.arabic_repair_cancel') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}" data-mutation-lock>@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="pause"><button class="arkan-btn" type="submit">{{ __('arkan_integration.wizard_pause_btn') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}" data-mutation-lock>@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="resume"><button class="arkan-btn" type="submit">{{ __('arkan_integration.wizard_resume_btn') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}" data-mutation-lock>@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="cancel"><button class="arkan-btn" type="submit">{{ __('arkan_integration.arabic_repair_cancel') }}</button></form>
 @endif
 <a class="arkan-btn" href="{{ route('admin.arkan-integration.arabic-repair.report', ['environment' => $state['environment']]) }}">{{ __('arkan_integration.arabic_repair_export') }}</a>
 </div>
@@ -488,7 +487,39 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 @endforeach</tbody></table></div>
 @endif
 @if($arabicRepairRun)
-<p class="arkan-mini" style="margin-top:10px">{{ __('arkan_integration.report_status') }}: <strong>{{ $arabicRepairRun['status'] }}</strong> · {{ __('arkan_integration.arabic_repair_repaired') }}: <strong>{{ (int)($arabicRepairRun['repaired'] ?? 0) }}</strong> / {{ (int)($arabicRepairRun['total_candidates'] ?? 0) }} ({{ __('arkan_integration.arabic_repair_unresolved') }}: {{ (int)($arabicRepairRun['unresolved'] ?? 0) }})</p>
+<p class="arkan-mini" id="arkan-arabic-repair-status" data-status-url="{{ route('admin.arkan-integration.arabic-repair.status', ['environment' => $state['environment']]) }}" data-run-status="{{ $arabicRepairRun['status'] }}" style="margin-top:10px">{{ __('arkan_integration.report_status') }}: <strong>{{ $arabicRepairRun['status'] }}</strong> · {{ __('arkan_integration.arabic_repair_repaired') }}: <strong>{{ (int)($arabicRepairRun['repaired'] ?? 0) }}</strong> · {{ __('arkan_integration.arabic_repair_remaining') }}: <strong>{{ (int)($arabicRepairRun['remaining'] ?? max(0, (int)($arabicRepairRun['total_candidates'] ?? 0) - (int)($arabicRepairRun['processed'] ?? 0))) }}</strong> · {{ __('arkan_integration.arabic_repair_failed') }}: <strong>{{ (int)($arabicRepairRun['failed'] ?? 0) }}</strong> · {{ __('arkan_integration.arabic_repair_unresolved') }}: <strong>{{ (int)($arabicRepairRun['unresolved'] ?? 0) }}</strong></p>
+<script>
+(function(){
+  const el = document.getElementById('arkan-arabic-repair-status');
+  if (!el) return;
+  let polls = 0;
+  let delayMs = 5000;
+  const status = el.dataset.runStatus;
+  if (status !== 'queued' && status !== 'running') return;
+  const tick = async () => {
+    if (polls >= 24) return;
+    polls++;
+    try {
+      const res = await fetch(el.dataset.statusUrl, { headers: { 'Accept': 'application/json' } });
+      if (res.status === 429) {
+        const retryAfter = parseInt(res.headers.get('Retry-After') || '15', 10);
+        delayMs = Math.max(5000, (Number.isFinite(retryAfter) ? retryAfter : 15) * 1000);
+        setTimeout(tick, delayMs);
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.run && (data.run.status === 'completed' || data.run.status === 'cancelled' || data.run.status === 'paused')) {
+        window.location.reload();
+        return;
+      }
+    } catch (_) {}
+    delayMs = Math.min(30000, Math.round(delayMs * 1.25));
+    setTimeout(tick, delayMs);
+  };
+  setTimeout(tick, delayMs);
+})();
+</script>
 @endif
 </section>
 

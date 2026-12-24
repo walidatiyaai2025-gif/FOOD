@@ -323,6 +323,10 @@ return [
     'arabic_repair_checked' => 'تم فحصه',
     'arabic_repair_corrupted' => 'مرشح للإصلاح',
     'arabic_repair_repaired' => 'تم إصلاحه',
+    'arabic_repair_remaining' => 'المتبقي',
+    'arabic_repair_failed' => 'فشل',
     'arabic_repair_unresolved' => 'غير محلول',
+    'arabic_repair_scan_queued' => 'تمت جدولة فحص البيانات العربية في الخلفية.',
+    'arabic_repair_queued' => 'تمت جدولة إصلاح البيانات العربية للمعالجة التلقائية على دفعات.',
     'arabic_repair_updated' => 'تم تحديث حالة إصلاح البيانات العربية.',
 ];

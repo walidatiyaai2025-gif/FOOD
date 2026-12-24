@@ -323,6 +323,10 @@ return [
     'arabic_repair_checked' => 'Checked',
     'arabic_repair_corrupted' => 'Corrupted Candidates',
     'arabic_repair_repaired' => 'Repaired',
+    'arabic_repair_remaining' => 'Remaining',
+    'arabic_repair_failed' => 'Failed',
     'arabic_repair_unresolved' => 'Unresolved',
+    'arabic_repair_scan_queued' => 'Arabic data scan queued for background execution.',
+    'arabic_repair_queued' => 'Arabic Data Repair queued for automatic background batches.',
     'arabic_repair_updated' => 'Arabic Data Repair state updated.',
 ];

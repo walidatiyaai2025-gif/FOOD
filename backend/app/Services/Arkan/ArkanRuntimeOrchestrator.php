@@ -57,17 +57,24 @@ final class ArkanRuntimeOrchestrator
             $probeResult = $this->processNextQueuedProbe();
             $reconcileResult = app(ArkanReconciliationService::class)->processNextQueued();
             $dispatched = $this->schedules->dispatchDue(true);
-
-            return [
-                'status' => 'ok',
-                'recovered' => $recovered,
-                'probe' => $probeResult,
-                'reconcile' => $reconcileResult,
-                'dispatched' => $dispatched,
-            ];
         } finally {
             $lock->release();
         }
+
+        // Repair scan and batch execution acquire their own lease inside ArkanArabicRepairService.
+        $arabicRepair = app(ArkanArabicRepairService::class);
+        $scanResult = $arabicRepair->processNextQueuedScan();
+        $repairBatch = $arabicRepair->processActiveRunBatch(50);
+
+        return [
+            'status' => 'ok',
+            'recovered' => $recovered,
+            'probe' => $probeResult,
+            'reconcile' => $reconcileResult,
+            'arabic_scan' => $scanResult,
+            'arabic_repair' => $repairBatch,
+            'dispatched' => $dispatched,
+        ];
     }
 
     /**
