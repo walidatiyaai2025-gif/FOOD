@@ -55,12 +55,14 @@ final class ArkanRuntimeOrchestrator
         try {
             $recovered = $this->recoverStaleRuns();
             $probeResult = $this->processNextQueuedProbe();
+            $reconcileResult = app(ArkanReconciliationService::class)->processNextQueued();
             $dispatched = $this->schedules->dispatchDue(true);
 
             return [
                 'status' => 'ok',
                 'recovered' => $recovered,
                 'probe' => $probeResult,
+                'reconcile' => $reconcileResult,
                 'dispatched' => $dispatched,
             ];
         } finally {

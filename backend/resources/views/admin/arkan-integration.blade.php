@@ -103,6 +103,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
         'catalog' => 'arkan_integration.tab_catalog',
         'representatives' => 'arkan_integration.tab_representatives',
         'reports' => 'arkan_integration.tab_reports',
+        'data_integrity' => 'arkan_integration.tab_data_integrity',
         'advanced' => 'arkan_integration.tab_advanced',
     ];
     $effectiveTab = $activeTab === 'discovery' ? 'advanced' : $activeTab;
@@ -461,6 +462,33 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 <td>{{ __('arkan_integration.domain_names.'.$run->domain) }}</td><td>{{ __('arkan_integration.'.$run->environment) }}</td><td>{{ $run->store_name ?? __('arkan_integration.report_legacy_store') }}</td><td>{{ __('arkan_integration.run_modes.'.$run->mode) }}</td><td>{{ __('arkan_integration.run_status.'.$run->status) }}</td><td>{{ (int)($totals['read'] ?? 0) }}</td><td>{{ (int)($totals['created'] ?? 0) }}</td><td>{{ (int)($totals['conflicts'] ?? 0) }}</td><td>{{ \Carbon\CarbonImmutable::parse($run->updated_at,'UTC')->timezone('Asia/Kuwait')->format('Y-m-d H:i') }}</td>
 </tr>@endforeach</tbody></table></div>
 <div class="arkan-pager">@if($reportRuns->onFirstPage())<span>{{ __('arkan_integration.pager_first') }}</span>@else<a href="{{ $reportRuns->previousPageUrl() }}">{{ __('arkan_integration.pager_previous') }}</a>@endif <span>{{ $reportRuns->currentPage() }} / {{ $reportRuns->lastPage() }}</span> @if($reportRuns->hasMorePages())<a href="{{ $reportRuns->nextPageUrl() }}">{{ __('arkan_integration.pager_next') }}</a>@else<span>{{ __('arkan_integration.pager_last') }}</span>@endif</div>
+@endif
+</section>
+
+@elseif($effectiveTab === 'data_integrity')
+<section class="arkan-card" data-arkan-data-integrity>
+<h2>{{ __('arkan_integration.arabic_repair_title') }}</h2>
+<p class="arkan-mini">{{ __('arkan_integration.arabic_repair_subtitle') }}</p>
+<div class="arkan-actions" style="margin:12px 0">
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="repair_action" value="scan"><button class="arkan-btn" type="submit">{{ __('arkan_integration.arabic_repair_scan') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="repair_action" value="start"><button class="arkan-btn primary" type="submit">{{ __('arkan_integration.arabic_repair_start') }}</button></form>
+@if($arabicRepairRun)
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="step"><button class="arkan-btn" type="submit">{{ __('arkan_integration.arabic_repair_step') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="pause"><button class="arkan-btn" type="submit">{{ __('arkan_integration.wizard_pause_btn') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="resume"><button class="arkan-btn" type="submit">{{ __('arkan_integration.wizard_resume_btn') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.arabic-repair') }}">@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="run_id" value="{{ $arabicRepairRun['id'] }}"><input type="hidden" name="repair_action" value="cancel"><button class="arkan-btn" type="submit">{{ __('arkan_integration.arabic_repair_cancel') }}</button></form>
+@endif
+<a class="arkan-btn" href="{{ route('admin.arkan-integration.arabic-repair.report', ['environment' => $state['environment']]) }}">{{ __('arkan_integration.arabic_repair_export') }}</a>
+</div>
+@if($arabicScan)
+<div class="arkan-table-wrap"><table class="arkan-table" data-pagination-exempt="bounded-domain-summary">
+<thead><tr><th>{{ __('arkan_integration.select_domain') }}</th><th>{{ __('arkan_integration.arabic_repair_checked') }}</th><th>{{ __('arkan_integration.arabic_repair_corrupted') }}</th></tr></thead>
+<tbody>@foreach(($arabicScan['domains'] ?? []) as $d => $info)
+<tr><td>{{ $d }}</td><td>{{ (int)($info['checked'] ?? 0) }}</td><td>{{ (int)($info['corrupted'] ?? 0) }}</td></tr>
+@endforeach</tbody></table></div>
+@endif
+@if($arabicRepairRun)
+<p class="arkan-mini" style="margin-top:10px">{{ __('arkan_integration.report_status') }}: <strong>{{ $arabicRepairRun['status'] }}</strong> · {{ __('arkan_integration.arabic_repair_repaired') }}: <strong>{{ (int)($arabicRepairRun['repaired'] ?? 0) }}</strong> / {{ (int)($arabicRepairRun['total_candidates'] ?? 0) }} ({{ __('arkan_integration.arabic_repair_unresolved') }}: {{ (int)($arabicRepairRun['unresolved'] ?? 0) }})</p>
 @endif
 </section>
 

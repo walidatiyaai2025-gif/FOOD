@@ -1,3 +1,10 @@
+## 1.0.136 - Arabic Data Integrity & Reconciliation Recovery
+
+- Enforce `client charset = UTF-8` in FreeTDS (`freetds.conf`) and `ClientCharset = UTF-8` in unixODBC (`odbc.ini`) plus `PDO::SQLSRV_ATTR_ENCODING` UTF-8 to eliminate Arabic question-mark corruption.
+- Add `ArkanUnicodeIntegrityService` quarantine before materialization and `ArkanArabicRepairService` resumable backup-first repair workflow in `/admin/settings/arkan?tab=data_integrity`.
+- Eliminate `/admin/settings/arkan?tab=reconciliation` HTTP Request Timeout by serving persisted snapshots and dispatching async background reconciliation via `ArkanRuntimeOrchestrator`.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.136+136` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.135 - Autonomous Production Performance & Runtime Stabilization
 
 - Consolidate Arkan background execution under `ArkanRuntimeOrchestrator` (single-task atomic lease, stale-run recovery, circuit-breaker backoff, and non-blocking async probe endpoints).

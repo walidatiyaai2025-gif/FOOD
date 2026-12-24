@@ -2104,7 +2104,9 @@
       "route": [
         "admin.arkan-integration.probe-status",
         "admin.arkan-integration.run-status",
-        "admin.arkan-integration.reconciliation-snapshot"
+        "admin.arkan-integration.reconciliation-snapshot",
+        "admin.arkan-integration.reconcile-status",
+        "admin.arkan-integration.arabic-repair.report"
       ],
       "controller_view": "ArkanIntegrationController JSON polling endpoints",
       "role_persona": "SUPER_ADMIN",

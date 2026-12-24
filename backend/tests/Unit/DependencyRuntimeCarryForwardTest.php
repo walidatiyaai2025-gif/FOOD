@@ -50,6 +50,10 @@ final class DependencyRuntimeCarryForwardTest extends TestCase
             $process->mustRun();
             self::assertSame('signed-129', $process->getOutput());
             self::assertSame($original, file_get_contents($pointer));
+            file_put_contents($root.'/VERSION', "1.0.136\n");
+            $process->mustRun();
+            self::assertSame('signed-129', $process->getOutput());
+            self::assertSame($original, file_get_contents($pointer));
             file_put_contents($root.'/VERSION', "1.0.129\n");
             $process->mustRun();
             self::assertSame('signed-129', $process->getOutput());
