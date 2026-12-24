@@ -8,6 +8,7 @@ use App\Services\Arkan\ArkanGateService;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanLegacyTlsOdbcConfig;
 use App\Services\Arkan\ArkanSyncCoordinator;
+use App\Services\Arkan\ArkanSyncScheduleService;
 use App\Services\WholesalePrincipal;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -30,6 +31,11 @@ final class ArkanStabilizationV134Test extends TestCase
         config()->set('arkan.env_overrides', []);
         $gate = app(ArkanGateService::class);
         $this->assertTrue($gate->allowsSharedHostingCron());
+
+        // Web heartbeat without Redis must still return 0 (no inline sync in HTTP requests),
+        // while actual Cron tick (`foodex:arkan-cron-tick`) is permitted when approved.
+        config()->set('queue.default', 'sync');
+        $this->assertSame(0, app(ArkanSyncScheduleService::class)->dispatchDue(false));
 
         config()->set('arkan.env_overrides.allow_real_source_trials', false);
         $this->assertFalse($gate->allowsSharedHostingCron());

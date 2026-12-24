@@ -102,7 +102,7 @@ final class ArkanSyncScheduleService
     }
 
     /** Dispatch only through a supported route after the source has been approved. */
-    public function dispatchDue(): int
+    public function dispatchDue(bool $allowBoundedCron = false): int
     {
         if (! Schema::hasTable('arkan_sync_schedules')) {
             return 0;
@@ -110,7 +110,7 @@ final class ArkanSyncScheduleService
         $this->markTimedOut();
 
         $gate = app(ArkanGateService::class);
-        $route = $this->queueRoute($gate);
+        $route = $this->queueRoute($gate, $allowBoundedCron);
         if ($route === null || ! $gate->allowsRealSourceTrials()) {
             return 0;
         }
@@ -266,7 +266,7 @@ final class ArkanSyncScheduleService
 
         return $flag !== null
             && $gate->allowsRealSourceTrials()
-            && $this->queueRoute($gate) !== null
+            && $this->queueRoute($gate, true) !== null
             && ($row->mode !== 'apply' || $gate->allowsScheduledApply())
             && (bool) $row->enabled
             && $row->updated_by !== null
@@ -278,14 +278,14 @@ final class ArkanSyncScheduleService
             && (! app()->environment('production') || $row->environment === 'production');
     }
 
-    private function queueRoute(ArkanGateService $gate): ?string
+    private function queueRoute(ArkanGateService $gate, bool $allowBoundedCron = false): ?string
     {
         $connection = (string) config('queue.default', 'sync');
 
         return ArkanCronFallbackPolicy::route(
             $connection,
             (int) config('queue.connections.redis.retry_after', 0),
-            app()->runningInConsole() && $gate->allowsSharedHostingCron(),
+            $allowBoundedCron && app()->runningInConsole() && $gate->allowsSharedHostingCron(),
             $connection === 'database' && Schema::hasTable('jobs'),
         );
     }
