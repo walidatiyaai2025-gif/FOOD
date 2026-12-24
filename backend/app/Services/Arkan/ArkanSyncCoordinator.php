@@ -193,16 +193,102 @@ final class ArkanSyncCoordinator
 
             throw new RuntimeException('Arkan import reached its bounded page limit; use resumable processing.');
         } catch (Throwable $exception) {
+            $classified = ArkanConnectionFailureClassifier::classify($exception);
+            $correlationId = (string) Str::uuid();
+            $effectiveDriver = method_exists($adapter, 'lastEffectiveDriver')
+                ? $adapter->lastEffectiveDriver()
+                : ($connection['mode'] ?? 'connector_api');
+
+            $summary['failure'] = [
+                'correlation_id' => $correlationId,
+                'category' => $classified['category'],
+                'layer' => $classified['layer'],
+                'sqlstate' => $classified['sqlstate'],
+                'effective_driver' => $effectiveDriver,
+                'cursor' => $summary['last_completed_cursor'],
+                'message_en' => $classified['message_en'],
+                'message_ar' => $classified['message_ar'],
+                'remediation_en' => $classified['remediation_en'],
+                'remediation_ar' => $classified['remediation_ar'],
+            ];
+
             DB::table('arkan_sync_runs')->where('id', $id)->update([
                 'summary' => json_encode($summary, JSON_THROW_ON_ERROR),
                 'status' => 'failed',
-                'error_code' => 'sync_failed',
+                'error_code' => mb_substr($classified['category'], 0, 60),
                 'updated_at' => now(),
             ]);
-            throw new RuntimeException('Arkan import halted; review diagnostics and retry only after reconciliation.', 0, $exception);
+            throw new RuntimeException('Arkan import halted ['.$classified['category'].']: '.$classified['message_en'], 0, $exception);
         } finally {
             $lock->release();
         }
+    }
+
+    /** Enqueue a manual sync run without blocking an HTTP request. */
+    public function enqueueManual(
+        string $domain,
+        string $environment,
+        string $mode,
+        int $storeId,
+        ?int $catalogId = null,
+        ?int $unitId = null,
+        ?int $actorId = null,
+    ): string {
+        if (! app(ArkanGateService::class)->allowsRealSourceTrials()) {
+            throw new RuntimeException('Arkan source trials require readiness check and Super Admin approval.');
+        }
+
+        $id = (string) Str::uuid();
+        DB::table('arkan_sync_runs')->insert([
+            'id' => $id,
+            'environment' => $environment,
+            'domain' => $domain,
+            'mode' => $mode,
+            'status' => 'queued',
+            'source_identity' => 'foodex_sqlserver:Foodex',
+            'actor_id' => $actorId,
+            'store_id' => $storeId,
+            'summary' => json_encode([
+                'queued' => true,
+                'catalog_id' => $catalogId,
+                'unit_id' => $unitId,
+                'created' => 0,
+                'linked' => 0,
+                'skipped' => 0,
+                'conflicts' => 0,
+                'read' => 0,
+                'last_completed_cursor' => 0,
+            ], JSON_THROW_ON_ERROR),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return $id;
+    }
+
+    /** @return array<string,mixed> */
+    public function runQueued(string $runId): array
+    {
+        $row = DB::table('arkan_sync_runs')->where('id', $runId)->first();
+        if ($row === null || $row->status !== 'queued') {
+            return ['run_id' => $runId, 'skipped' => true];
+        }
+
+        $meta = json_decode((string) ($row->summary ?? '{}'), true) ?: [];
+        DB::table('arkan_sync_runs')->where('id', $runId)->where('status', 'queued')->update([
+            'status' => 'cancelled',
+            'updated_at' => now(),
+        ]);
+
+        return $this->run(
+            (string) $row->domain,
+            (string) $row->environment,
+            (string) $row->mode,
+            (int) $row->store_id,
+            isset($meta['catalog_id']) ? (int) $meta['catalog_id'] : null,
+            isset($meta['unit_id']) ? (int) $meta['unit_id'] : null,
+            $row->actor_id !== null ? (int) $row->actor_id : null,
+        );
     }
 
     private function assertScheduleActive(int $scheduleId, ?string $dispatchToken): void

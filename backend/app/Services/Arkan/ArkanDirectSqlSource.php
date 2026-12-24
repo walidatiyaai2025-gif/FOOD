@@ -30,7 +30,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
     public function probe(array $connection): array
     {
         $pdo = $this->connect($connection);
-        $result = $pdo->query('SELECT DB_NAME() AS database_name');
+        $result = $pdo->query('SELECT DB_NAME() AS database_name, 1 AS query_ok');
 
         if ($result === false) {
             throw new RuntimeException('Arkan database query failed.');
@@ -39,7 +39,9 @@ class ArkanDirectSqlSource implements ArkanReadSource
         $row = $result->fetch(PDO::FETCH_ASSOC);
 
         return [
-            'healthy' => is_array($row) && trim((string) ($row['database_name'] ?? '')) !== '',
+            'healthy' => is_array($row)
+                && trim((string) ($row['database_name'] ?? '')) !== ''
+                && (int) ($row['query_ok'] ?? 0) === 1,
             'database' => (string) ($row['database_name'] ?? ''),
             'mode' => 'direct_sql',
             'effective_driver' => $this->lastEffectiveDriver,
@@ -381,7 +383,15 @@ class ArkanDirectSqlSource implements ArkanReadSource
         $canOdbcGnutls = ArkanLegacyTlsOdbcConfig::isCapable();
 
         if ($cachedStrategy === self::STRATEGY_ODBC_GNUTLS && $canOdbcGnutls) {
-            return $this->connectOdbcGnutls($connection, $cacheKey);
+            try {
+                return $this->connectOdbcGnutls($connection, $cacheKey, $fingerprint);
+            } catch (Throwable $e) {
+                $classified = ArkanConnectionFailureClassifier::classify($e)['category'];
+                if ($classified !== ArkanConnectionFailureClassifier::AUTHENTICATION) {
+                    Cache::forget($cacheKey);
+                }
+                throw $e;
+            }
         }
 
         if ($canSqlsrv && ($inventory['supported_ms_odbc'] ?? true)) {
@@ -399,18 +409,19 @@ class ArkanDirectSqlSource implements ArkanReadSource
                 if ($classified === ArkanConnectionFailureClassifier::AUTHENTICATION) {
                     throw $e;
                 }
+                Cache::forget($cacheKey);
                 if ($canOdbcGnutls && in_array($classified, [
                     ArkanConnectionFailureClassifier::TLS,
                     ArkanConnectionFailureClassifier::ODBC_DRIVER_MISSING,
                 ], true)) {
-                    return $this->connectOdbcGnutls($connection, $cacheKey);
+                    return $this->connectOdbcGnutls($connection, $cacheKey, $fingerprint);
                 }
                 throw $e;
             }
         }
 
         if ($canOdbcGnutls) {
-            return $this->connectOdbcGnutls($connection, $cacheKey);
+            return $this->connectOdbcGnutls($connection, $cacheKey, $fingerprint);
         }
 
         if (! $canSqlsrv) {
@@ -439,9 +450,10 @@ class ArkanDirectSqlSource implements ArkanReadSource
         );
     }
 
-    private function connectOdbcGnutls(array $connection, string $cacheKey): PDO
+    private function connectOdbcGnutls(array $connection, string $cacheKey, string $fingerprint): PDO
     {
-        $pdo = (new ArkanLegacyTlsOdbcConfig)->connect($connection);
+        $scope = (app()->environment('local') ? 'local-' : 'prod-').substr($fingerprint, 0, 12);
+        $pdo = (new ArkanLegacyTlsOdbcConfig)->connect($connection, $scope);
         $this->lastEffectiveDriver = self::STRATEGY_ODBC_GNUTLS;
         $this->lastUsedLegacyTls = true;
         Cache::put($cacheKey, self::STRATEGY_ODBC_GNUTLS, now()->addHours(12));

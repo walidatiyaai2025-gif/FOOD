@@ -10,7 +10,7 @@
   --foodex-viz-surface:var(--foodex-surface,#FFFFFF);
   --foodex-viz-grid:rgba(102,112,133,.16);
 }
-.foodex-viz-card{min-width:0;background:var(--foodex-viz-surface);border:1px solid var(--foodex-viz-border);border-radius:var(--foodex-radius-card,16px);padding:var(--foodex-space-4,16px);box-shadow:var(--foodex-shadow-sm,0 4px 14px rgba(16,24,40,.04))}
+.foodex-viz-card{min-width:0;max-width:100%;overflow:hidden;background:var(--foodex-viz-surface);border:1px solid var(--foodex-viz-border);border-radius:var(--foodex-radius-card,16px);padding:var(--foodex-space-4,16px);box-shadow:var(--foodex-shadow-sm,0 4px 14px rgba(16,24,40,.04))}
 .foodex-viz-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
 .foodex-viz-title{margin:0;color:var(--foodex-ink,#172033);font-size:var(--foodex-text-md,1rem);font-weight:700}
 .foodex-viz-subtitle{margin:2px 0 0;color:var(--foodex-viz-muted);font-size:var(--foodex-text-xs,.75rem)}
@@ -53,7 +53,8 @@
 .foodex-module-kpi[data-interactive="true"]{cursor:pointer}
 .foodex-module-kpi[data-interactive="true"]:hover{border-color:color-mix(in srgb,var(--foodex-viz-primary) 30%,var(--foodex-viz-border));box-shadow:var(--foodex-shadow,0 12px 30px rgba(16,24,40,.06))}
 .foodex-module-kpi-label{color:var(--foodex-viz-muted);font-size:var(--foodex-text-xs,.75rem);font-weight:700}
-.foodex-module-kpi-value{font-size:clamp(1.35rem,2vw,1.8rem);line-height:1.15;color:var(--foodex-ink,#172033)}
+.foodex-module-kpi-value{font-size:clamp(1.05rem,1.45vw,1.5rem);line-height:1.2;color:var(--foodex-ink,#172033);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.foodex-module-chart{min-width:0;max-width:100%;overflow:hidden}
 .foodex-module-kpi-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .foodex-module-kpi-comparison{display:inline-flex;align-items:center;gap:5px;color:var(--foodex-viz-muted);font-size:var(--foodex-text-xs,.75rem)}
 .foodex-module-kpi-comparison[data-trend="up"]>strong{color:var(--foodex-viz-primary-dark)}

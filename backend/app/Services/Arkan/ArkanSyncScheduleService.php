@@ -121,6 +121,12 @@ final class ArkanSyncScheduleService
             return 0;
         }
 
+        // Dispatch queued manual runs first, then overdue/due schedules (bounded to 1 inline run per tick).
+        $dispatchedManual = $this->dispatchQueuedManualRuns($route, $gate);
+        if ($dispatchedManual > 0 && $route === ArkanCronFallbackPolicy::ROUTE_SYNC) {
+            return $dispatchedManual;
+        }
+
         $dueIds = DB::table('arkan_sync_schedules')
             ->where('environment', $state['environment'])->where('enabled', true)
             ->whereNotNull('next_due_at')->where('next_due_at', '<=', now())
@@ -175,7 +181,42 @@ final class ArkanSyncScheduleService
             }
         }
 
-        return $queued;
+        return $queued + $dispatchedManual;
+    }
+
+    private function dispatchQueuedManualRuns(string $route, ArkanGateService $gate): int
+    {
+        if (! Schema::hasTable('arkan_sync_runs')) {
+            return 0;
+        }
+
+        $queuedRun = DB::table('arkan_sync_runs')
+            ->where('status', 'queued')
+            ->orderBy('created_at')
+            ->first();
+
+        if ($queuedRun === null) {
+            return 0;
+        }
+
+        $meta = json_decode((string) ($queuedRun->summary ?? '{}'), true);
+        if (! is_array($meta)) {
+            return 0;
+        }
+
+        if ($route === ArkanCronFallbackPolicy::ROUTE_SYNC) {
+            try {
+                app(ArkanSyncCoordinator::class)->runQueued($queuedRun->id);
+
+                return 1;
+            } catch (Throwable) {
+                return 0;
+            }
+        }
+
+        ArkanManualSyncJob::dispatch((string) $queuedRun->id)->onConnection($route);
+
+        return 1;
     }
 
     /** Never automatically replay a potentially committed source import. */

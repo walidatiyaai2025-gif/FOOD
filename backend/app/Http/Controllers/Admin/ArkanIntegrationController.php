@@ -9,6 +9,7 @@ use App\Services\Arkan\ArkanDiagnosticReportService;
 use App\Services\Arkan\ArkanGateService;
 use App\Services\Arkan\ArkanImportWizardService;
 use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanManualSyncJob;
 use App\Services\Arkan\ArkanOperationalAccess;
 use App\Services\Arkan\ArkanOperationalSync;
 use App\Services\Arkan\ArkanReadinessService;
@@ -457,7 +458,7 @@ final class ArkanIntegrationController extends Controller
         ]);
 
         try {
-            $result = $this->coordinator->run(
+            $runId = $this->coordinator->enqueueManual(
                 $input['domain'],
                 $input['environment'],
                 $input['mode'],
@@ -467,13 +468,19 @@ final class ArkanIntegrationController extends Controller
                 (int) $user->id,
             );
 
-            $this->audit->record('arkan.additive_sync.completed', $user, null, null, [
-                'run_id' => $result['run_id'],
+            $queueDriver = (string) config('queue.default', 'sync');
+            if ($queueDriver === 'database' || ($queueDriver === 'redis' && (int) config('queue.connections.redis.retry_after', 0) > 250)) {
+                ArkanManualSyncJob::dispatch($runId)->onConnection($queueDriver);
+            }
+
+            $this->audit->record('arkan.additive_sync.queued', $user, null, null, [
+                'run_id' => $runId,
                 'domain' => $input['domain'],
                 'mode' => $input['mode'],
             ], $request);
 
-            return redirect()->route('admin.arkan-integration.index')->with('arkan_sync', $result);
+            return redirect()->route('admin.arkan-integration.index', ['tab' => 'reports'])
+                ->with('arkan_sync', ['run_id' => $runId, 'status' => 'queued']);
         } catch (Throwable) {
             return redirect()->route('admin.arkan-integration.index')
                 ->with('arkan_error', __('arkan_integration.sync_unavailable'));
