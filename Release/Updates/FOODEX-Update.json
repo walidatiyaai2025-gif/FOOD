@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.136",
-  "minimum_current_version": "1.0.135",
-  "source_base": "7eaed027254fbfea37ac2dec9bd77dc036e53e31",
-  "source_commit": "d104af76a03aa4da5bd85eac890a70688a7bfc1b",
-  "sha256": "b97ddb83dd6d84c942f1842a108b096bf67d28bcd31b2114f59cdbe0ebfac920",
+  "target_version": "1.0.137",
+  "minimum_current_version": "1.0.136",
+  "source_base": "d104af76a03aa4da5bd85eac890a70688a7bfc1b",
+  "source_commit": "2cec35ccb78c8fecb84a3a3fbde4720503f1eed2",
+  "sha256": "0b5213884fdca88212ed8ccd22027eca55f8e87fdde229443ef41c4f2726b8c8",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -253,13 +253,13 @@
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Enforce `client charset = UTF-8` in FreeTDS (`freetds.conf`) and `ClientCharset = UTF-8` in unixODBC (`odbc.ini`) plus `PDO::SQLSRV_ATTR_ENCODING` UTF-8 to eliminate Arabic question-mark corruption. Add `ArkanUnicodeIntegrityService` quarantine before materialization and `ArkanArabicRepairService` resumable backup-first repair workflow in `/admin/settings/arkan?tab=data_integrity`. Eliminate `/admin/settings/arkan?tab=reconciliation` HTTP Request Timeout by serving persisted snapshots and dispatching async background reconciliation via `ArkanRuntimeOrchestrator`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.136+136` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Move Arabic data scan and bounded repair batch processing out of HTTP requests into `ArkanRuntimeOrchestrator::tick()` (`QUEUE_CONNECTION=sync` / Cron-safe). Serve cached scan results on `/admin/settings/arkan?tab=data_integrity`, separate `GET /admin/settings/arkan/arabic-repair/status` (`throttle:60,1`) from `POST` mutations (`throttle:10,1`), and add bounded UI polling with `Retry-After` handling. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.137+137` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.136",
-    "minimum_current_version": "1.0.135",
-    "source_commit": "d104af76a03aa4da5bd85eac890a70688a7bfc1b",
-    "sha256": "b97ddb83dd6d84c942f1842a108b096bf67d28bcd31b2114f59cdbe0ebfac920",
+    "target_version": "1.0.137",
+    "minimum_current_version": "1.0.136",
+    "source_commit": "2cec35ccb78c8fecb84a3a3fbde4720503f1eed2",
+    "sha256": "0b5213884fdca88212ed8ccd22027eca55f8e87fdde229443ef41c4f2726b8c8",
     "contains_migrations": true,
-    "release_notes": "Enforce `client charset = UTF-8` in FreeTDS (`freetds.conf`) and `ClientCharset = UTF-8` in unixODBC (`odbc.ini`) plus `PDO::SQLSRV_ATTR_ENCODING` UTF-8 to eliminate Arabic question-mark corruption. Add `ArkanUnicodeIntegrityService` quarantine before materialization and `ArkanArabicRepairService` resumable backup-first repair workflow in `/admin/settings/arkan?tab=data_integrity`. Eliminate `/admin/settings/arkan?tab=reconciliation` HTTP Request Timeout by serving persisted snapshots and dispatching async background reconciliation via `ArkanRuntimeOrchestrator`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.136+136` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Move Arabic data scan and bounded repair batch processing out of HTTP requests into `ArkanRuntimeOrchestrator::tick()` (`QUEUE_CONNECTION=sync` / Cron-safe). Serve cached scan results on `/admin/settings/arkan?tab=data_integrity`, separate `GET /admin/settings/arkan/arabic-repair/status` (`throttle:60,1`) from `POST` mutations (`throttle:10,1`), and add bounded UI polling with `Retry-After` handling. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.137+137` with `deps-1.0.129` runtime carry-forward."
   }
 }
