@@ -36,7 +36,8 @@ jobs:
     name: ${{ inputs.label }} Android release validation
     if: ${{ inputs.run_android }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # Customer Android release APK + Gradle/R8 retries can exceed 35m on cold cache; 60m avoids spurious timeouts.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/${{ inputs.app }}_app
