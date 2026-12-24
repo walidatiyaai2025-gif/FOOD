@@ -18,7 +18,7 @@ final class ArkanSyncScheduleService
 
     public function __construct(private readonly ArkanIntegrationSettings $settings) {}
 
-    /** @param array<string,mixed> $input */
+    /** @param  array<string, mixed>  $input */
     public function save(array $input, int $actorId): void
     {
         $environment = (string) $input['environment'];
@@ -101,7 +101,7 @@ final class ArkanSyncScheduleService
         }, 3);
     }
 
-    /** Only an approved source plus a working asynchronous queue may dispatch. */
+    /** Dispatch only through a supported route after the source has been approved. */
     public function dispatchDue(): int
     {
         if (! Schema::hasTable('arkan_sync_schedules')) {
@@ -110,13 +110,8 @@ final class ArkanSyncScheduleService
         $this->markTimedOut();
 
         $gate = app(ArkanGateService::class);
-        $redisReady = config('queue.default') === 'redis'
-            // Redis retry_after must exceed the job's 250s execution timeout
-            // or the same source job may be delivered twice before it finishes.
-            && (int) config('queue.connections.redis.retry_after', 0) > 250;
-        $sharedCronReady = app()->runningInConsole() && $gate->allowsSharedHostingCron();
-
-        if (! $gate->allowsRealSourceTrials() || (! $redisReady && ! $sharedCronReady)) {
+        $route = $this->queueRoute($gate);
+        if ($route === null || ! $gate->allowsRealSourceTrials()) {
             return 0;
         }
 
@@ -157,17 +152,14 @@ final class ArkanSyncScheduleService
             }
 
             try {
-                if ($redisReady) {
-                    ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
-                        ->onConnection('redis');
-                } elseif (config('queue.default') === 'database' && Schema::hasTable('jobs')) {
-                    ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
-                        ->onConnection('database');
-                } else {
+                if ($route === ArkanCronFallbackPolicy::ROUTE_SYNC) {
                     ArkanScheduledSyncJob::dispatchSync($claim['id'], $claim['token'], $claim['revision']);
+                } else {
+                    ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
+                        ->onConnection($route);
                 }
                 $queued++;
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 DB::table('arkan_sync_schedules')->where('id', $claim['id'])
                     ->where('dispatch_token', $claim['token'])->update([
                         'last_status' => 'failed',
@@ -175,6 +167,11 @@ final class ArkanSyncScheduleService
                         'next_due_at' => now()->addMinutes(5),
                         'updated_at' => now(),
                     ]);
+            }
+
+            // Inline execution can occupy the cron process; allow one attempt per tick.
+            if ($route === ArkanCronFallbackPolicy::ROUTE_SYNC) {
+                break;
             }
         }
 
@@ -213,7 +210,7 @@ final class ArkanSyncScheduleService
         return $anchor->addSeconds($steps * $period);
     }
 
-    /** @param array<string,mixed> $state */
+    /** @param  array<string, mixed>  $state */
     public function isAllowed(object $row, array $state): bool
     {
         $flag = match ($row->domain) {
@@ -225,13 +222,10 @@ final class ArkanSyncScheduleService
         };
 
         $gate = app(ArkanGateService::class);
-        $queueOk = (config('queue.default') === 'redis'
-            && (int) config('queue.connections.redis.retry_after', 0) > 250)
-            || (app()->runningInConsole() && $gate->allowsSharedHostingCron());
 
         return $flag !== null
             && $gate->allowsRealSourceTrials()
-            && $queueOk
+            && $this->queueRoute($gate) !== null
             && ($row->mode !== 'apply' || $gate->allowsScheduledApply())
             && (bool) $row->enabled
             && $row->updated_by !== null
@@ -241,5 +235,17 @@ final class ArkanSyncScheduleService
             && $state['environment'] === $row->environment
             && (bool) ($state[$flag] ?? false)
             && (! app()->environment('production') || $row->environment === 'production');
+    }
+
+    private function queueRoute(ArkanGateService $gate): ?string
+    {
+        $connection = (string) config('queue.default', 'sync');
+
+        return ArkanCronFallbackPolicy::route(
+            $connection,
+            (int) config('queue.connections.redis.retry_after', 0),
+            app()->runningInConsole() && $gate->allowsSharedHostingCron(),
+            $connection === 'database' && Schema::hasTable('jobs'),
+        );
     }
 }
