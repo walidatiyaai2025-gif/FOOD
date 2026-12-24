@@ -15,6 +15,7 @@ use App\Services\Arkan\ArkanOperationalSync;
 use App\Services\Arkan\ArkanReadinessService;
 use App\Services\Arkan\ArkanReconciliationService;
 use App\Services\Arkan\ArkanReferenceSync;
+use App\Services\Arkan\ArkanRuntimeOrchestrator;
 use App\Services\Arkan\ArkanSourceFactory;
 use App\Services\Arkan\ArkanSyncCoordinator;
 use App\Services\Arkan\ArkanSyncScheduleService;
@@ -22,6 +23,7 @@ use App\Services\AuditLogger;
 use App\Support\AdminNavigation;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -135,8 +137,10 @@ final class ArkanIntegrationController extends Controller
         }
 
         $reconciliationReport = null;
-        if (in_array($activeTab, ['reconciliation', 'customers', 'catalog', 'overview'], true)) {
+        if (in_array($activeTab, ['reconciliation', 'customers', 'catalog'], true)) {
             $reconciliationReport = $this->reconciler->buildReport($env);
+        } elseif ($activeTab === 'overview') {
+            $reconciliationReport = $this->reconciler->cachedReport($env);
         }
 
         return view('admin.arkan-integration', [
@@ -627,6 +631,75 @@ final class ArkanIntegrationController extends Controller
             'outbox_blocked' => $customerOutboxBlocked + $orderOutboxBlocked,
             'pending_drivers' => $pendingDrivers,
         ];
+    }
+
+    public function enqueueProbe(Request $request, ArkanRuntimeOrchestrator $orchestrator): JsonResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate(['environment' => ['required', 'in:local,production']]);
+        $jobId = $orchestrator->enqueueProbe($input['environment'], (int) $user->getKey());
+
+        $this->audit->record('arkan.probe.queued', $user, null, null, [
+            'job_id' => $jobId,
+            'environment' => $input['environment'],
+        ], $request);
+
+        return response()->json([
+            'ok' => true,
+            'job_id' => $jobId,
+            'status' => 'queued',
+            'status_url' => route('admin.arkan-integration.probe-status', ['jobId' => $jobId]),
+        ], 202);
+    }
+
+    public function probeStatus(Request $request, string $jobId, ArkanRuntimeOrchestrator $orchestrator): JsonResponse
+    {
+        $this->authorizeSuperAdmin($request);
+        $job = $orchestrator->probeStatus($jobId);
+        if ($job === null) {
+            return response()->json(['ok' => false, 'status' => 'not_found'], 404);
+        }
+
+        return response()->json(['ok' => true, ...$job]);
+    }
+
+    public function runStatus(Request $request, string $runId): JsonResponse
+    {
+        $this->authorizeSuperAdmin($request);
+        $run = Schema::hasTable('arkan_sync_runs')
+            ? DB::table('arkan_sync_runs')->where('id', $runId)->first()
+            : null;
+        if ($run === null) {
+            return response()->json(['ok' => false, 'status' => 'not_found'], 404);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'id' => $run->id,
+            'domain' => $run->domain,
+            'mode' => $run->mode,
+            'status' => $run->status,
+            'read_count' => (int) ($run->read_count ?? 0),
+            'created_count' => (int) ($run->created_count ?? 0),
+            'updated_count' => (int) ($run->updated_count ?? 0),
+            'error_code' => $run->error_code,
+            'updated_at' => $run->updated_at,
+        ]);
+    }
+
+    public function reconciliationSnapshot(Request $request): JsonResponse
+    {
+        $this->authorizeSuperAdmin($request);
+        $env = (string) ($request->query('environment') ?: $this->settings->snapshot()['environment']);
+        if (! in_array($env, ['local', 'production'], true)) {
+            $env = 'production';
+        }
+
+        return response()->json([
+            'ok' => true,
+            'environment' => $env,
+            'report' => $this->reconciler->buildReport($env),
+        ]);
     }
 
     private function authorizeSuperAdmin(Request $request): User

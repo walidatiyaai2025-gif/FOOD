@@ -1,3 +1,11 @@
+## 1.0.135 - Autonomous Production Performance & Runtime Stabilization
+
+- Consolidate Arkan background execution under `ArkanRuntimeOrchestrator` (single-task atomic lease, stale-run recovery, circuit-breaker backoff, and non-blocking async probe endpoints).
+- Eliminate `/admin/settings/arkan` HTTP timeouts via cached preview/reconciliation snapshots and async status polling.
+- Add Centralized Maps & Location Services (`/admin/system/maps`) with encrypted provider keys, SSRF-safe validation, automatic fallback, and marker-only resilience.
+- Add Production Performance Profiler (`/admin/system/performance`), `DashboardCacheService` with atomic stampede protection, and non-blocking `MobileReleaseArtifactMirror` Cron sync.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.135+135` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.134 - Autonomous Production Stabilization
 
 - Enable automatic shared-hosting cron/database queue routing without requiring Redis or manual cron approval (`ArkanGateService`, `ArkanSyncScheduleService`).

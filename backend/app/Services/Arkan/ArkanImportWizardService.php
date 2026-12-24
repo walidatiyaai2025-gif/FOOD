@@ -111,81 +111,83 @@ final class ArkanImportWizardService
 
     public function computePreviewCounts(string $environment): array
     {
-        $counts = [];
-        $conflictsByTable = Schema::hasTable('arkan_import_conflicts')
-            ? DB::table('arkan_import_conflicts')
-                ->where('scope_key', 'global')
-                ->select('source_table')
-                ->selectRaw('COUNT(*) as total')
-                ->groupBy('source_table')
-                ->pluck('total', 'source_table')
-                ->all()
-            : [];
+        return Cache::remember("arkan.preview_counts.{$environment}", 300, function () use ($environment): array {
+            $counts = [];
+            $conflictsByTable = Schema::hasTable('arkan_import_conflicts')
+                ? DB::table('arkan_import_conflicts')
+                    ->where('scope_key', 'global')
+                    ->select('source_table')
+                    ->selectRaw('COUNT(*) as total')
+                    ->groupBy('source_table')
+                    ->pluck('total', 'source_table')
+                    ->all()
+                : [];
 
-        foreach (self::ENTITY_CONFIG as $entity => $meta) {
-            $sourceTable = $meta['table'];
-            $available = Schema::hasTable('arkan_preview_rows')
-                ? DB::table('arkan_preview_rows')
-                    ->where('environment', $environment)
-                    ->where('source_table', $sourceTable)
-                    ->count()
-                : 0;
+            foreach (self::ENTITY_CONFIG as $entity => $meta) {
+                $sourceTable = $meta['table'];
+                $available = Schema::hasTable('arkan_preview_rows')
+                    ? DB::table('arkan_preview_rows')
+                        ->where('environment', $environment)
+                        ->where('source_table', $sourceTable)
+                        ->count()
+                    : 0;
 
-            $mapped = 0;
-            if ($sourceTable === 'wh_CustomerItemsPrice' && Schema::hasTable('arkan_customer_item_prices')) {
-                $mapped = DB::table('arkan_customer_item_prices')->where('environment', $environment)->count();
-            } elseif ($sourceTable === 'wh_SalesReps' && Schema::hasTable('arkan_sales_representatives')) {
-                $mapped = DB::table('arkan_sales_representatives')->count();
-            } else {
-                $linkSet = [];
-                if (Schema::hasTable('arkan_import_links')) {
-                    foreach (DB::table('arkan_import_links')
-                        ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
-                        ->where('source_table', $sourceTable)
-                        ->where('target_table', $meta['target'])
-                        ->where('scope_key', 'global')
-                        ->pluck('source_key') as $k) {
-                        $linkSet[(string) $k] = true;
-                    }
+                $mapped = 0;
+                if ($sourceTable === 'wh_CustomerItemsPrice' && Schema::hasTable('arkan_customer_item_prices')) {
+                    $mapped = DB::table('arkan_customer_item_prices')->where('environment', $environment)->count();
+                } elseif ($sourceTable === 'wh_SalesReps' && Schema::hasTable('arkan_sales_representatives')) {
+                    $mapped = DB::table('arkan_sales_representatives')->count();
+                } else {
+                    $linkCount = Schema::hasTable('arkan_import_links')
+                        ? DB::table('arkan_import_links')
+                            ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                            ->where('source_table', $sourceTable)
+                            ->where('target_table', $meta['target'])
+                            ->where('scope_key', 'global')
+                            ->count()
+                        : 0;
+                    $legacyCount = Schema::hasTable('legacy_import_mappings')
+                        ? DB::table('legacy_import_mappings')
+                            ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                            ->where('source_table', $sourceTable)
+                            ->where('target_table', $meta['target'])
+                            ->count()
+                        : 0;
+                    $mapped = max($linkCount, $legacyCount);
                 }
-                if (Schema::hasTable('legacy_import_mappings')) {
-                    foreach (DB::table('legacy_import_mappings')
-                        ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
-                        ->where('source_table', $sourceTable)
-                        ->where('target_table', $meta['target'])
-                        ->pluck('source_key') as $k) {
-                        $linkSet[(string) $k] = true;
-                    }
-                }
-                $mapped = count($linkSet);
+
+                $existing = min($available, $mapped);
+                $conflicts = (int) ($conflictsByTable[$sourceTable] ?? 0);
+                $new = max(0, $available - $existing - $conflicts);
+
+                $counts[$entity] = [
+                    'source_table' => $sourceTable,
+                    'available' => $available,
+                    'new' => $new,
+                    'existing' => $existing,
+                    'conflicts' => $conflicts,
+                ];
             }
 
-            $existing = min($available, $mapped);
-            $conflicts = (int) ($conflictsByTable[$sourceTable] ?? 0);
-            $new = max(0, $available - $existing - $conflicts);
-
-            $counts[$entity] = [
-                'source_table' => $sourceTable,
-                'available' => $available,
-                'new' => $new,
-                'existing' => $existing,
-                'conflicts' => $conflicts,
+            // Current stock snapshot preview (wh_vw_ItemStock2Now)
+            $stockCount = Schema::hasTable('arkan_current_stock_preview')
+                ? DB::table('arkan_current_stock_preview')->where('environment', $environment)->count()
+                : 0;
+            $counts['current_stock'] = [
+                'source_table' => 'wh_vw_ItemStock2Now',
+                'available' => $stockCount,
+                'new' => $stockCount,
+                'existing' => 0,
+                'conflicts' => 0,
             ];
-        }
 
-        // Current stock snapshot preview (wh_vw_ItemStock2Now)
-        $stockCount = Schema::hasTable('arkan_current_stock_preview')
-            ? DB::table('arkan_current_stock_preview')->where('environment', $environment)->count()
-            : 0;
-        $counts['current_stock'] = [
-            'source_table' => 'wh_vw_ItemStock2Now',
-            'available' => $stockCount,
-            'new' => $stockCount,
-            'existing' => 0,
-            'conflicts' => 0,
-        ];
+            return $counts;
+        });
+    }
 
-        return $counts;
+    public function invalidatePreviewCountsCache(string $environment): void
+    {
+        Cache::forget("arkan.preview_counts.{$environment}");
     }
 
     public function executeStep(string $runId, string $step, array $payload = []): array

@@ -45,6 +45,27 @@ final class ArkanReconciliationService
     /** @return array<string,mixed> */
     public function buildReport(string $environment = 'production'): array
     {
+        return Cache::remember("arkan.reconciliation_report.{$environment}", 300, function () use ($environment): array {
+            return $this->computeReport($environment);
+        });
+    }
+
+    /** @return array<string,mixed>|null */
+    public function cachedReport(string $environment = 'production'): ?array
+    {
+        $cached = Cache::get("arkan.reconciliation_report.{$environment}");
+
+        return is_array($cached) ? $cached : null;
+    }
+
+    public function invalidateCache(string $environment = 'production'): void
+    {
+        Cache::forget("arkan.reconciliation_report.{$environment}");
+    }
+
+    /** @return array<string,mixed> */
+    private function computeReport(string $environment): array
+    {
         $base = DB::table('arkan_preview_rows')->where('environment', $environment);
 
         $headerGroupMap = [];

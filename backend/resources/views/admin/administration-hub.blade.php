@@ -141,6 +141,14 @@ html[dir=ltr] .main{grid-column:2}
 <div><h3>{{ __('admin.system_inspector') }}</h3><p class="muted">{{ __('admin.administration_hub.integrations_description') }}</p></div>
 @if($canPlatformManage)<a class="action" href="{{ route('admin.inspector.index') }}">{{ __('admin.administration_hub.open') }}</a>@else<span class="restricted">{{ __('admin.administration_hub.restricted') }}</span>@endif
 </article>
+<article class="card utility-card" data-admin-card="system-maps">
+<div><h3>{{ __('system_maps.title') }}</h3><p class="muted">{{ __('system_maps.description') }}</p></div>
+@if($canPlatformManage)<a class="action" href="{{ route('admin.system.maps.index') }}">{{ __('admin.administration_hub.open') }}</a>@else<span class="restricted">{{ __('admin.administration_hub.restricted') }}</span>@endif
+</article>
+<article class="card utility-card" data-admin-card="system-performance">
+<div><h3>{{ __('system_performance.title') }}</h3><p class="muted">{{ __('system_performance.description') }}</p></div>
+@if($canPlatformManage)<a class="action" href="{{ route('admin.system.performance.index') }}">{{ __('admin.administration_hub.open') }}</a>@else<span class="restricted">{{ __('admin.administration_hub.restricted') }}</span>@endif
+</article>
 <article class="card utility-card" data-admin-card="van-finance-support">
 <div><h3>{{ __('admin.administration_hub.van_finance_support') }}</h3><p class="muted">{{ __('admin.administration_hub.van_finance_support_description') }}</p></div>
 @if($canFinanceSupport)<a class="action" href="{{ route('admin.van-finance-support.index') }}">{{ __('admin.administration_hub.open') }}</a>@else<span class="restricted">{{ __('admin.administration_hub.restricted') }}</span>@endif

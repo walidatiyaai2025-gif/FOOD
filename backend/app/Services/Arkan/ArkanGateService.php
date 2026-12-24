@@ -340,7 +340,7 @@ final class ArkanGateService
         return filter_var($raw, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false;
     }
 
-    private function isPaused(): bool
+    public function isPaused(): bool
     {
         if (! Schema::hasTable('arkan_convergence_state')) {
             return false;

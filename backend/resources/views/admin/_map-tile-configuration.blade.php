@@ -1,15 +1,13 @@
+@php
+    $foodexMapTiles = app(\App\Services\SystemMapSettings::class)->frontendPayload();
+@endphp
 <script>
-window.FoodexMapTiles = Object.freeze({
-    provider: @json((string) config('foodex_maps.provider', '')),
-    url: @json((string) config('foodex_maps.tile_url', '')),
-    attribution: @json((string) config('foodex_maps.attribution', '')),
-    fallbackUrl: @json((string) config('foodex_maps.fallback_tile_url', '')),
-    fallbackAttribution: @json((string) config('foodex_maps.fallback_attribution', '')),
-    maxZoom: @json((int) config('foodex_maps.max_zoom', 19)),
-    geocodeUrl: @json((string) config('foodex_maps.geocode_url', '')),
-});
+window.FoodexMapTiles = Object.freeze(@json($foodexMapTiles));
 window.foodexAddMapTiles = window.foodexAddMapTiles || function(map, options = {}) {
     const tiles = window.FoodexMapTiles;
+    if (tiles && tiles.markerOnly) {
+        return null;
+    }
     const notify = (kind, code) => {
         if (typeof options?.[kind] === 'function') options[kind](code);
     };
