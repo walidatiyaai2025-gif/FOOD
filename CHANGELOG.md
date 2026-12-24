@@ -1,3 +1,10 @@
+## 1.0.133 - Arkan Stabilization & Verified PDO_ODBC/GnuTLS SQL Server Integration (#4454)
+
+- Add automatic `pdo_sqlsrv` -> `PDO_ODBC` FreeTDS/GnuTLS connection strategy resolution (`ArkanLegacyTlsOdbcConfig`, `ArkanDirectSqlSource`) with private atomic configuration generation under `storage/app/private/arkan-odbc/`.
+- Keep SQL Server 18456 authentication rejections distinct from TLS failures and cache winning strategies per configuration fingerprint.
+- Complete #4454 diagnostics, decimal safeguards, opening-balance deduplication, secret redaction, readiness fingerprints, and shared-hosting cron fallback policy.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.133+133` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.132 - Arkan Production Integration Control Center
 
 - Fix Production Gate deadlock via `ArkanGateService` with fail-closed defaults, `.env` emergency kill-switches, and explicit Super Admin readiness certification.

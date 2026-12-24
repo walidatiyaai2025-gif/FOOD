@@ -31,7 +31,7 @@ final class ArkanOdbcDriverInventory
     /**
      * @param  list<string>  $drivers
      * @param  list<string>  $loadedExtensions
-     * @return array{sapi:string,php_sqlsrv:bool,php_pdo_sqlsrv:bool,ms_odbc_drivers:list<string>,ms_odbc_versions:list<int>,supported_ms_odbc:bool,freetds_present:bool,other_drivers:list<string>,usable_for_pdo_sqlsrv:bool,blocker:string|null}
+     * @return array<string,mixed>
      */
     public static function evaluate(array $drivers, array $loadedExtensions, string $sapi): array
     {
@@ -57,10 +57,12 @@ final class ArkanOdbcDriverInventory
         $supported = array_intersect($versions, self::SUPPORTED_MS_VERSIONS) !== [];
         $sqlsrv = in_array('sqlsrv', $extensions, true);
         $pdoSqlsrv = in_array('pdo_sqlsrv', $extensions, true);
+        $pdoOdbc = in_array('pdo_odbc', $extensions, true);
+        $libtdsodbc = ArkanLegacyTlsOdbcConfig::detectFreeTdsDriverPath() !== null;
 
         $blocker = match (true) {
-            ! $pdoSqlsrv => ArkanConnectionFailureClassifier::PHP_DRIVER_MISSING,
-            ! $supported => ArkanConnectionFailureClassifier::ODBC_DRIVER_MISSING,
+            ! $pdoSqlsrv && ! ($pdoOdbc && ($freetds || $libtdsodbc)) => ArkanConnectionFailureClassifier::PHP_DRIVER_MISSING,
+            ! $supported && ! ($pdoOdbc && ($freetds || $libtdsodbc)) => ArkanConnectionFailureClassifier::ODBC_DRIVER_MISSING,
             default => null,
         };
 
@@ -68,12 +70,15 @@ final class ArkanOdbcDriverInventory
             'sapi' => $sapi,
             'php_sqlsrv' => $sqlsrv,
             'php_pdo_sqlsrv' => $pdoSqlsrv,
-            'ms_odbc_drivers' => array_values($msDrivers),
+            'php_pdo_odbc' => $pdoOdbc,
+            'ms_odbc_drivers' => $msDrivers,
             'ms_odbc_versions' => $versions,
             'supported_ms_odbc' => $supported,
-            'freetds_present' => $freetds,
-            'other_drivers' => array_values($other),
-            'usable_for_pdo_sqlsrv' => $blocker === null,
+            'freetds_present' => $freetds || $libtdsodbc,
+            'libtdsodbc_present' => $libtdsodbc,
+            'other_drivers' => $other,
+            'usable_for_pdo_sqlsrv' => $pdoSqlsrv && $supported,
+            'usable_for_pdo_odbc_gnutls' => $pdoOdbc && ($freetds || $libtdsodbc),
             'blocker' => $blocker,
         ];
     }
@@ -81,7 +86,7 @@ final class ArkanOdbcDriverInventory
     /**
      * Reads the system/user driver registries visible to this PHP process.
      *
-     * @return array{sapi:string,php_sqlsrv:bool,php_pdo_sqlsrv:bool,ms_odbc_drivers:list<string>,ms_odbc_versions:list<int>,supported_ms_odbc:bool,freetds_present:bool,other_drivers:list<string>,usable_for_pdo_sqlsrv:bool,blocker:string|null}
+     * @return array<string,mixed>
      */
     public static function detect(): array
     {

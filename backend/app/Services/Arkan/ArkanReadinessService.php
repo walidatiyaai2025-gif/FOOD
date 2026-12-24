@@ -49,6 +49,8 @@ final class ArkanReadinessService
         $drivers = [
             'pdo_sqlsrv' => extension_loaded('pdo_sqlsrv'),
             'sqlsrv' => extension_loaded('sqlsrv'),
+            'pdo_odbc' => extension_loaded('pdo_odbc'),
+            'freetds_gnutls' => ArkanLegacyTlsOdbcConfig::isCapable(),
             'curl' => extension_loaded('curl'),
             'bcmath' => extension_loaded('bcmath'),
             'openssl' => extension_loaded('openssl'),
@@ -118,9 +120,9 @@ final class ArkanReadinessService
 
         $checks = [
             'php_drivers' => [
-                'passed' => $mode === 'connector_api' ? ($drivers['curl'] && $drivers['openssl'] && $drivers['bcmath']) : ($drivers['pdo_sqlsrv'] && $drivers['openssl'] && $drivers['bcmath']),
+                'passed' => $mode === 'connector_api' ? ($drivers['curl'] && $drivers['openssl'] && $drivers['bcmath']) : (($drivers['pdo_sqlsrv'] || $drivers['freetds_gnutls']) && $drivers['openssl'] && $drivers['bcmath']),
                 'details' => $drivers,
-                'message' => $mode === 'direct_sql' && ! $drivers['pdo_sqlsrv']
+                'message' => $mode === 'direct_sql' && ! $drivers['pdo_sqlsrv'] && ! $drivers['freetds_gnutls']
                     ? __('arkan_integration.check_driver_missing_cpanel')
                     : __('arkan_integration.check_drivers_ready'),
             ],
@@ -179,6 +181,8 @@ final class ArkanReadinessService
         return [
             'environment' => $env,
             'mode' => $mode,
+            'effective_driver' => $mode === 'connector_api' ? 'connector_api' : ($this->directSql->lastEffectiveDriver() ?? ($drivers['pdo_sqlsrv'] ? 'pdo_sqlsrv' : ($drivers['freetds_gnutls'] ? 'pdo_odbc_gnutls' : 'unavailable'))),
+            'legacy_tls_warning' => $this->directSql->lastUsedLegacyTls(),
             'connection_ok' => $connectionOk,
             'connection_blocker_code' => $liveDetails['error_code'],
             'connection_error' => $liveDetails['error_message'],
@@ -219,7 +223,7 @@ final class ArkanReadinessService
             return $result;
         }
 
-        if ($mode === 'direct_sql' && ! $drivers['pdo_sqlsrv']) {
+        if ($mode === 'direct_sql' && ! $drivers['pdo_sqlsrv'] && ! $drivers['freetds_gnutls']) {
             $result['error_code'] = 'missing_pdo_sqlsrv';
             $result['error_message'] = __('arkan_integration.err_missing_pdo_sqlsrv');
             $result['remediation'] = __('arkan_integration.rem_use_https_connector');

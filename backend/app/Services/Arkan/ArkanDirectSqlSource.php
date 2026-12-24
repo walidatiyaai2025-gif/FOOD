@@ -2,11 +2,31 @@
 
 namespace App\Services\Arkan;
 
+use Illuminate\Support\Facades\Cache;
 use PDO;
 use RuntimeException;
+use Throwable;
 
 class ArkanDirectSqlSource implements ArkanReadSource
 {
+    public const STRATEGY_SQLSRV = 'pdo_sqlsrv';
+
+    public const STRATEGY_ODBC_GNUTLS = 'pdo_odbc_gnutls';
+
+    private ?string $lastEffectiveDriver = null;
+
+    private bool $lastUsedLegacyTls = false;
+
+    public function lastEffectiveDriver(): ?string
+    {
+        return $this->lastEffectiveDriver;
+    }
+
+    public function lastUsedLegacyTls(): bool
+    {
+        return $this->lastUsedLegacyTls;
+    }
+
     public function probe(array $connection): array
     {
         $pdo = $this->connect($connection);
@@ -22,6 +42,8 @@ class ArkanDirectSqlSource implements ArkanReadSource
             'healthy' => is_array($row) && trim((string) ($row['database_name'] ?? '')) !== '',
             'database' => (string) ($row['database_name'] ?? ''),
             'mode' => 'direct_sql',
+            'effective_driver' => $this->lastEffectiveDriver,
+            'legacy_tls' => $this->lastUsedLegacyTls,
         ];
     }
 
@@ -335,29 +357,95 @@ class ArkanDirectSqlSource implements ArkanReadSource
 
     private function connect(array $connection): PDO
     {
-        if (! extension_loaded('pdo_sqlsrv')) {
-            throw new RuntimeException('PHP pdo_sqlsrv extension is unavailable; use the Arkan Connector API.');
-        }
-
         $host = trim((string) ($connection['host'] ?? ''));
         $database = trim((string) ($connection['database'] ?? ''));
         $port = (int) ($connection['port'] ?? 1433);
 
-        if (! preg_match('/^[a-zA-Z0-9._\\\\-]{1,160}$/D', $host)
-            || ! preg_match('/^[a-zA-Z0-9_-]{1,128}$/D', $database)
+        if (preg_match('/^[a-zA-Z0-9._\\\\-]{1,160}$/D', $host) !== 1
+            || preg_match('/^[a-zA-Z0-9_-]{1,128}$/D', $database) !== 1
             || $port < 1 || $port > 65535) {
             throw new RuntimeException('Invalid Arkan SQL connection settings.');
         }
 
+        $fingerprint = hash('sha256', implode('|', [
+            $host,
+            (string) $port,
+            $database,
+            (string) (bool) ($connection['trust_server_certificate'] ?? false),
+        ]));
+        $cacheKey = 'arkan.driver.strategy.'.$fingerprint;
+        $cachedStrategy = Cache::get($cacheKey);
+        $inventory = ArkanOdbcDriverInventory::detect();
+
+        $canSqlsrv = (bool) ($inventory['php_pdo_sqlsrv'] ?? false);
+        $canOdbcGnutls = ArkanLegacyTlsOdbcConfig::isCapable();
+
+        if ($cachedStrategy === self::STRATEGY_ODBC_GNUTLS && $canOdbcGnutls) {
+            return $this->connectOdbcGnutls($connection, $cacheKey);
+        }
+
+        if ($canSqlsrv && ($inventory['supported_ms_odbc'] ?? true)) {
+            try {
+                $pdo = $this->connectSqlsrv($connection, $host, $port, $database);
+                $this->lastEffectiveDriver = self::STRATEGY_SQLSRV;
+                $this->lastUsedLegacyTls = false;
+                Cache::put($cacheKey, self::STRATEGY_SQLSRV, now()->addHours(12));
+
+                return $pdo;
+            } catch (Throwable $e) {
+                $classified = ArkanConnectionFailureClassifier::classify($e)['category'];
+                // Never treat SQL Server error 18456 authentication rejection as a TLS failure,
+                // and never retry authentication across drivers after an auth rejection.
+                if ($classified === ArkanConnectionFailureClassifier::AUTHENTICATION) {
+                    throw $e;
+                }
+                if ($canOdbcGnutls && in_array($classified, [
+                    ArkanConnectionFailureClassifier::TLS,
+                    ArkanConnectionFailureClassifier::ODBC_DRIVER_MISSING,
+                ], true)) {
+                    return $this->connectOdbcGnutls($connection, $cacheKey);
+                }
+                throw $e;
+            }
+        }
+
+        if ($canOdbcGnutls) {
+            return $this->connectOdbcGnutls($connection, $cacheKey);
+        }
+
+        if (! $canSqlsrv) {
+            throw new RuntimeException('PHP pdo_sqlsrv and PDO_ODBC/FreeTDS drivers are unavailable.');
+        }
+
+        return $this->connectSqlsrv($connection, $host, $port, $database);
+    }
+
+    private function connectSqlsrv(array $connection, string $host, int $port, string $database): PDO
+    {
         $trustCert = (bool) ($connection['trust_server_certificate'] ?? false);
         $trustFlag = $trustCert ? 'yes' : 'no';
         $dsn = "sqlsrv:Server={$host},{$port};Database={$database};Encrypt=yes;TrustServerCertificate={$trustFlag};LoginTimeout=5";
+
+        $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
+        if (defined('PDO::SQLSRV_ATTR_QUERY_TIMEOUT')) {
+            $options[PDO::SQLSRV_ATTR_QUERY_TIMEOUT] = 8;
+        }
 
         return new PDO(
             $dsn,
             (string) ($connection['username'] ?? ''),
             (string) ($connection['password'] ?? ''),
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::SQLSRV_ATTR_QUERY_TIMEOUT => 8],
+            $options,
         );
+    }
+
+    private function connectOdbcGnutls(array $connection, string $cacheKey): PDO
+    {
+        $pdo = (new ArkanLegacyTlsOdbcConfig)->connect($connection);
+        $this->lastEffectiveDriver = self::STRATEGY_ODBC_GNUTLS;
+        $this->lastUsedLegacyTls = true;
+        Cache::put($cacheKey, self::STRATEGY_ODBC_GNUTLS, now()->addHours(12));
+
+        return $pdo;
     }
 }
