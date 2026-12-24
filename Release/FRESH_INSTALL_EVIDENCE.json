@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "version": "1.0.134",
-  "source_commit": "fb104c778d1d619534caf056630701cd2d3211bb",
+  "version": "1.0.135",
+  "source_commit": "7eaed027254fbfea37ac2dec9bd77dc036e53e31",
   "api_base_url": "https://foodex.50sols.com",
   "setup_zip": "FOODEX-Laravel-Setup.zip",
   "document_root": "backend/public",

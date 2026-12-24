@@ -438,6 +438,7 @@ backend/app/Http/Controllers/Admin/MobileAppDownloadController.php
 backend/app/Http/Controllers/Admin/MobileSettingsController.php
 backend/app/Http/Controllers/Admin/NotificationController.php
 backend/app/Http/Controllers/Admin/OrderOperationsController.php
+backend/app/Http/Controllers/Admin/PerformanceMonitorController.php
 backend/app/Http/Controllers/Admin/ProductionDatasetSwitchController.php
 backend/app/Http/Controllers/Admin/ProductionLaunchController.php
 backend/app/Http/Controllers/Admin/PromotionalNotificationCampaignController.php
@@ -469,6 +470,7 @@ backend/app/Http/Controllers/Admin/StorefrontDesignController.php
 backend/app/Http/Controllers/Admin/StorefrontDraftEditorController.php
 backend/app/Http/Controllers/Admin/SystemInspectorController.php
 backend/app/Http/Controllers/Admin/SystemLookupController.php
+backend/app/Http/Controllers/Admin/SystemMapSettingsController.php
 backend/app/Http/Controllers/Admin/SystemUpdateController.php
 backend/app/Http/Controllers/Admin/TranslationController.php
 backend/app/Http/Controllers/Admin/TreasuryMasterController.php
@@ -555,6 +557,7 @@ backend/app/Http/Controllers/SmartOrderingSitemapController.php
 backend/app/Http/Controllers/SmartOrderingStorefrontController.php
 backend/app/Http/Controllers/SupplierRfqPortalController.php
 backend/app/Http/Controllers/WhatsAppWebhookController.php
+backend/app/Http/Middleware/CapturePerformanceSample.php
 backend/app/Http/Middleware/CorrelationId.php
 backend/app/Http/Middleware/CustomerConditionalGet.php
 backend/app/Http/Middleware/EnsureActiveUser.php
@@ -808,6 +811,7 @@ backend/app/Services/Arkan/ArkanReconciliationService.php
 backend/app/Services/Arkan/ArkanReferenceSync.php
 backend/app/Services/Arkan/ArkanRepresentativeDriverProjection.php
 backend/app/Services/Arkan/ArkanRepresentativeScopeService.php
+backend/app/Services/Arkan/ArkanRuntimeOrchestrator.php
 backend/app/Services/Arkan/ArkanScheduledSyncJob.php
 backend/app/Services/Arkan/ArkanSecretRedactor.php
 backend/app/Services/Arkan/ArkanSourceCatalog.php
@@ -858,6 +862,7 @@ backend/app/Services/CustomerReplicaReportPdfService.php
 backend/app/Services/CustomerReplicaReportService.php
 backend/app/Services/CustomerServiceCaseManager.php
 backend/app/Services/CustomerServiceTeamManager.php
+backend/app/Services/DashboardCacheService.php
 backend/app/Services/DashboardOperationalNotifier.php
 backend/app/Services/DatabaseTranslationLoader.php
 backend/app/Services/DeliveryExecutionService.php
@@ -931,6 +936,7 @@ backend/app/Services/OrderManualDispatchService.php
 backend/app/Services/OrderOperationsRowContext.php
 backend/app/Services/OrderTerritoryRoutingService.php
 backend/app/Services/PdfDocumentFactory.php
+backend/app/Services/PerformanceProfilerService.php
 backend/app/Services/PlatformCustomerService.php
 backend/app/Services/PlatformOwnerProvisioner.php
 backend/app/Services/PriorCreditDeliveryGuard.php
@@ -970,6 +976,7 @@ backend/app/Services/StorefrontRevisionService.php
 backend/app/Services/SuggestedWholesalePurchasePlanService.php
 backend/app/Services/SystemAdministrationRuntime.php
 backend/app/Services/SystemInspectorRecorder.php
+backend/app/Services/SystemMapSettings.php
 backend/app/Services/TerritoryService.php
 backend/app/Services/TranslationCatalog.php
 backend/app/Services/VanCustomerCollectionContextService.php
@@ -1588,6 +1595,8 @@ backend/lang/ar/smart_ordering_supply.php
 backend/lang/ar/sms.php
 backend/lang/ar/store_channels.php
 backend/lang/ar/system_admin.php
+backend/lang/ar/system_maps.php
+backend/lang/ar/system_performance.php
 backend/lang/ar/treasury.php
 backend/lang/ar/van_finance_support.php
 backend/lang/ar/whatsapp.php
@@ -1659,6 +1668,8 @@ backend/lang/en/smart_ordering_supply.php
 backend/lang/en/sms.php
 backend/lang/en/store_channels.php
 backend/lang/en/system_admin.php
+backend/lang/en/system_maps.php
+backend/lang/en/system_performance.php
 backend/lang/en/treasury.php
 backend/lang/en/van_finance_support.php
 backend/lang/en/whatsapp.php
@@ -1933,6 +1944,8 @@ backend/resources/views/admin/smart-ordering/appearance.blade.php
 backend/resources/views/admin/sms-settings.blade.php
 backend/resources/views/admin/system-inspector.blade.php
 backend/resources/views/admin/system-lookups.blade.php
+backend/resources/views/admin/system-maps.blade.php
+backend/resources/views/admin/system-performance.blade.php
 backend/resources/views/admin/system-update.blade.php
 backend/resources/views/admin/translations.blade.php
 backend/resources/views/admin/treasury-master.blade.php
