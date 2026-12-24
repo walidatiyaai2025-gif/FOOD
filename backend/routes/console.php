@@ -34,7 +34,7 @@ use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
 
 Artisan::command('foodex:arkan-dispatch-due', function (ArkanSyncScheduleService $schedules): int {
-    $queued = $schedules->dispatchDue();
+    $queued = $schedules->dispatchDue(true);
     $this->info("Queued {$queued} due Arkan synchronization(s).");
 
     return 0;
@@ -455,7 +455,7 @@ Artisan::command('foodex:arkan-cron-tick', function (ArkanSyncScheduleService $s
             'last_run_at' => now('UTC')->toIso8601String(),
         ]);
     }
-    $queued = $schedules->dispatchDue();
+    $queued = $schedules->dispatchDue(true);
     $this->info("Arkan cron tick processed {$queued} schedule(s).");
 
     return 0;

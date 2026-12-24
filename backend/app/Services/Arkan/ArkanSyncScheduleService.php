@@ -102,7 +102,7 @@ final class ArkanSyncScheduleService
     }
 
     /** Dispatch only through a supported route after the source has been approved. */
-    public function dispatchDue(): int
+    public function dispatchDue(bool $allowBoundedCron = false): int
     {
         if (! Schema::hasTable('arkan_sync_schedules')) {
             return 0;
@@ -110,7 +110,7 @@ final class ArkanSyncScheduleService
         $this->markTimedOut();
 
         $gate = app(ArkanGateService::class);
-        $route = $this->queueRoute($gate);
+        $route = $this->queueRoute($gate, $allowBoundedCron);
         if ($route === null || ! $gate->allowsRealSourceTrials()) {
             return 0;
         }
@@ -119,6 +119,12 @@ final class ArkanSyncScheduleService
         if (! $state['enabled']
             || (app()->environment('production') && $state['environment'] !== 'production')) {
             return 0;
+        }
+
+        // Dispatch queued manual runs first, then overdue/due schedules (bounded to 1 inline run per tick).
+        $dispatchedManual = $this->dispatchQueuedManualRuns($route, $gate);
+        if ($dispatchedManual > 0 && $route === ArkanCronFallbackPolicy::ROUTE_SYNC) {
+            return $dispatchedManual;
         }
 
         $dueIds = DB::table('arkan_sync_schedules')
@@ -175,7 +181,42 @@ final class ArkanSyncScheduleService
             }
         }
 
-        return $queued;
+        return $queued + $dispatchedManual;
+    }
+
+    private function dispatchQueuedManualRuns(string $route, ArkanGateService $gate): int
+    {
+        if (! Schema::hasTable('arkan_sync_runs')) {
+            return 0;
+        }
+
+        $queuedRun = DB::table('arkan_sync_runs')
+            ->where('status', 'queued')
+            ->orderBy('created_at')
+            ->first();
+
+        if ($queuedRun === null) {
+            return 0;
+        }
+
+        $meta = json_decode((string) ($queuedRun->summary ?? '{}'), true);
+        if (! is_array($meta)) {
+            return 0;
+        }
+
+        if ($route === ArkanCronFallbackPolicy::ROUTE_SYNC) {
+            try {
+                app(ArkanSyncCoordinator::class)->runQueued($queuedRun->id);
+
+                return 1;
+            } catch (Throwable) {
+                return 0;
+            }
+        }
+
+        ArkanManualSyncJob::dispatch((string) $queuedRun->id)->onConnection($route);
+
+        return 1;
     }
 
     /** Never automatically replay a potentially committed source import. */
@@ -225,7 +266,7 @@ final class ArkanSyncScheduleService
 
         return $flag !== null
             && $gate->allowsRealSourceTrials()
-            && $this->queueRoute($gate) !== null
+            && $this->queueRoute($gate, true) !== null
             && ($row->mode !== 'apply' || $gate->allowsScheduledApply())
             && (bool) $row->enabled
             && $row->updated_by !== null
@@ -237,14 +278,14 @@ final class ArkanSyncScheduleService
             && (! app()->environment('production') || $row->environment === 'production');
     }
 
-    private function queueRoute(ArkanGateService $gate): ?string
+    private function queueRoute(ArkanGateService $gate, bool $allowBoundedCron = false): ?string
     {
         $connection = (string) config('queue.default', 'sync');
 
         return ArkanCronFallbackPolicy::route(
             $connection,
             (int) config('queue.connections.redis.retry_after', 0),
-            app()->runningInConsole() && $gate->allowsSharedHostingCron(),
+            $allowBoundedCron && app()->runningInConsole() && $gate->allowsSharedHostingCron(),
             $connection === 'database' && Schema::hasTable('jobs'),
         );
     }

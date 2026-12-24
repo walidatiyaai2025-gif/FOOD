@@ -1,7 +1,6 @@
-# FOODEX 1.0.133 — Arkan Stabilization & Verified PDO_ODBC/GnuTLS Integration — Release Notes
+# FOODEX 1.0.134 — Autonomous Production Stabilization — Release Notes
 
 ## Production release
-- Dashboard/backend: `1.0.133`; Customer, Driver and Van apps: `1.0.133+133`.
-- Adds automatic `pdo_sqlsrv` / `PDO_ODBC` FreeTDS+GnuTLS strategy resolution (`ArkanLegacyTlsOdbcConfig`, `ArkanDirectSqlSource`) with private atomic INI/crypto-policy generation, fingerprint caching, and strict SQL 18456 vs TLS failure separation.
-- Completes #4454 stabilization safeguards (`ArkanOdbcDriverInventory`, `ArkanConnectionFailureClassifier`, `ArkanDecimal`, `ArkanOpeningBalanceDeduplicator`, `ArkanSecretRedactor`, `ArkanReadinessFingerprint`, `ArkanCronFallbackPolicy`).
-- Carries forward the signed `deps-1.0.129` dependency runtime across supported upgrades without overwriting `.env`, `storage/`, or `vendor/`.
+- Dashboard/backend: `1.0.134`; Customer, Driver and Van apps: `1.0.134+134`.
+- Eliminates shared-hosting cron deadlocks, HTTP timeout on manual Arkan syncs, generic `sync_failed` error codes, missing map base-layer tiles, and KPI/chart wrapping/overflow regressions.
+- Adds fingerprint-isolated FreeTDS/GnuTLS configuration & subprocess query support, composite database indexes, and `deps-1.0.129` runtime carry-forward.

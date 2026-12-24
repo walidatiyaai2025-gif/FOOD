@@ -1,3 +1,11 @@
+## 1.0.134 - Autonomous Production Stabilization
+
+- Enable automatic shared-hosting cron/database queue routing without requiring Redis or manual cron approval (`ArkanGateService`, `ArkanSyncScheduleService`).
+- Convert manual Arkan synchronization to non-blocking persistent queued runs (`ArkanManualSyncJob` / `foodex:arkan-cron-tick`) and persist classified sanitized failure diagnostics (`correlation_id`, `category`, `sqlstate`, `effective_driver`).
+- Isolate `ArkanLegacyTlsOdbcConfig` by environment+fingerprint, add `proc_open` stdin-credentialed subprocess query helper, and invalidate stale driver strategy cache on non-auth failures.
+- Add composite database performance indexes (`2026_12_24_100000`), configurable HTTPS map tile fallback, and KPI/chart overflow fixes.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.134+134` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.133 - Arkan Stabilization & Verified PDO_ODBC/GnuTLS SQL Server Integration (#4454)
 
 - Add automatic `pdo_sqlsrv` -> `PDO_ODBC` FreeTDS/GnuTLS connection strategy resolution (`ArkanLegacyTlsOdbcConfig`, `ArkanDirectSqlSource`) with private atomic configuration generation under `storage/app/private/arkan-odbc/`.

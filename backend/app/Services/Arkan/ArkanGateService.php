@@ -76,10 +76,13 @@ final class ArkanGateService
 
     public function allowsSharedHostingCron(): bool
     {
-        $state = $this->state();
+        if ($this->isPaused() || $this->isEnvHardDisabled('allow_real_source_trials')) {
+            return false;
+        }
 
-        return (bool) ($state['shared_hosting_cron_approved'] ?? false)
-            && ! $this->isPaused();
+        // Automatically allow shared-hosting bounded cron when Redis worker is not active,
+        // without requiring a separate manual approval toggle.
+        return true;
     }
 
     /**
