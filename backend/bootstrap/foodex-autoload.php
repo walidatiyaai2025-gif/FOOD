@@ -46,7 +46,7 @@
         }
         // 1.0.130–1.0.132 intentionally share the exact Composer requirements
         // with 1.0.129. Retain the signed 129 activation pointer cleanly.
-        $carryForward = in_array($version, ['1.0.130', '1.0.131', '1.0.132', '1.0.133', '1.0.134'], true)
+        $carryForward = in_array($version, ['1.0.130', '1.0.131', '1.0.132', '1.0.133', '1.0.134', '1.0.135'], true)
             && $pointer['app_version'] === '1.0.129'
             && $pointer['directory'] === 'deps-1.0.129';
         if ((string) $pointer['app_version'] !== $version && ! $carryForward) {
@@ -72,7 +72,7 @@
 
     $status = json_decode((string) @file_get_contents($system.'/dependency-runtime-status.json'), true);
     if (is_array($status) && (($status['version'] ?? null) === $version
-            || (in_array($version, ['1.0.130', '1.0.131', '1.0.132', '1.0.133', '1.0.134'], true) && ($status['version'] ?? null) === '1.0.129'))
+            || (in_array($version, ['1.0.130', '1.0.131', '1.0.132', '1.0.133', '1.0.134', '1.0.135'], true) && ($status['version'] ?? null) === '1.0.129'))
         && ($status['state'] ?? 'pending') !== 'pending') {
         $refuse('activation state is '.$status['state'].' but no pointer exists');
 

@@ -1,20 +1,26 @@
 <?php
 
+use App\Http\Middleware\CapturePerformanceSample;
 use App\Http\Middleware\CorrelationId;
 use App\Http\Middleware\CustomerConditionalGet;
 use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\EnsureFreshDriverLocation;
-use App\Http\Middleware\EnsureWhatsAppCapability;
 use App\Http\Middleware\EnsureManagementDashboardAccess;
+use App\Http\Middleware\EnsureWhatsAppCapability;
 use App\Http\Middleware\ResolveCustomerPreviewSession;
 use App\Http\Middleware\ResolveDriverPreviewSession;
 use App\Http\Middleware\ResolveSmartOrderingSite;
 use App\Http\Middleware\ResolveTenantContext;
 use App\Http\Middleware\RunSchedulerHeartbeat;
 use App\Services\SystemInspectorRecorder;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -29,6 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(RunSchedulerHeartbeat::class);
+        $middleware->append(CapturePerformanceSample::class);
         $middleware->api(prepend: [CorrelationId::class, CustomerConditionalGet::class]);
 
         $middleware->alias([
@@ -43,14 +50,14 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->render(function (\Throwable $exception, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (Throwable $exception, Request $request) {
             app(SystemInspectorRecorder::class)->recordException($exception, $request);
 
             if ($request->is('admin/*')) {
 
                 if (! $request->expectsJson()
                     && ! $request->isMethod('GET')
-                    && $exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) {
+                    && $exception instanceof HttpExceptionInterface) {
                     $rawMessage = trim($exception->getMessage());
                     $userLocale = $request->user()?->locale;
                     $locale = in_array($userLocale, ['ar', 'en'], true) ? $userLocale : app()->getLocale();
@@ -98,12 +105,12 @@ return Application::configure(basePath: dirname(__DIR__))
                 }
             }
 
-            if (! $request->is('api/*') || $exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface || $exception instanceof \Illuminate\Validation\ValidationException || $exception instanceof \Illuminate\Auth\AuthenticationException) {
+            if (! $request->is('api/*') || $exception instanceof HttpExceptionInterface || $exception instanceof ValidationException || $exception instanceof AuthenticationException) {
                 return null;
             }
 
             $correlationId = $request->attributes->get('correlation_id');
-            \Illuminate\Support\Facades\Log::error('Unhandled API exception', [
+            Log::error('Unhandled API exception', [
                 'correlation_id' => $correlationId,
                 'exception' => $exception::class,
             ]);

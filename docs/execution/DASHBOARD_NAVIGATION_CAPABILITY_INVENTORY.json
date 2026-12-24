@@ -2046,6 +2046,83 @@
       "remediation_owner": null,
       "remediation_scope": null,
       "notes": "Contextual popup route; intentionally not a standalone sidebar destination."
+    },
+    {
+      "id": "CAP-SYS-MAPS-001",
+      "domain": "Platform & System Administration",
+      "capability": "Centralized Maps & Location Services",
+      "route": [
+        "admin.system.maps.index"
+      ],
+      "controller_view": "SystemMapSettingsController@index -> admin.system-maps",
+      "role_persona": "SUPER_ADMIN / platform.manage",
+      "permission_entitlement": "platform.manage",
+      "navigation_owner": "Administration Hub",
+      "navigation_type": "ADMIN_SETTINGS",
+      "visible_entry_point": "Administration Hub -> Maps & Location Services card",
+      "parent_context": "admin.administration.index",
+      "ar_label": "إعدادات الخرائط والمواقع",
+      "en_label": "Maps & Location Services",
+      "desktop_reachable": true,
+      "mobile_reachable": true,
+      "active_highlight_behavior": "Admin Hub settings surface active",
+      "back_path": "admin.administration.index",
+      "status": "ADMIN_HUB_OK",
+      "evidence": "Administration Hub card + SystemMapSettingsController + ProductionStabilizationV135Test",
+      "remediation_owner": "",
+      "remediation_scope": ""
+    },
+    {
+      "id": "CAP-SYS-PERF-001",
+      "domain": "Platform & System Administration",
+      "capability": "Production Performance Monitor",
+      "route": [
+        "admin.system.performance.index"
+      ],
+      "controller_view": "PerformanceMonitorController@index -> admin.system-performance",
+      "role_persona": "SUPER_ADMIN",
+      "permission_entitlement": "SUPER_ADMIN",
+      "navigation_owner": "Administration Hub",
+      "navigation_type": "ADMIN_SETTINGS",
+      "visible_entry_point": "Administration Hub -> Performance Monitor card",
+      "parent_context": "admin.administration.index",
+      "ar_label": "مراقب الأداء",
+      "en_label": "Performance Monitor",
+      "desktop_reachable": true,
+      "mobile_reachable": true,
+      "active_highlight_behavior": "Admin Hub settings surface active",
+      "back_path": "admin.administration.index",
+      "status": "ADMIN_HUB_OK",
+      "evidence": "Administration Hub card + PerformanceMonitorController + ProductionStabilizationV135Test",
+      "remediation_owner": "",
+      "remediation_scope": ""
+    },
+    {
+      "id": "CAP-EXC-ARKAN-ASYNC-001",
+      "domain": "Platform & System Administration",
+      "capability": "Arkan Async Probe, Run Status & Reconciliation Polling Endpoints",
+      "route": [
+        "admin.arkan-integration.probe-status",
+        "admin.arkan-integration.run-status",
+        "admin.arkan-integration.reconciliation-snapshot"
+      ],
+      "controller_view": "ArkanIntegrationController JSON polling endpoints",
+      "role_persona": "SUPER_ADMIN",
+      "permission_entitlement": "SUPER_ADMIN",
+      "navigation_owner": "Arkan Control Center",
+      "navigation_type": "EXPLICIT_EXCEPTION",
+      "visible_entry_point": "Arkan Control Center async polling",
+      "parent_context": "admin.arkan-integration.index",
+      "ar_label": "نقاط متابعة أركان غير المتزامنة",
+      "en_label": "Arkan Async Polling Endpoints",
+      "desktop_reachable": false,
+      "mobile_reachable": false,
+      "active_highlight_behavior": "JSON polling endpoint under Arkan Control Center",
+      "back_path": "admin.arkan-integration.index",
+      "status": "INTERNAL_EXCEPTION",
+      "evidence": "JSON-only async polling endpoints protected by SUPER_ADMIN",
+      "remediation_owner": "",
+      "remediation_scope": ""
     }
   ],
   "route_level_overrides": [
