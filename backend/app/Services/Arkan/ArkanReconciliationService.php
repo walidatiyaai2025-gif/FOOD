@@ -7,6 +7,7 @@ use App\Services\B2bAccountLedgerService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /**
  * Portable SQL/PHP reconciliation comparing staged Arkan source documents
@@ -46,7 +47,12 @@ final class ArkanReconciliationService
     public function buildReport(string $environment = 'production'): array
     {
         return Cache::remember("arkan.reconciliation_report.{$environment}", 300, function () use ($environment): array {
-            return $this->computeReport($environment);
+            $report = $this->computeReport($environment);
+            if (Schema::hasTable('arkan_convergence_state')) {
+                app(ArkanConvergence::class)->save("reconciliation.snapshot.{$environment}", $report);
+            }
+
+            return $report;
         });
     }
 
@@ -54,8 +60,88 @@ final class ArkanReconciliationService
     public function cachedReport(string $environment = 'production'): ?array
     {
         $cached = Cache::get("arkan.reconciliation_report.{$environment}");
+        if (is_array($cached)) {
+            return $cached;
+        }
 
-        return is_array($cached) ? $cached : null;
+        if (Schema::hasTable('arkan_convergence_state')) {
+            $raw = DB::table('arkan_convergence_state')
+                ->where('scope', "reconciliation.snapshot.{$environment}")
+                ->value('state');
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            if (is_array($decoded) && $decoded !== []) {
+                Cache::put("arkan.reconciliation_report.{$environment}", $decoded, 300);
+
+                return $decoded;
+            }
+        }
+
+        return null;
+    }
+
+    public function enqueueAsync(string $environment, int $actorId): string
+    {
+        $jobId = (string) Str::uuid();
+        $payload = [
+            'id' => $jobId,
+            'environment' => $environment,
+            'actor_id' => $actorId,
+            'status' => 'queued',
+            'queued_at' => now('UTC')->toIso8601String(),
+            'completed_at' => null,
+            'error' => null,
+        ];
+        Cache::put("arkan.reconcile_job.{$jobId}", $payload, now()->addHours(2));
+        $queue = Cache::get('arkan.reconcile_queue', []);
+        if (! is_array($queue)) {
+            $queue = [];
+        }
+        $queue[] = $jobId;
+        Cache::put('arkan.reconcile_queue', array_slice($queue, -10), now()->addHours(2));
+
+        return $jobId;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function asyncStatus(string $jobId): ?array
+    {
+        $raw = Cache::get("arkan.reconcile_job.{$jobId}");
+
+        return is_array($raw) ? $raw : null;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function processNextQueued(): ?array
+    {
+        $queue = Cache::get('arkan.reconcile_queue', []);
+        if (! is_array($queue) || $queue === []) {
+            return null;
+        }
+        $jobId = array_shift($queue);
+        Cache::put('arkan.reconcile_queue', $queue, now()->addHours(2));
+        if (! is_string($jobId) || $jobId === '') {
+            return null;
+        }
+        $job = Cache::get("arkan.reconcile_job.{$jobId}");
+        if (! is_array($job)) {
+            return null;
+        }
+
+        $job['status'] = 'running';
+        Cache::put("arkan.reconcile_job.{$jobId}", $job, now()->addHours(2));
+        try {
+            $env = (string) ($job['environment'] ?? 'production');
+            $this->invalidateCache($env);
+            $this->buildReport($env);
+            $job['status'] = 'completed';
+            $job['completed_at'] = now('UTC')->toIso8601String();
+        } catch (\Throwable $e) {
+            $job['status'] = 'failed';
+            $job['error'] = mb_substr($e->getMessage(), 0, 220);
+        }
+        Cache::put("arkan.reconcile_job.{$jobId}", $job, now()->addHours(2));
+
+        return $job;
     }
 
     public function invalidateCache(string $environment = 'production'): void

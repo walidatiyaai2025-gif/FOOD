@@ -441,6 +441,9 @@ class ArkanDirectSqlSource implements ArkanReadSource
         if (defined('PDO::SQLSRV_ATTR_QUERY_TIMEOUT')) {
             $options[PDO::SQLSRV_ATTR_QUERY_TIMEOUT] = 8;
         }
+        if (defined('PDO::SQLSRV_ATTR_ENCODING') && defined('PDO::SQLSRV_ENCODING_UTF8')) {
+            $options[PDO::SQLSRV_ATTR_ENCODING] = PDO::SQLSRV_ENCODING_UTF8;
+        }
 
         return new PDO(
             $dsn,

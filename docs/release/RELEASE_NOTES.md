@@ -1,7 +1,7 @@
-# FOODEX 1.0.135 — Autonomous Production Performance & Runtime Stabilization — Release Notes
+# FOODEX 1.0.136 — Arabic Data Integrity & Reconciliation Recovery — Release Notes
 
 ## Production release
-- Dashboard/backend: `1.0.135`; Customer, Driver and Van apps: `1.0.135+135`.
-- Consolidates Arkan background execution under `ArkanRuntimeOrchestrator` (single-task atomic lease, stale-run recovery, circuit-breaker backoff, non-blocking async probe endpoints).
-- Adds Centralized Maps & Location Services (`/admin/system/maps`) with encrypted API keys, SSRF-safe HTTPS validation, automatic fallback, and marker-only mode.
-- Adds Production Performance Profiler (`/admin/system/performance`), `DashboardCacheService` with atomic stampede locks, and non-blocking `MobileReleaseArtifactMirror` Cron recovery.
+- Dashboard/backend: `1.0.136`; Customer, Driver and Van apps: `1.0.136+136`.
+- Fixes Arabic question-mark corruption by enforcing `client charset = UTF-8` in FreeTDS (`freetds.conf`) and `ClientCharset = UTF-8` in unixODBC (`odbc.ini`), plus `PDO::SQLSRV_ATTR_ENCODING = UTF-8`.
+- Adds `ArkanUnicodeIntegrityService` quarantine before materialization and a resumable, backup-first `ArkanArabicRepairService` workflow under `Settings → Arkan → Data Integrity & Arabic Repair`.
+- Eliminates `/admin/settings/arkan?tab=reconciliation` HTTP Request Timeout by serving persisted snapshots (`reconciliation.snapshot.{env}`) and moving reconciliation execution to `ArkanRuntimeOrchestrator` async background jobs.

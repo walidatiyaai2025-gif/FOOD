@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Arkan\ArkanArabicRepairService;
 use App\Services\Arkan\ArkanConvergence;
 use App\Services\Arkan\ArkanDiagnosticReportService;
 use App\Services\Arkan\ArkanGateService;
@@ -45,6 +46,7 @@ final class ArkanIntegrationController extends Controller
         'catalog',
         'representatives',
         'reports',
+        'data_integrity',
         'advanced',
         'discovery', // legacy alias mapped to advanced panel
     ];
@@ -136,12 +138,11 @@ final class ArkanIntegrationController extends Controller
             $previewCounts = $this->wizard->computePreviewCounts($env);
         }
 
-        $reconciliationReport = null;
-        if (in_array($activeTab, ['reconciliation', 'customers', 'catalog'], true)) {
-            $reconciliationReport = $this->reconciler->buildReport($env);
-        } elseif ($activeTab === 'overview') {
-            $reconciliationReport = $this->reconciler->cachedReport($env);
-        }
+        $reconciliationReport = $this->reconciler->cachedReport($env);
+
+        $arabicRepair = app(ArkanArabicRepairService::class);
+        $arabicRepairRun = $arabicRepair->latestRun($env);
+        $arabicScan = $activeTab === 'data_integrity' ? $arabicRepair->scan($env) : null;
 
         return view('admin.arkan-integration', [
             'activeTab' => $activeTab,
@@ -184,6 +185,8 @@ final class ArkanIntegrationController extends Controller
                     'history.observed_at',
                 ]),
             'operationalControl' => $operationalControl,
+            'arabicRepairRun' => $arabicRepairRun,
+            'arabicScan' => $arabicScan,
         ]);
     }
 
@@ -698,7 +701,86 @@ final class ArkanIntegrationController extends Controller
         return response()->json([
             'ok' => true,
             'environment' => $env,
-            'report' => $this->reconciler->buildReport($env),
+            'report' => $this->reconciler->cachedReport($env),
+        ]);
+    }
+
+    public function reconcileAsync(Request $request): JsonResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate(['environment' => ['required', 'in:local,production']]);
+        $jobId = $this->reconciler->enqueueAsync($input['environment'], (int) $user->getKey());
+
+        $this->audit->record('arkan.reconciliation.queued', $user, null, null, [
+            'job_id' => $jobId,
+            'environment' => $input['environment'],
+        ], $request);
+
+        return response()->json([
+            'ok' => true,
+            'job_id' => $jobId,
+            'status' => 'queued',
+            'status_url' => route('admin.arkan-integration.reconcile-status', ['jobId' => $jobId]),
+        ], 202);
+    }
+
+    public function reconcileStatus(Request $request, string $jobId): JsonResponse
+    {
+        $this->authorizeSuperAdmin($request);
+        $job = $this->reconciler->asyncStatus($jobId);
+        if ($job === null) {
+            return response()->json(['ok' => false, 'status' => 'not_found'], 404);
+        }
+
+        return response()->json(['ok' => true, ...$job]);
+    }
+
+    public function arabicRepairAction(Request $request, ArkanArabicRepairService $repair): RedirectResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate([
+            'repair_action' => ['required', Rule::in(['scan', 'start', 'step', 'pause', 'resume', 'retry', 'cancel'])],
+            'environment' => ['nullable', 'in:local,production'],
+            'run_id' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $env = (string) ($input['environment'] ?? $this->settings->snapshot()['environment']);
+        $action = (string) $input['repair_action'];
+
+        try {
+            match ($action) {
+                'scan' => $repair->scan($env),
+                'start' => $repair->start($env, (int) $user->getKey()),
+                'step' => $repair->processNextBatch((string) ($input['run_id'] ?? '')),
+                'pause', 'resume', 'retry', 'cancel' => $repair->transition((string) ($input['run_id'] ?? ''), $action),
+            };
+            $this->audit->record('arkan.arabic_repair.'.$action, $user, null, null, ['environment' => $env], $request);
+
+            return redirect()->route('admin.arkan-integration.index', ['tab' => 'data_integrity', 'environment' => $env])
+                ->with('arkan_status', __('arkan_integration.arabic_repair_updated'));
+        } catch (Throwable $e) {
+            return redirect()->route('admin.arkan-integration.index', ['tab' => 'data_integrity', 'environment' => $env])
+                ->with('arkan_error', $e->getMessage());
+        }
+    }
+
+    public function arabicRepairReport(Request $request, ArkanArabicRepairService $repair): Response
+    {
+        $this->authorizeSuperAdmin($request);
+        $env = (string) ($request->query('environment') ?: $this->settings->snapshot()['environment']);
+        if (! in_array($env, ['local', 'production'], true)) {
+            $env = 'production';
+        }
+        $payload = [
+            'environment' => $env,
+            'scan' => $repair->scan($env),
+            'latest_run' => $repair->latestRun($env),
+        ];
+
+        return response(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 200, [
+            'Content-Type' => 'application/json; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="FOODEX-Arkan-Arabic-Repair-'.$env.'.json"',
+            'Cache-Control' => 'no-store, private',
         ]);
     }
 

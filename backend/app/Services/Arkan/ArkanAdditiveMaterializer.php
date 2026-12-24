@@ -162,6 +162,11 @@ final class ArkanAdditiveMaterializer
 
                 return 'conflicts';
             }
+            if (! app(ArkanUnicodeIntegrityService::class)->validateText($name)['valid']) {
+                $this->conflict('wh_Customers', $sourceKey, 'unicode_lossy_corruption');
+
+                return 'conflicts';
+            }
 
             $phone = $this->clean($row['Mobile'] ?? $row['Phone1'] ?? null);
             $email = $this->clean($row['email'] ?? null);
@@ -412,6 +417,11 @@ final class ArkanAdditiveMaterializer
             $name = $this->name($row);
             if ($name === '') {
                 $this->conflict('wh_Items', $sourceKey, 'missing_product_name');
+
+                return 'conflicts';
+            }
+            if (! app(ArkanUnicodeIntegrityService::class)->validateText($name)['valid']) {
+                $this->conflict('wh_Items', $sourceKey, 'unicode_lossy_corruption');
 
                 return 'conflicts';
             }

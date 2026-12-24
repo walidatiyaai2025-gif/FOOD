@@ -1,0 +1,407 @@
+<?php
+
+namespace App\Services\Arkan;
+
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Resumable, idempotent Arabic Data Repair workflow for Arkan-linked records
+ * corrupted by lossy ISO-8859-1 '?' conversion prior to UTF-8 enforcement.
+ */
+final class ArkanArabicRepairService
+{
+    /** @var array<string, array{source_table:string,target_table:string,column:string,source_fields:list<string>}> */
+    public const TARGETS = [
+        'customers' => [
+            'source_table' => 'wh_Customers',
+            'target_table' => 'customers',
+            'column' => 'name',
+            'source_fields' => ['Name_Ar', 'Name_En', 'Name'],
+        ],
+        'products' => [
+            'source_table' => 'wh_Items',
+            'target_table' => 'products',
+            'column' => 'name',
+            'source_fields' => ['Name_Ar', 'Name_En', 'Name'],
+        ],
+        'categories' => [
+            'source_table' => 'wh_ItemGroups',
+            'target_table' => 'categories',
+            'column' => 'name',
+            'source_fields' => ['Name_Ar', 'Name_AR', 'Name_En', 'Name'],
+        ],
+        'warehouses' => [
+            'source_table' => 'wh_Stores',
+            'target_table' => 'warehouses',
+            'column' => 'name',
+            'source_fields' => ['Name_Ar', 'Name_En', 'Name'],
+        ],
+        'representatives' => [
+            'source_table' => 'wh_SalesReps',
+            'target_table' => 'arkan_sales_representatives',
+            'column' => 'name',
+            'source_fields' => ['Name_Ar', 'Name_En', 'Name'],
+        ],
+    ];
+
+    public function __construct(
+        private readonly ArkanUnicodeIntegrityService $unicode,
+    ) {}
+
+    /**
+     * Scan linked destination records for confirmed lossy '?' / U+FFFD corruption (sanitized, no PII).
+     *
+     * @return array<string,mixed>
+     */
+    public function scan(string $environment = 'production'): array
+    {
+        $domains = [];
+        $totalCorrupted = 0;
+
+        foreach (self::TARGETS as $domain => $meta) {
+            $table = $meta['target_table'];
+            $col = $meta['column'];
+            if (! Schema::hasTable($table)) {
+                $domains[$domain] = ['checked' => 0, 'corrupted' => 0, 'sample_ids' => []];
+
+                continue;
+            }
+
+            $checked = 0;
+            $corrupted = 0;
+            $sampleIds = [];
+
+            DB::table($table)
+                ->select(['id', $col])
+                ->orderBy('id')
+                ->chunk(500, function ($rows) use ($col, &$checked, &$corrupted, &$sampleIds): void {
+                    foreach ($rows as $row) {
+                        $checked++;
+                        $check = $this->unicode->validateText($row->{$col} ?? null);
+                        if (! $check['valid']) {
+                            $corrupted++;
+                            if (count($sampleIds) < 10) {
+                                $sampleIds[] = (int) $row->id;
+                            }
+                        }
+                    }
+                });
+
+            $totalCorrupted += $corrupted;
+            $domains[$domain] = [
+                'checked' => $checked,
+                'corrupted' => $corrupted,
+                'sample_ids' => $sampleIds,
+            ];
+        }
+
+        return [
+            'environment' => $environment,
+            'scanned_at' => now('UTC')->toIso8601String(),
+            'total_corrupted' => $totalCorrupted,
+            'domains' => $domains,
+        ];
+    }
+
+    /**
+     * Persist a private backup snapshot of all repair candidates before mutating any rows.
+     */
+    public function createBackupSnapshot(string $environment, int $actorId): string
+    {
+        $backupId = 'repair-backup-'.now('UTC')->format('YmdHis').'-'.Str::lower(Str::random(6));
+        $dir = storage_path('app/private/arkan-repair-backups');
+        if (! is_dir($dir) && ! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
+            throw new RuntimeException('Could not create Arabic repair backup directory.');
+        }
+
+        $items = [];
+        foreach (self::TARGETS as $domain => $meta) {
+            $table = $meta['target_table'];
+            $col = $meta['column'];
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+
+            DB::table($table)
+                ->select(['id', $col])
+                ->orderBy('id')
+                ->chunk(500, function ($rows) use ($domain, $table, $col, &$items): void {
+                    foreach ($rows as $row) {
+                        $val = $row->{$col} ?? null;
+                        if (! $this->unicode->validateText($val)['valid']) {
+                            $items[] = [
+                                'domain' => $domain,
+                                'table' => $table,
+                                'id' => (int) $row->id,
+                                'column' => $col,
+                                'before_sha256' => hash('sha256', (string) $val),
+                                'before_value' => (string) $val,
+                            ];
+                        }
+                    }
+                });
+        }
+
+        $payload = [
+            'backup_id' => $backupId,
+            'environment' => $environment,
+            'actor_id' => $actorId,
+            'created_at' => now('UTC')->toIso8601String(),
+            'count' => count($items),
+            'items' => $items,
+        ];
+
+        $path = $dir.'/'.$backupId.'.json';
+        file_put_contents($path, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+
+        return $backupId;
+    }
+
+    /** @return array<string,mixed> */
+    public function start(string $environment, int $actorId): array
+    {
+        $latest = $this->latestRun($environment);
+        if ($latest !== null && in_array($latest['status'] ?? '', ['running', 'queued'], true)) {
+            throw new RuntimeException('An Arabic Data Repair run is already active.');
+        }
+
+        $backupId = $this->createBackupSnapshot($environment, $actorId);
+        $scan = $this->scan($environment);
+        $runId = (string) Str::uuid();
+
+        $run = [
+            'id' => $runId,
+            'environment' => $environment,
+            'actor_id' => $actorId,
+            'backup_id' => $backupId,
+            'status' => 'queued',
+            'cursor_domain' => 'customers',
+            'cursor_id' => 0,
+            'total_candidates' => (int) $scan['total_corrupted'],
+            'processed' => 0,
+            'repaired' => 0,
+            'unresolved' => 0,
+            'failed' => 0,
+            'created_at' => now('UTC')->toIso8601String(),
+            'updated_at' => now('UTC')->toIso8601String(),
+            'completed_at' => null,
+            'evidence' => [],
+        ];
+
+        $this->saveRun($run);
+
+        return $run;
+    }
+
+    /** @return array<string,mixed> */
+    public function processNextBatch(string $runId, int $batchSize = 50): array
+    {
+        $run = $this->getRun($runId);
+        if (in_array($run['status'], ['paused', 'cancelled', 'completed'], true)) {
+            return $run;
+        }
+
+        $lock = Cache::lock(ArkanRuntimeOrchestrator::HEAVY_LEASE_KEY, 90);
+        if (! $lock->get()) {
+            return $run;
+        }
+
+        try {
+            $run['status'] = 'running';
+            $run['updated_at'] = now('UTC')->toIso8601String();
+            $this->saveRun($run);
+
+            $domains = array_keys(self::TARGETS);
+            $domainIdx = array_search($run['cursor_domain'], $domains, true);
+            if ($domainIdx === false) {
+                $domainIdx = 0;
+            }
+
+            $handled = 0;
+            for ($i = $domainIdx; $i < count($domains) && $handled < $batchSize; $i++) {
+                $domain = $domains[$i];
+                $meta = self::TARGETS[$domain];
+                $table = $meta['target_table'];
+                $col = $meta['column'];
+                $afterId = $i === $domainIdx ? (int) $run['cursor_id'] : 0;
+
+                if (! Schema::hasTable($table)) {
+                    continue;
+                }
+
+                $rows = DB::table($table)
+                    ->where('id', '>', $afterId)
+                    ->orderBy('id')
+                    ->limit($batchSize - $handled)
+                    ->get(['id', $col]);
+
+                foreach ($rows as $row) {
+                    $handled++;
+                    $run['cursor_domain'] = $domain;
+                    $run['cursor_id'] = (int) $row->id;
+                    $currentVal = (string) ($row->{$col} ?? '');
+
+                    if ($this->unicode->validateText($currentVal)['valid']) {
+                        continue;
+                    }
+
+                    $run['processed']++;
+                    $replacement = $this->resolveCleanSourceText($run['environment'], $domain, $meta, (int) $row->id);
+                    if ($replacement === null || ! $this->unicode->validateText($replacement)['valid']) {
+                        $run['unresolved']++;
+
+                        continue;
+                    }
+
+                    try {
+                        DB::table($table)->where('id', $row->id)->update([
+                            $col => mb_substr($replacement, 0, 255),
+                            'updated_at' => now(),
+                        ]);
+                        $run['repaired']++;
+                        if (count($run['evidence']) < 25) {
+                            $run['evidence'][] = [
+                                'domain' => $domain,
+                                'target_id' => (int) $row->id,
+                                'before_sha256' => hash('sha256', $currentVal),
+                                'after_sha256' => hash('sha256', $replacement),
+                                'after_len' => mb_strlen($replacement, 'UTF-8'),
+                            ];
+                        }
+                    } catch (Throwable) {
+                        $run['failed']++;
+                    }
+                }
+
+                if ($rows->count() < ($batchSize - $handled + $rows->count()) && $i === count($domains) - 1) {
+                    $run['status'] = 'completed';
+                    $run['completed_at'] = now('UTC')->toIso8601String();
+                } elseif ($rows->isEmpty() && $i === count($domains) - 1) {
+                    $run['status'] = 'completed';
+                    $run['completed_at'] = now('UTC')->toIso8601String();
+                }
+            }
+
+            $run['updated_at'] = now('UTC')->toIso8601String();
+            $this->saveRun($run);
+
+            return $run;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return array<string,mixed> */
+    public function transition(string $runId, string $action): array
+    {
+        $run = $this->getRun($runId);
+        $run['status'] = match ($action) {
+            'pause' => 'paused',
+            'resume', 'retry' => 'queued',
+            'cancel' => 'cancelled',
+            default => throw new RuntimeException('Unsupported repair action.'),
+        };
+        $run['updated_at'] = now('UTC')->toIso8601String();
+        $this->saveRun($run);
+
+        return $run;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function latestRun(string $environment = 'production'): ?array
+    {
+        if (! Schema::hasTable('arkan_convergence_state')) {
+            return null;
+        }
+
+        $raw = DB::table('arkan_convergence_state')->where('scope', "arabic_repair.latest.{$environment}")->value('state');
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        $runId = is_array($decoded) ? ($decoded['run_id'] ?? null) : null;
+
+        return is_string($runId) && $runId !== '' ? $this->findRun($runId) : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function getRun(string $runId): array
+    {
+        return $this->findRun($runId) ?? throw new RuntimeException('Arabic repair run not found.');
+    }
+
+    /** @return array<string,mixed>|null */
+    private function findRun(string $runId): ?array
+    {
+        if (! Schema::hasTable('arkan_convergence_state')) {
+            return null;
+        }
+
+        $raw = DB::table('arkan_convergence_state')->where('scope', "arabic_repair.run.{$runId}")->value('state');
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /** @param array<string,mixed> $run */
+    private function saveRun(array $run): void
+    {
+        if (! Schema::hasTable('arkan_convergence_state')) {
+            return;
+        }
+
+        $conv = app(ArkanConvergence::class);
+        $conv->save('arabic_repair.run.'.$run['id'], $run);
+        $conv->save('arabic_repair.latest.'.$run['environment'], ['run_id' => $run['id']]);
+    }
+
+    /**
+     * @param  array{source_table:string,target_table:string,column:string,source_fields:list<string>}  $meta
+     */
+    private function resolveCleanSourceText(string $environment, string $domain, array $meta, int $targetId): ?string
+    {
+        $sourceKey = null;
+        if (Schema::hasTable('arkan_import_links')) {
+            $sourceKey = DB::table('arkan_import_links')
+                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                ->where('source_table', $meta['source_table'])
+                ->where('target_table', $meta['target_table'])
+                ->where('target_id', $targetId)
+                ->value('source_key');
+        }
+        if ($sourceKey === null && Schema::hasTable('legacy_import_mappings')) {
+            $sourceKey = DB::table('legacy_import_mappings')
+                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                ->where('source_table', $meta['source_table'])
+                ->where('target_table', $meta['target_table'])
+                ->where('target_id', $targetId)
+                ->value('source_key');
+        }
+
+        if ($sourceKey === null || ! Schema::hasTable('arkan_preview_rows')) {
+            return null;
+        }
+
+        $payload = DB::table('arkan_preview_rows')
+            ->where('environment', $environment)
+            ->where('source_table', $meta['source_table'])
+            ->where('source_id', (string) $sourceKey)
+            ->value('payload');
+
+        $decoded = is_string($payload) ? json_decode($payload, true) : null;
+        if (! is_array($decoded)) {
+            return null;
+        }
+
+        foreach ($meta['source_fields'] as $field) {
+            $candidate = trim((string) ($decoded[$field] ?? ''));
+            if ($candidate !== '' && $this->unicode->validateText($candidate)['valid']) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+}

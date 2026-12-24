@@ -110,6 +110,7 @@ final class ArkanLegacyTlsOdbcConfig
             "host = {$host}",
             "port = {$port}",
             'tds version = 7.4',
+            'client charset = UTF-8',
             'encryption = require',
             'enable tls v1 = yes',
             'connect timeout = 10',
@@ -122,6 +123,7 @@ final class ArkanLegacyTlsOdbcConfig
             "Driver = {$resolvedDriver}",
             'Servername = '.self::SERVER_NAME,
             "Database = {$database}",
+            'ClientCharset = UTF-8',
             '',
         ]);
 
