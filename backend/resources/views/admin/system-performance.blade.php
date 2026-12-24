@@ -8,6 +8,11 @@
 @include('admin._settings-page-polish')
 </head>
 <body style="margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-family:var(--foodex-font-ui)">
+<div class="foodex-admin-layout">
+<aside class="sidebar">@include('admin._sidebar',['navGroups'=>$navGroups,'navContext'=>$navContext,'user'=>$user])</aside>
+<main class="foodex-admin-main foodex-admin-page foodex-settings-surface">
+@include('admin._global-header')
+@include('admin._admin-center-switcher',['active'=>'settings'])
 <div class="foodex-page-shell" style="padding:20px;max-width:1280px;margin:0 auto">
     <div class="foodex-page-toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
         <div>
@@ -75,6 +80,8 @@
             </tbody>
         </table>
     </div>
+</div>
+</main>
 </div>
 </body>
 </html>
