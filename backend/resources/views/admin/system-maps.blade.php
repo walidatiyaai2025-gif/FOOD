@@ -22,7 +22,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap">
             <form method="post" action="{{ route('admin.system.maps.test') }}">
                 @csrf
-                <button type="submit" class="foodex-btn foodex-btn-primary">{{ __('system_maps.test_btn') }}</button>
+                <button type="submit" class="foodex-btn primary">{{ __('system_maps.test_btn') }}</button>
             </form>
             <form method="post" action="{{ route('admin.system.maps.reset') }}">
                 @csrf
@@ -115,7 +115,7 @@
             </label>
         </div>
         <div style="margin-top:16px">
-            <button type="submit" class="foodex-btn foodex-btn-primary">{{ __('system_maps.save_btn') }}</button>
+            <button type="submit" class="foodex-btn primary">{{ __('system_maps.save_btn') }}</button>
         </div>
     </form>
     @else
@@ -129,7 +129,7 @@
         @if($settings['last_error'])
             <p class="muted">{{ $settings['last_error'] }}</p>
         @endif
-        <div id="foodex-central-map-preview" style="height:360px;border-radius:10px;border:1px solid #d5e0d8;margin-top:12px;"></div>
+        <div id="foodex-central-map-preview" style="height:360px;border-radius:10px;border:1px solid var(--foodex-border);margin-top:12px;"></div>
     </div>
     <script>
     document.addEventListener('DOMContentLoaded', function () {

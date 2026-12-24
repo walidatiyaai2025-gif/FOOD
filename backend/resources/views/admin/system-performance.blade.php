@@ -23,7 +23,7 @@
             <form method="post" action="{{ route('admin.system.performance.toggle') }}">
                 @csrf
                 <input type="hidden" name="enabled" value="{{ $summary['enabled'] ? '0' : '1' }}">
-                <button type="submit" class="foodex-btn foodex-btn-primary">
+                <button type="submit" class="foodex-btn primary">
                     {{ __($summary['enabled'] ? 'system_performance.disable_btn' : 'system_performance.enable_btn') }}
                 </button>
             </form>
@@ -53,7 +53,7 @@
 
     <div class="foodex-card" style="background:var(--foodex-surface);border:1px solid var(--foodex-border);border-radius:14px;padding:20px">
         <h2 style="margin-top:0">{{ __('system_performance.slow_routes') }}</h2>
-        <table class="foodex-table" style="width:100%;border-collapse:collapse">
+        <table class="foodex-table" data-pagination-exempt="bounded-top-30-route-aggregates" style="width:100%;border-collapse:collapse">
             <thead>
                 <tr>
                     <th>{{ __('system_performance.route') }}</th>

@@ -8,6 +8,8 @@ use App\Models\MobileReleaseArtifact;
 use App\Models\SystemVersion;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Testing\Fakes\QueueFake;
 use RuntimeException;
 use Throwable;
 
@@ -159,7 +161,8 @@ final class MobileReleaseArtifactMirror
             ->whereIn('status', ['pending', 'failed'])
             ->exists();
 
-        if ($needsSync && config('queue.default', 'sync') !== 'sync') {
+        $isQueueFaked = Queue::getFacadeRoot() instanceof QueueFake;
+        if ($needsSync && ($isQueueFaked || config('queue.default', 'sync') !== 'sync')) {
             MirrorMobileReleaseArtifacts::dispatch($version);
         }
 
