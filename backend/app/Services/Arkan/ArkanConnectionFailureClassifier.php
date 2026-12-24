@@ -2,16 +2,7 @@
 
 namespace App\Services\Arkan;
 
-/**
- * Classifies Arkan SQL Server connection failures into actionable, sanitized
- * diagnostic categories (#4454 W01/W03).
- *
- * Invariants:
- * - A missing Microsoft ODBC driver (SQLSTATE IMSSP) is never reported as an
- *   authentication failure; the password is not assumed to be wrong.
- * - No category triggers an automatic driver fallback.
- * - Detail text is always passed through the secret redactor.
- */
+/** Classifies Arkan SQL Server failures without deciding whether to retry or switch transports. */
 final class ArkanConnectionFailureClassifier
 {
     public const ODBC_DRIVER_MISSING = 'odbc_driver_missing';
@@ -73,8 +64,8 @@ final class ArkanConnectionFailureClassifier
         self::TLS => [
             'ar' => 'فشل التفاوض الآمن TLS مع خادم قاعدة البيانات.',
             'en' => 'TLS negotiation with the database server failed.',
-            'remediation_ar' => 'ثبّت شهادة موثوقة على SQL Server أو فعّل الثقة بالشهادة بعد موافقة أمنية صريحة. لا يتم تعطيل التشفير تلقائياً.',
-            'remediation_en' => 'Install a trusted certificate on SQL Server or explicitly trust it after a security approval. Encryption is never disabled automatically.',
+            'remediation_ar' => 'تحقق من توافق بروتوكول TLS وسلسلة الشهادة واسم الخادم. لا تعطّل التشفير أو تتجاوز التحقق من الشهادة.',
+            'remediation_en' => 'Verify TLS protocol compatibility, the certificate chain and the server identity. Do not disable encryption or bypass certificate verification.',
             'retryable' => false,
             'layer' => 'tls',
         ],
@@ -89,8 +80,8 @@ final class ArkanConnectionFailureClassifier
         self::PERMISSION => [
             'ar' => 'المستخدم متصل لكنه لا يملك صلاحية قراءة كافية.',
             'en' => 'The login connected but lacks sufficient read permission.',
-            'remediation_ar' => 'امنح المستخدم صلاحية قراءة فقط (db_datareader وVIEW DEFINITION) على قاعدة Foodex.',
-            'remediation_en' => 'Grant read-only access (db_datareader and VIEW DEFINITION) on the Foodex database.',
+            'remediation_ar' => 'امنح الحساب صلاحيات القراءة اللازمة فقط للجداول والعروض المعتمدة واكتشاف مخططها.',
+            'remediation_en' => 'Grant only the read and metadata permissions needed for the approved tables and views.',
             'retryable' => false,
             'layer' => 'permission',
         ],
@@ -160,7 +151,7 @@ final class ArkanConnectionFailureClassifier
     private static function resolveSqlState(string $message, ?string $sqlState): ?string
     {
         $state = strtoupper(trim((string) $sqlState));
-        if ($state !== '') {
+        if (preg_match('/^[A-Z0-9]{5}$/D', $state) === 1) {
             return $state;
         }
 
@@ -177,6 +168,12 @@ final class ArkanConnectionFailureClassifier
 
         if ($state === 'IMSSP' && (str_contains($text, 'odbc driver') || str_contains($text, 'microsoft odbc'))) {
             return self::ODBC_DRIVER_MISSING;
+        }
+
+        // PDO_ODBC can report 42000 for SQL Server login rejection. Identity text
+        // can itself contain TLS or SSL, so explicit authentication wins.
+        if ($state === '28000' || str_contains($text, 'login failed for user') || preg_match('/\bsqlconnect:\s*18456\b/', $text) === 1) {
+            return self::AUTHENTICATION;
         }
 
         if (str_contains($text, 'could not find driver') || str_contains($text, 'pdo_sqlsrv extension is unavailable')) {
@@ -197,10 +194,6 @@ final class ArkanConnectionFailureClassifier
 
         if (str_contains($text, 'getaddrinfo') || str_contains($text, 'no such host') || str_contains($text, 'name or service not known') || str_contains($text, 'name resolution')) {
             return self::DNS;
-        }
-
-        if ($state === '28000' || str_contains($text, 'login failed for user') || str_contains($text, '18456')) {
-            return self::AUTHENTICATION;
         }
 
         if (str_contains($text, 'permission was denied') || str_contains($text, 'permission denied') || preg_match('/\b229\b/', $text) === 1) {
