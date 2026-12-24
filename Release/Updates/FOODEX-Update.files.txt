@@ -791,6 +791,7 @@ backend/app/Services/Arkan/ArkanIntegrationSettings.php
 backend/app/Services/Arkan/ArkanLegacyTlsOdbcConfig.php
 backend/app/Services/Arkan/ArkanLivePreviewSync.php
 backend/app/Services/Arkan/ArkanManagedProductGuard.php
+backend/app/Services/Arkan/ArkanManualSyncJob.php
 backend/app/Services/Arkan/ArkanMappedCustomerUpdates.php
 backend/app/Services/Arkan/ArkanOdbcDriverInventory.php
 backend/app/Services/Arkan/ArkanOpeningBalanceDeduplicator.php
@@ -1502,6 +1503,7 @@ backend/database/migrations/2026_12_22_160001_create_arkan_current_stock_preview
 backend/database/migrations/2026_12_22_160002_create_arkan_order_outbox.php
 backend/database/migrations/2026_12_23_100000_add_arkan_convergence_v131_extensions.php
 backend/database/migrations/2026_12_23_120000_create_arkan_import_wizard_and_sync_tables.php
+backend/database/migrations/2026_12_24_100000_add_arkan_and_dashboard_performance_indexes.php
 backend/database/seeders/BuiltInJobRoleSeeder.php
 backend/database/seeders/CoreReferenceSeeder.php
 backend/database/seeders/DashboardDemoSeeder.php
