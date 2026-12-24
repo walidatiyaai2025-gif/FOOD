@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.134",
-  "minimum_current_version": "1.0.133",
-  "source_base": "ecc342aafc755f0e40ef58f8e4777e905d823c6e",
-  "source_commit": "fb104c778d1d619534caf056630701cd2d3211bb",
-  "sha256": "880011c7564766d47681dab84a3f3fa7aaa57629dab6095a672fe945e5f818c5",
+  "target_version": "1.0.135",
+  "minimum_current_version": "1.0.134",
+  "source_base": "fb104c778d1d619534caf056630701cd2d3211bb",
+  "source_commit": "7eaed027254fbfea37ac2dec9bd77dc036e53e31",
+  "sha256": "1a1ab8eece574d6eacf848ad8bcfbcf72d6f1936fe3de5d41dff2e8488c0527f",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -246,20 +246,20 @@
     "backend/database/migrations/2026_12_24_100000_add_arkan_and_dashboard_performance_indexes.php"
   ],
   "delta": {
-    "file_count": 2081,
-    "source_file_count": 1963,
+    "file_count": 2094,
+    "source_file_count": 1976,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Enable automatic shared-hosting cron/database queue routing without requiring Redis or manual cron approval (`ArkanGateService`, `ArkanSyncScheduleService`). Convert manual Arkan synchronization to non-blocking persistent queued runs (`ArkanManualSyncJob` / `foodex:arkan-cron-tick`) and persist classified sanitized failure diagnostics (`correlation_id`, `category`, `sqlstate`, `effective_driver`). Isolate `ArkanLegacyTlsOdbcConfig` by environment+fingerprint, add `proc_open` stdin-credentialed subprocess query helper, and invalidate stale driver strategy cache on non-auth failures. Add composite database performance indexes (`2026_12_24_100000`), configurable HTTPS map tile fallback, and KPI/chart overflow fixes. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.134+134` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Consolidate Arkan background execution under `ArkanRuntimeOrchestrator` (single-task atomic lease, stale-run recovery, circuit-breaker backoff, and non-blocking async probe endpoints). Eliminate `/admin/settings/arkan` HTTP timeouts via cached preview/reconciliation snapshots and async status polling. Add Centralized Maps & Location Services (`/admin/system/maps`) with encrypted provider keys, SSRF-safe validation, automatic fallback, and marker-only resilience. Add Production Performance Profiler (`/admin/system/performance`), `DashboardCacheService` with atomic stampede protection, and non-blocking `MobileReleaseArtifactMirror` Cron sync. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.135+135` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.134",
-    "minimum_current_version": "1.0.133",
-    "source_commit": "fb104c778d1d619534caf056630701cd2d3211bb",
-    "sha256": "880011c7564766d47681dab84a3f3fa7aaa57629dab6095a672fe945e5f818c5",
+    "target_version": "1.0.135",
+    "minimum_current_version": "1.0.134",
+    "source_commit": "7eaed027254fbfea37ac2dec9bd77dc036e53e31",
+    "sha256": "1a1ab8eece574d6eacf848ad8bcfbcf72d6f1936fe3de5d41dff2e8488c0527f",
     "contains_migrations": true,
-    "release_notes": "Enable automatic shared-hosting cron/database queue routing without requiring Redis or manual cron approval (`ArkanGateService`, `ArkanSyncScheduleService`). Convert manual Arkan synchronization to non-blocking persistent queued runs (`ArkanManualSyncJob` / `foodex:arkan-cron-tick`) and persist classified sanitized failure diagnostics (`correlation_id`, `category`, `sqlstate`, `effective_driver`). Isolate `ArkanLegacyTlsOdbcConfig` by environment+fingerprint, add `proc_open` stdin-credentialed subprocess query helper, and invalidate stale driver strategy cache on non-auth failures. Add composite database performance indexes (`2026_12_24_100000`), configurable HTTPS map tile fallback, and KPI/chart overflow fixes. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.134+134` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Consolidate Arkan background execution under `ArkanRuntimeOrchestrator` (single-task atomic lease, stale-run recovery, circuit-breaker backoff, and non-blocking async probe endpoints). Eliminate `/admin/settings/arkan` HTTP timeouts via cached preview/reconciliation snapshots and async status polling. Add Centralized Maps & Location Services (`/admin/system/maps`) with encrypted provider keys, SSRF-safe validation, automatic fallback, and marker-only resilience. Add Production Performance Profiler (`/admin/system/performance`), `DashboardCacheService` with atomic stampede protection, and non-blocking `MobileReleaseArtifactMirror` Cron sync. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.135+135` with `deps-1.0.129` runtime carry-forward."
   }
 }
