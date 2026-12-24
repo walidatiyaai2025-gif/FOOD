@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.135",
-  "minimum_current_version": "1.0.134",
-  "source_base": "fb104c778d1d619534caf056630701cd2d3211bb",
-  "source_commit": "7eaed027254fbfea37ac2dec9bd77dc036e53e31",
-  "sha256": "1a1ab8eece574d6eacf848ad8bcfbcf72d6f1936fe3de5d41dff2e8488c0527f",
+  "target_version": "1.0.136",
+  "minimum_current_version": "1.0.135",
+  "source_base": "7eaed027254fbfea37ac2dec9bd77dc036e53e31",
+  "source_commit": "d104af76a03aa4da5bd85eac890a70688a7bfc1b",
+  "sha256": "b97ddb83dd6d84c942f1842a108b096bf67d28bcd31b2114f59cdbe0ebfac920",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -246,20 +246,20 @@
     "backend/database/migrations/2026_12_24_100000_add_arkan_and_dashboard_performance_indexes.php"
   ],
   "delta": {
-    "file_count": 2094,
-    "source_file_count": 1976,
+    "file_count": 2096,
+    "source_file_count": 1978,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Consolidate Arkan background execution under `ArkanRuntimeOrchestrator` (single-task atomic lease, stale-run recovery, circuit-breaker backoff, and non-blocking async probe endpoints). Eliminate `/admin/settings/arkan` HTTP timeouts via cached preview/reconciliation snapshots and async status polling. Add Centralized Maps & Location Services (`/admin/system/maps`) with encrypted provider keys, SSRF-safe validation, automatic fallback, and marker-only resilience. Add Production Performance Profiler (`/admin/system/performance`), `DashboardCacheService` with atomic stampede protection, and non-blocking `MobileReleaseArtifactMirror` Cron sync. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.135+135` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Enforce `client charset = UTF-8` in FreeTDS (`freetds.conf`) and `ClientCharset = UTF-8` in unixODBC (`odbc.ini`) plus `PDO::SQLSRV_ATTR_ENCODING` UTF-8 to eliminate Arabic question-mark corruption. Add `ArkanUnicodeIntegrityService` quarantine before materialization and `ArkanArabicRepairService` resumable backup-first repair workflow in `/admin/settings/arkan?tab=data_integrity`. Eliminate `/admin/settings/arkan?tab=reconciliation` HTTP Request Timeout by serving persisted snapshots and dispatching async background reconciliation via `ArkanRuntimeOrchestrator`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.136+136` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.135",
-    "minimum_current_version": "1.0.134",
-    "source_commit": "7eaed027254fbfea37ac2dec9bd77dc036e53e31",
-    "sha256": "1a1ab8eece574d6eacf848ad8bcfbcf72d6f1936fe3de5d41dff2e8488c0527f",
+    "target_version": "1.0.136",
+    "minimum_current_version": "1.0.135",
+    "source_commit": "d104af76a03aa4da5bd85eac890a70688a7bfc1b",
+    "sha256": "b97ddb83dd6d84c942f1842a108b096bf67d28bcd31b2114f59cdbe0ebfac920",
     "contains_migrations": true,
-    "release_notes": "Consolidate Arkan background execution under `ArkanRuntimeOrchestrator` (single-task atomic lease, stale-run recovery, circuit-breaker backoff, and non-blocking async probe endpoints). Eliminate `/admin/settings/arkan` HTTP timeouts via cached preview/reconciliation snapshots and async status polling. Add Centralized Maps & Location Services (`/admin/system/maps`) with encrypted provider keys, SSRF-safe validation, automatic fallback, and marker-only resilience. Add Production Performance Profiler (`/admin/system/performance`), `DashboardCacheService` with atomic stampede protection, and non-blocking `MobileReleaseArtifactMirror` Cron sync. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.135+135` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Enforce `client charset = UTF-8` in FreeTDS (`freetds.conf`) and `ClientCharset = UTF-8` in unixODBC (`odbc.ini`) plus `PDO::SQLSRV_ATTR_ENCODING` UTF-8 to eliminate Arabic question-mark corruption. Add `ArkanUnicodeIntegrityService` quarantine before materialization and `ArkanArabicRepairService` resumable backup-first repair workflow in `/admin/settings/arkan?tab=data_integrity`. Eliminate `/admin/settings/arkan?tab=reconciliation` HTTP Request Timeout by serving persisted snapshots and dispatching async background reconciliation via `ArkanRuntimeOrchestrator`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.136+136` with `deps-1.0.129` runtime carry-forward."
   }
 }
