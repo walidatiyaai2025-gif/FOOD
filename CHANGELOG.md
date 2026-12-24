@@ -1,3 +1,9 @@
+## 1.0.137 - Async Arabic Data Repair & HTTP 429 Recovery
+
+- Move Arabic data scan and bounded repair batch processing out of HTTP requests into `ArkanRuntimeOrchestrator::tick()` (`QUEUE_CONNECTION=sync` / Cron-safe).
+- Serve cached scan results on `/admin/settings/arkan?tab=data_integrity`, separate `GET /admin/settings/arkan/arabic-repair/status` (`throttle:60,1`) from `POST` mutations (`throttle:10,1`), and add bounded UI polling with `Retry-After` handling.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.137+137` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.136 - Arabic Data Integrity & Reconciliation Recovery
 
 - Enforce `client charset = UTF-8` in FreeTDS (`freetds.conf`) and `ClientCharset = UTF-8` in unixODBC (`odbc.ini`) plus `PDO::SQLSRV_ATTR_ENCODING` UTF-8 to eliminate Arabic question-mark corruption.

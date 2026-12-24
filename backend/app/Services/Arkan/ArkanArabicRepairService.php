@@ -100,12 +100,122 @@ final class ArkanArabicRepairService
             ];
         }
 
-        return [
+        $result = [
             'environment' => $environment,
             'scanned_at' => now('UTC')->toIso8601String(),
             'total_corrupted' => $totalCorrupted,
             'domains' => $domains,
         ];
+
+        Cache::put("arkan.arabic_repair.scan.{$environment}", $result, now()->addHours(2));
+        if (Schema::hasTable('arkan_convergence_state')) {
+            app(ArkanConvergence::class)->save("arabic_repair.scan.{$environment}", $result);
+        }
+
+        return $result;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function cachedScan(string $environment = 'production'): ?array
+    {
+        $cached = Cache::get("arkan.arabic_repair.scan.{$environment}");
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        if (Schema::hasTable('arkan_convergence_state')) {
+            $raw = DB::table('arkan_convergence_state')
+                ->where('scope', "arabic_repair.scan.{$environment}")
+                ->value('state');
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            if (is_array($decoded) && $decoded !== []) {
+                Cache::put("arkan.arabic_repair.scan.{$environment}", $decoded, now()->addHours(2));
+
+                return $decoded;
+            }
+        }
+
+        return null;
+    }
+
+    public function enqueueScan(string $environment, int $actorId): string
+    {
+        $jobId = (string) Str::uuid();
+        $job = [
+            'id' => $jobId,
+            'environment' => $environment,
+            'actor_id' => $actorId,
+            'status' => 'queued',
+            'queued_at' => now('UTC')->toIso8601String(),
+            'completed_at' => null,
+            'error' => null,
+        ];
+        Cache::put("arkan.arabic_scan_job.{$jobId}", $job, now()->addHours(2));
+        $queue = Cache::get('arkan.arabic_scan_queue', []);
+        if (! is_array($queue)) {
+            $queue = [];
+        }
+        $queue[] = $jobId;
+        Cache::put('arkan.arabic_scan_queue', array_slice($queue, -10), now()->addHours(2));
+
+        return $jobId;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function scanJobStatus(string $jobId): ?array
+    {
+        $job = Cache::get("arkan.arabic_scan_job.{$jobId}");
+
+        return is_array($job) ? $job : null;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function processNextQueuedScan(): ?array
+    {
+        $queue = Cache::get('arkan.arabic_scan_queue', []);
+        if (! is_array($queue) || $queue === []) {
+            return null;
+        }
+        $jobId = array_shift($queue);
+        Cache::put('arkan.arabic_scan_queue', $queue, now()->addHours(2));
+        if (! is_string($jobId) || $jobId === '') {
+            return null;
+        }
+        $job = Cache::get("arkan.arabic_scan_job.{$jobId}");
+        if (! is_array($job)) {
+            return null;
+        }
+
+        $job['status'] = 'running';
+        Cache::put("arkan.arabic_scan_job.{$jobId}", $job, now()->addHours(2));
+        try {
+            $this->scan((string) ($job['environment'] ?? 'production'));
+            $job['status'] = 'completed';
+            $job['completed_at'] = now('UTC')->toIso8601String();
+        } catch (Throwable $e) {
+            $job['status'] = 'failed';
+            $job['error'] = mb_substr($e->getMessage(), 0, 220);
+        }
+        Cache::put("arkan.arabic_scan_job.{$jobId}", $job, now()->addHours(2));
+
+        return $job;
+    }
+
+    /**
+     * Automatically advance the active queued/running repair run for either environment.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function processActiveRunBatch(int $batchSize = 50): ?array
+    {
+        foreach (['production', 'local'] as $env) {
+            $latest = $this->latestRun($env);
+            if ($latest !== null && in_array($latest['status'] ?? '', ['queued', 'running'], true)) {
+                return $this->processNextBatch((string) $latest['id'], $batchSize);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -167,11 +277,11 @@ final class ArkanArabicRepairService
     {
         $latest = $this->latestRun($environment);
         if ($latest !== null && in_array($latest['status'] ?? '', ['running', 'queued'], true)) {
-            throw new RuntimeException('An Arabic Data Repair run is already active.');
+            return $latest;
         }
 
         $backupId = $this->createBackupSnapshot($environment, $actorId);
-        $scan = $this->scan($environment);
+        $scan = $this->cachedScan($environment) ?? $this->scan($environment);
         $runId = (string) Str::uuid();
 
         $run = [
@@ -182,11 +292,14 @@ final class ArkanArabicRepairService
             'status' => 'queued',
             'cursor_domain' => 'customers',
             'cursor_id' => 0,
+            'batch_number' => 0,
             'total_candidates' => (int) $scan['total_corrupted'],
             'processed' => 0,
             'repaired' => 0,
             'unresolved' => 0,
             'failed' => 0,
+            'remaining' => (int) $scan['total_corrupted'],
+            'heartbeat_at' => now('UTC')->toIso8601String(),
             'created_at' => now('UTC')->toIso8601String(),
             'updated_at' => now('UTC')->toIso8601String(),
             'completed_at' => null,
@@ -213,6 +326,8 @@ final class ArkanArabicRepairService
 
         try {
             $run['status'] = 'running';
+            $run['batch_number'] = (int) ($run['batch_number'] ?? 0) + 1;
+            $run['heartbeat_at'] = now('UTC')->toIso8601String();
             $run['updated_at'] = now('UTC')->toIso8601String();
             $this->saveRun($run);
 
@@ -278,7 +393,7 @@ final class ArkanArabicRepairService
                     }
                 }
 
-                if ($rows->count() < ($batchSize - $handled + $rows->count()) && $i === count($domains) - 1) {
+                if ($rows->count() < $batchSize && $i === count($domains) - 1) {
                     $run['status'] = 'completed';
                     $run['completed_at'] = now('UTC')->toIso8601String();
                 } elseif ($rows->isEmpty() && $i === count($domains) - 1) {
@@ -287,6 +402,8 @@ final class ArkanArabicRepairService
                 }
             }
 
+            $run['remaining'] = max(0, (int) ($run['total_candidates'] ?? 0) - (int) ($run['processed'] ?? 0));
+            $run['heartbeat_at'] = now('UTC')->toIso8601String();
             $run['updated_at'] = now('UTC')->toIso8601String();
             $this->saveRun($run);
 

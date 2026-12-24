@@ -378,7 +378,8 @@ Route::prefix('admin')
         Route::get('/settings/arkan/reconciliation-snapshot', [ArkanIntegrationController::class, 'reconciliationSnapshot'])->name('arkan-integration.reconciliation-snapshot');
         Route::post('/settings/arkan/reconcile-async', [ArkanIntegrationController::class, 'reconcileAsync'])->middleware('throttle:10,1')->name('arkan-integration.reconcile-async');
         Route::get('/settings/arkan/reconcile-status/{jobId}', [ArkanIntegrationController::class, 'reconcileStatus'])->name('arkan-integration.reconcile-status');
-        Route::post('/settings/arkan/arabic-repair', [ArkanIntegrationController::class, 'arabicRepairAction'])->middleware('throttle:10,1')->name('arkan-integration.arabic-repair');
+        Route::post('/settings/arkan/arabic-repair', [ArkanIntegrationController::class, 'arabicRepairAction'])->middleware('throttle:10,1,arkan-arabic-repair')->name('arkan-integration.arabic-repair');
+        Route::get('/settings/arkan/arabic-repair/status', [ArkanIntegrationController::class, 'arabicRepairStatus'])->middleware('throttle:60,1,arkan-arabic-repair-status')->name('arkan-integration.arabic-repair.status');
         Route::get('/settings/arkan/arabic-repair/report', [ArkanIntegrationController::class, 'arabicRepairReport'])->name('arkan-integration.arabic-repair.report');
         Route::post('/settings/arkan/control', [ArkanIntegrationController::class, 'control'])->middleware('throttle:5,1,arkan-control')->name('arkan-integration.control');
         Route::put('/settings/arkan/schedules', [ArkanIntegrationController::class, 'saveSchedule'])->middleware('throttle:10,1,arkan-schedules.update')->name('arkan-integration.schedules.update');
