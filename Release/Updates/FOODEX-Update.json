@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.137",
-  "minimum_current_version": "1.0.136",
-  "source_base": "d104af76a03aa4da5bd85eac890a70688a7bfc1b",
-  "source_commit": "2cec35ccb78c8fecb84a3a3fbde4720503f1eed2",
-  "sha256": "0b5213884fdca88212ed8ccd22027eca55f8e87fdde229443ef41c4f2726b8c8",
+  "target_version": "1.0.138",
+  "minimum_current_version": "1.0.137",
+  "source_base": "2cec35ccb78c8fecb84a3a3fbde4720503f1eed2",
+  "source_commit": "cdf9b677996a6ce90ee0128416c012043efc7829",
+  "sha256": "1cd8f23784007ff034dc7d2ae2b0a06c3fe9910cb1fc63011d8f284b852da50c",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -243,23 +243,24 @@
     "backend/database/migrations/2026_12_22_160002_create_arkan_order_outbox.php",
     "backend/database/migrations/2026_12_23_100000_add_arkan_convergence_v131_extensions.php",
     "backend/database/migrations/2026_12_23_120000_create_arkan_import_wizard_and_sync_tables.php",
-    "backend/database/migrations/2026_12_24_100000_add_arkan_and_dashboard_performance_indexes.php"
+    "backend/database/migrations/2026_12_24_100000_add_arkan_and_dashboard_performance_indexes.php",
+    "backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php"
   ],
   "delta": {
-    "file_count": 2096,
-    "source_file_count": 1978,
+    "file_count": 2099,
+    "source_file_count": 1981,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Move Arabic data scan and bounded repair batch processing out of HTTP requests into `ArkanRuntimeOrchestrator::tick()` (`QUEUE_CONNECTION=sync` / Cron-safe). Serve cached scan results on `/admin/settings/arkan?tab=data_integrity`, separate `GET /admin/settings/arkan/arabic-repair/status` (`throttle:60,1`) from `POST` mutations (`throttle:10,1`), and add bounded UI polling with `Retry-After` handling. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.137+137` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Add versioned `ArkanReportRegistry`, `ArkanParityEngineService` (persistent discrepancy lifecycle `new`/`persistent`/`resolved`/`reopened`), `FOODEX-Arkan-Reconciliation.json` export + JSON schema, and approved corrective resync. Preserve original `Pkg{N}Cost` (`source_cost`) on `product_selling_units`, block unintended zero/missing prices in `ArkanPriceAuthority`, and add indexed SQL pagination in `ArkanPreviewController::customerLedger`. Add owner acceptance fixtures (Product 336, Product 2 cost preservation, stock carton/remainder fixtures, Customer 46 statement) in `ArkanFullParityV138Test`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.138+138` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.137",
-    "minimum_current_version": "1.0.136",
-    "source_commit": "2cec35ccb78c8fecb84a3a3fbde4720503f1eed2",
-    "sha256": "0b5213884fdca88212ed8ccd22027eca55f8e87fdde229443ef41c4f2726b8c8",
+    "target_version": "1.0.138",
+    "minimum_current_version": "1.0.137",
+    "source_commit": "cdf9b677996a6ce90ee0128416c012043efc7829",
+    "sha256": "1cd8f23784007ff034dc7d2ae2b0a06c3fe9910cb1fc63011d8f284b852da50c",
     "contains_migrations": true,
-    "release_notes": "Move Arabic data scan and bounded repair batch processing out of HTTP requests into `ArkanRuntimeOrchestrator::tick()` (`QUEUE_CONNECTION=sync` / Cron-safe). Serve cached scan results on `/admin/settings/arkan?tab=data_integrity`, separate `GET /admin/settings/arkan/arabic-repair/status` (`throttle:60,1`) from `POST` mutations (`throttle:10,1`), and add bounded UI polling with `Retry-After` handling. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.137+137` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Add versioned `ArkanReportRegistry`, `ArkanParityEngineService` (persistent discrepancy lifecycle `new`/`persistent`/`resolved`/`reopened`), `FOODEX-Arkan-Reconciliation.json` export + JSON schema, and approved corrective resync. Preserve original `Pkg{N}Cost` (`source_cost`) on `product_selling_units`, block unintended zero/missing prices in `ArkanPriceAuthority`, and add indexed SQL pagination in `ArkanPreviewController::customerLedger`. Add owner acceptance fixtures (Product 336, Product 2 cost preservation, stock carton/remainder fixtures, Customer 46 statement) in `ArkanFullParityV138Test`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.138+138` with `deps-1.0.129` runtime carry-forward."
   }
 }
