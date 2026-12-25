@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.138",
-  "minimum_current_version": "1.0.137",
-  "source_base": "2cec35ccb78c8fecb84a3a3fbde4720503f1eed2",
-  "source_commit": "cdf9b677996a6ce90ee0128416c012043efc7829",
-  "sha256": "1cd8f23784007ff034dc7d2ae2b0a06c3fe9910cb1fc63011d8f284b852da50c",
+  "target_version": "1.0.139",
+  "minimum_current_version": "1.0.138",
+  "source_base": "cdf9b677996a6ce90ee0128416c012043efc7829",
+  "source_commit": "ea59b893dcb1dc2fb95af4b370280bf73b240577",
+  "sha256": "fba2854d4dfeb69ef881b27f387537c3a527775c6525b09fc3c318a6edfda1f5",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -254,13 +254,13 @@
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Add versioned `ArkanReportRegistry`, `ArkanParityEngineService` (persistent discrepancy lifecycle `new`/`persistent`/`resolved`/`reopened`), `FOODEX-Arkan-Reconciliation.json` export + JSON schema, and approved corrective resync. Preserve original `Pkg{N}Cost` (`source_cost`) on `product_selling_units`, block unintended zero/missing prices in `ArkanPriceAuthority`, and add indexed SQL pagination in `ArkanPreviewController::customerLedger`. Add owner acceptance fixtures (Product 336, Product 2 cost preservation, stock carton/remainder fixtures, Customer 46 statement) in `ArkanFullParityV138Test`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.138+138` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Move `POST /admin/settings/arkan/corrective-resync` (`reconcile_now`, `execute`) to asynchronous execution via `ArkanRuntimeOrchestrator::tick()` and add `GET /admin/settings/arkan/corrective-resync/{jobId}` status polling to eliminate shared-hosting HTTP Request Timeouts. Remove silent 250-row caps and 100-row truncation in `ArkanReconciliationService::compareStock()`, `comparePrices()`, and `compareCustomers()` using chunked queries while keeping Blade UI tables bounded. Fix `ArkanParityEngineService::collectDiscrepancies()` stock field mapping (`source_qty`/`native_qty`), export `pricing` discrepancies, distinguish `null` native ledger balances (`missing_native_ledger`/`inconclusive`) from `0`, and resolve `git_sha` from release manifests. Add `ArkanParityRecoveryV139Test` regression suite and synchronize `VERSION` and Customer/Driver/Van apps to `1.0.139+139` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.138",
-    "minimum_current_version": "1.0.137",
-    "source_commit": "cdf9b677996a6ce90ee0128416c012043efc7829",
-    "sha256": "1cd8f23784007ff034dc7d2ae2b0a06c3fe9910cb1fc63011d8f284b852da50c",
+    "target_version": "1.0.139",
+    "minimum_current_version": "1.0.138",
+    "source_commit": "ea59b893dcb1dc2fb95af4b370280bf73b240577",
+    "sha256": "fba2854d4dfeb69ef881b27f387537c3a527775c6525b09fc3c318a6edfda1f5",
     "contains_migrations": true,
-    "release_notes": "Add versioned `ArkanReportRegistry`, `ArkanParityEngineService` (persistent discrepancy lifecycle `new`/`persistent`/`resolved`/`reopened`), `FOODEX-Arkan-Reconciliation.json` export + JSON schema, and approved corrective resync. Preserve original `Pkg{N}Cost` (`source_cost`) on `product_selling_units`, block unintended zero/missing prices in `ArkanPriceAuthority`, and add indexed SQL pagination in `ArkanPreviewController::customerLedger`. Add owner acceptance fixtures (Product 336, Product 2 cost preservation, stock carton/remainder fixtures, Customer 46 statement) in `ArkanFullParityV138Test`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.138+138` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Move `POST /admin/settings/arkan/corrective-resync` (`reconcile_now`, `execute`) to asynchronous execution via `ArkanRuntimeOrchestrator::tick()` and add `GET /admin/settings/arkan/corrective-resync/{jobId}` status polling to eliminate shared-hosting HTTP Request Timeouts. Remove silent 250-row caps and 100-row truncation in `ArkanReconciliationService::compareStock()`, `comparePrices()`, and `compareCustomers()` using chunked queries while keeping Blade UI tables bounded. Fix `ArkanParityEngineService::collectDiscrepancies()` stock field mapping (`source_qty`/`native_qty`), export `pricing` discrepancies, distinguish `null` native ledger balances (`missing_native_ledger`/`inconclusive`) from `0`, and resolve `git_sha` from release manifests. Add `ArkanParityRecoveryV139Test` regression suite and synchronize `VERSION` and Customer/Driver/Van apps to `1.0.139+139` with `deps-1.0.129` runtime carry-forward."
   }
 }
