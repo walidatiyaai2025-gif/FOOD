@@ -30,10 +30,11 @@ final class B2bAccountLedgerService
         B2bCustomer $customer,
         ?int $storeId = null,
         ?Collection $preloadedTransactions = null,
+        bool $allowInactiveAccount = false,
     ): array {
         $account = B2bAccount::query()
             ->where('b2b_customer_id', $customer->getKey())
-            ->where('status', 'active')
+            ->when(! $allowInactiveAccount, static fn ($q) => $q->where('status', 'active'))
             ->firstOrFail();
 
         $transactions = $preloadedTransactions ?? $this->transactions($customer, $storeId);

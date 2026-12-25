@@ -18,11 +18,11 @@ use RuntimeException;
  */
 final class ArkanParityEngineService
 {
-    public const SCHEMA_VERSION = '1.0.139';
+    public const SCHEMA_VERSION = '1.0.140';
 
-    public const MAPPING_VERSION = '1.0.139';
+    public const MAPPING_VERSION = '1.0.140';
 
-    public const RULES_VERSION = '1.0.139';
+    public const RULES_VERSION = '1.0.140';
 
     public const RESYNC_QUEUE_KEY = 'arkan:orchestrator:queued_resyncs';
 
@@ -259,6 +259,7 @@ final class ArkanParityEngineService
 
         try {
             $backupId = $this->arabicRepair->createBackupSnapshot($environment, $actorId);
+            $ssot = $this->applyAuthoritativeArkanSnapshots($environment);
             $this->reconciler->invalidateCache($environment);
             $this->dashboardCache->invalidateChannel('b2b');
             $this->dashboardCache->invalidateChannel('b2c');
@@ -273,6 +274,8 @@ final class ArkanParityEngineService
             return [
                 'ok' => true,
                 'backup_id' => $backupId,
+                'prices_corrected' => $ssot['prices_corrected'],
+                'stock_corrected' => $ssot['stock_corrected'],
                 'post_run_id' => $postRun['run_id'],
                 'remaining_discrepancies' => $openCount,
                 'executed_at' => now('UTC')->toIso8601String(),
@@ -280,6 +283,115 @@ final class ArkanParityEngineService
         } finally {
             $lock?->release();
         }
+    }
+
+    /**
+     * Apply validated Arkan Single-Source-of-Truth prices and physical stock to native B2B projections.
+     *
+     * @return array{prices_corrected:int,stock_corrected:int}
+     */
+    private function applyAuthoritativeArkanSnapshots(string $environment): array
+    {
+        $pricesCorrected = 0;
+        $stockCorrected = 0;
+
+        if (Schema::hasTable('arkan_price_observations') && Schema::hasTable('store_products')) {
+            $b2bStoreIds = DB::table('stores')
+                ->join('store_types', 'store_types.id', '=', 'stores.store_type_id')
+                ->where('store_types.code', 'B2B')
+                ->pluck('stores.id')
+                ->all();
+
+            if ($b2bStoreIds !== []) {
+                $seenProducts = [];
+                DB::table('arkan_price_observations')
+                    ->where('package_number', 1)
+                    ->where('tier_number', 5)
+                    ->orderByDesc('id')
+                    ->select(['id', 'product_id', 'source_price'])
+                    ->chunk(500, static function ($rows) use (&$seenProducts, $b2bStoreIds, &$pricesCorrected): void {
+                        foreach ($rows as $row) {
+                            $pid = (int) $row->product_id;
+                            if (isset($seenProducts[$pid])) {
+                                continue;
+                            }
+                            $seenProducts[$pid] = true;
+                            $price = (float) $row->source_price;
+                            if ($price <= 0) {
+                                continue;
+                            }
+                            $updated = DB::table('store_products')
+                                ->whereIn('store_id', $b2bStoreIds)
+                                ->where('product_id', $pid)
+                                ->where('price', '!=', $price)
+                                ->update(['price' => $price, 'updated_at' => now('UTC')]);
+                            $pricesCorrected += $updated;
+                        }
+                    });
+            }
+        }
+
+        if (Schema::hasTable('arkan_current_stock_preview') && Schema::hasTable('inventories') && Schema::hasTable('arkan_import_links')) {
+            $productLinks = DB::table('arkan_import_links')
+                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                ->where('source_table', 'wh_Items')
+                ->where('target_table', 'products')
+                ->pluck('target_id', 'source_key')
+                ->all();
+            $warehouseLinks = [];
+            foreach (DB::table('arkan_import_links')
+                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                ->whereIn('source_table', ['wh_Stores', 'wh_Cars'])
+                ->where('target_table', 'warehouses')
+                ->get(['source_table', 'source_key', 'target_id']) as $wl) {
+                $warehouseLinks[($wl->source_table === 'wh_Cars' ? '1:' : '0:').$wl->source_key] = (int) $wl->target_id;
+            }
+
+            if ($productLinks !== [] && $warehouseLinks !== []) {
+                DB::table('arkan_current_stock_preview')
+                    ->where('environment', $environment)
+                    ->orderBy('source_item_id')
+                    ->orderBy('source_location_id')
+                    ->orderBy('is_car')
+                    ->chunk(500, static function ($rows) use ($productLinks, $warehouseLinks, &$stockCorrected): void {
+                        foreach ($rows as $row) {
+                            $pid = $productLinks[(string) $row->source_item_id] ?? null;
+                            $wid = $warehouseLinks[($row->is_car ? '1:' : '0:').$row->source_location_id] ?? null;
+                            if ($pid === null || $wid === null) {
+                                continue;
+                            }
+                            $qty = round((float) $row->quantity, 3);
+                            $existing = DB::table('inventories')
+                                ->where('product_id', (int) $pid)
+                                ->where('warehouse_id', (int) $wid)
+                                ->first(['id', 'quantity']);
+                            if ($existing !== null) {
+                                if (abs((float) $existing->quantity - $qty) > 0.0005) {
+                                    DB::table('inventories')
+                                        ->where('id', $existing->id)
+                                        ->update(['quantity' => $qty, 'updated_at' => now('UTC')]);
+                                    $stockCorrected++;
+                                }
+                            } elseif ($qty > 0) {
+                                DB::table('inventories')->insert([
+                                    'product_id' => (int) $pid,
+                                    'warehouse_id' => (int) $wid,
+                                    'quantity' => $qty,
+                                    'reserved_quantity' => 0,
+                                    'created_at' => now('UTC'),
+                                    'updated_at' => now('UTC'),
+                                ]);
+                                $stockCorrected++;
+                            }
+                        }
+                    });
+            }
+        }
+
+        return [
+            'prices_corrected' => $pricesCorrected,
+            'stock_corrected' => $stockCorrected,
+        ];
     }
 
     /**
@@ -470,7 +582,7 @@ final class ArkanParityEngineService
         if ($scope === 'full' || $scope === 'stock' || $scope === 'post_resync') {
             foreach (($report['stockComparison']['rows'] ?? []) as $row) {
                 $status = (string) ($row['status'] ?? '');
-                if ($status === 'matched') {
+                if ($status === 'matched' || $status === 'zero_equivalent') {
                     continue;
                 }
                 $itemKey = (string) ($row['source_item_id'] ?? '');

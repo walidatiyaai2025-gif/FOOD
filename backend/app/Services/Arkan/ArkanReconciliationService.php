@@ -512,11 +512,27 @@ final class ArkanReconciliationService
         $matched = 0;
         $differences = 0;
         $unmapped = 0;
+        $zeroEquivalent = 0;
         foreach ($previewRows as $r) {
             $pid = $productLinks[(string) $r->source_item_id] ?? null;
             $wid = $warehouseLinks[($r->is_car ? '1:' : '0:').$r->source_location_id] ?? null;
             $srcQty = $this->dec($r->quantity);
             if ($pid === null || $wid === null) {
+                if (! $this->isNonZero($srcQty)) {
+                    $zeroEquivalent++;
+                    $rows[] = [
+                        'source_item_id' => (int) $r->source_item_id,
+                        'source_location_id' => (int) $r->source_location_id,
+                        'is_car' => (bool) $r->is_car,
+                        'source_qty' => (float) $srcQty,
+                        'native_qty' => 0.0,
+                        'diff' => 0.0,
+                        'status' => 'zero_equivalent',
+                    ];
+
+                    continue;
+                }
+
                 $unmapped++;
                 $rows[] = [
                     'source_item_id' => (int) $r->source_item_id,
@@ -555,6 +571,7 @@ final class ArkanReconciliationService
                 'matched' => $matched,
                 'differences' => $differences,
                 'unmapped' => $unmapped,
+                'zero_equivalent' => $zeroEquivalent,
             ],
         ];
     }
@@ -695,7 +712,7 @@ final class ArkanReconciliationService
             $nativeSummary = null;
             $nativeError = null;
             try {
-                $nativeSummary = $this->ledger->summary($b2bCustomer);
+                $nativeSummary = $this->ledger->summary($b2bCustomer, allowInactiveAccount: true);
             } catch (\Throwable $e) {
                 $nativeError = class_basename($e);
             }

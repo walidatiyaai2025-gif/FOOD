@@ -1,3 +1,11 @@
+## 1.0.140 - Arkan Single Source of Truth (#4470)
+
+- Lock Arkan as Master Data Authority for B2B wholesale prices (`ArkanPriceAuthority`, `ArkanAdditiveMaterializer`) and physical stock (`ArkanStockAuthority`, `ArkanCurrentStockSync`), removing stale native inventory caps and `config('arkan.allow_runtime_authority')` guard bypasses.
+- Update `ArkanParityEngineService::executeApprovedResync()` to synchronize `store_products.price` and `inventories.quantity` from validated Arkan observations (`arkan_price_observations`, `arkan_current_stock_preview`) after creating a backup snapshot.
+- Classify zero-stock unmapped observations (`quantity == 0`) as `zero_equivalent` in `ArkanReconciliationService::compareStock()` without fabricating inventory rows, and add `allowInactiveAccount: true` in `B2bAccountLedgerService::summary()` for reconciliation accuracy.
+- Add `ARKAN_SINGLE_SOURCE_OF_TRUTH.md`, `Sync Prices` / `Sync Stock` / `Master Data Authority: ARKAN` Control Center indicators, and `ArkanSingleSourceOfTruthV140Test`.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.140+140` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.139 - ERP Integrity, Arkan Parity & Production Recovery (#4470, #4473)
 
 - Move `POST /admin/settings/arkan/corrective-resync` (`reconcile_now`, `execute`) to asynchronous execution via `ArkanRuntimeOrchestrator::tick()` and add `GET /admin/settings/arkan/corrective-resync/{jobId}` status polling to eliminate shared-hosting HTTP Request Timeouts.
