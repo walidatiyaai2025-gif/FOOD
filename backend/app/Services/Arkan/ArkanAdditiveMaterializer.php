@@ -501,8 +501,19 @@ final class ArkanAdditiveMaterializer
         $productSku = (string) (DB::table('products')->where('id', $productId)->value('sku') ?? '');
         for ($package = 1; $package <= 5; $package++) {
             $code = 'PKG'.$package;
-            if (DB::table('product_selling_units')->where('product_id', $productId)
-                ->where('code', $code)->exists()) {
+            $sourceCost = isset($row['Pkg'.$package.'Cost']) && is_numeric($row['Pkg'.$package.'Cost'])
+                ? number_format((float) $row['Pkg'.$package.'Cost'], 3, '.', '')
+                : null;
+            $existingUnit = DB::table('product_selling_units')->where('product_id', $productId)
+                ->where('code', $code)->first(['id', 'source_cost']);
+            if ($existingUnit !== null) {
+                if ($sourceCost !== null && $existingUnit->source_cost === null && Schema::hasColumn('product_selling_units', 'source_cost')) {
+                    DB::table('product_selling_units')->where('id', $existingUnit->id)->update([
+                        'source_cost' => $sourceCost,
+                        'updated_at' => now(),
+                    ]);
+                }
+
                 continue;
             }
 
@@ -524,7 +535,7 @@ final class ArkanAdditiveMaterializer
                 continue;
             }
 
-            DB::table('product_selling_units')->insert([
+            $unitPayload = [
                 'product_id' => $productId,
                 'unit_id' => $package === 1 ? $unitId : null,
                 'code' => $code,
@@ -540,7 +551,11 @@ final class ArkanAdditiveMaterializer
                 'is_active' => true,
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ];
+            if (Schema::hasColumn('product_selling_units', 'source_cost')) {
+                $unitPayload['source_cost'] = $sourceCost;
+            }
+            DB::table('product_selling_units')->insert($unitPayload);
         }
     }
 

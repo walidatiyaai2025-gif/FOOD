@@ -369,9 +369,16 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 @elseif($effectiveTab === 'reconciliation')
 <section class="arkan-card">
 <div class="arkan-header-row">
+<div>
 <h2>{{ __('arkan_integration.reconcile_customer_title') }}</h2>
+<p class="arkan-mini">{{ __('arkan_integration.parity_coverage') }}: <strong>{{ $reportCoverage['verified'] ?? 0 }}/{{ $reportCoverage['total'] ?? 0 }} ({{ $reportCoverage['coverage_pct'] ?? 0 }}%)</strong> · {{ __('arkan_integration.parity_blocked') }}: <strong>{{ $reportCoverage['blocked'] ?? 0 }}</strong>@if(!empty($parityHistory['current'])) · {{ __('arkan_integration.parity_match_rate') }}: <strong>{{ $parityHistory['current']->match_rate_pct }}%</strong>@endif</p>
+</div>
 <div class="arkan-actions">
-@if($arkanPreviewAvailable)<a class="arkan-btn primary" href="{{ route('admin.arkan-integration.reconciliation', ['environment' => $state['environment']]) }}">{{ __('arkan_integration.reconcile_open_full') }}</a>@endif
+<form method="post" action="{{ route('admin.arkan-integration.corrective-resync') }}" data-mutation-lock>@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="resync_action" value="reconcile_now"><button class="arkan-btn primary" type="submit">{{ __('arkan_integration.parity_run_full') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.corrective-resync') }}" data-mutation-lock>@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="resync_action" value="plan"><button class="arkan-btn" type="submit">{{ __('arkan_integration.parity_generate_plan') }}</button></form>
+<form method="post" action="{{ route('admin.arkan-integration.corrective-resync') }}" data-mutation-lock>@csrf<input type="hidden" name="environment" value="{{ $state['environment'] }}"><input type="hidden" name="resync_action" value="execute"><button class="arkan-btn" type="submit">{{ __('arkan_integration.parity_execute_resync') }}</button></form>
+<a class="arkan-btn" href="{{ route('admin.arkan-integration.parity-diagnostic-json', ['environment' => $state['environment']]) }}">{{ __('arkan_integration.parity_download_json') }}</a>
+@if($arkanPreviewAvailable)<a class="arkan-btn" href="{{ route('admin.arkan-integration.reconciliation', ['environment' => $state['environment']]) }}">{{ __('arkan_integration.reconcile_open_full') }}</a>@endif
 <a class="arkan-btn" href="{{ route('admin.arkan-integration.diagnostic-report', ['environment' => $state['environment'], 'format' => 'csv']) }}">{{ __('arkan_integration.export_csv_btn') }}</a>
 </div>
 </div>

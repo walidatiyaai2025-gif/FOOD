@@ -103,10 +103,10 @@ final class ArkanPriceAuthority
             }
 
             $authoritativePrice = $customerPrices[$productId] ?? $currentPrices[$productId] ?? null;
-            if (isset($sourceKeysByProduct[$productId]) && $authoritativePrice === null) {
-                // A linked product with no observation for the approved source
-                // and customer tier cannot silently fall back to native pricing.
-                throw new HttpException(409, 'Arkan price observation is missing for the approved source and tier.');
+            if (isset($sourceKeysByProduct[$productId]) && ($authoritativePrice === null || $authoritativePrice <= 0.0)) {
+                // A linked product with missing or zero price for the approved source
+                // and customer tier cannot silently fall back or sell at zero.
+                throw new HttpException(409, 'Arkan price observation is missing or zero for the approved source and tier.');
             }
             if ($authoritativePrice === null) {
                 continue;
@@ -163,11 +163,11 @@ final class ArkanPriceAuthority
             ->orderByDesc('id')
             ->value('source_price');
 
-        if ($observation === null) {
-            return null;
+        if ($observation === null || (float) $observation <= 0.0) {
+            throw new HttpException(409, 'Arkan package price observation is missing or zero for the approved source and tier.');
         }
 
-        return (float) $observation;
+        return round((float) $observation, 3);
     }
 
     private function resolveSourceTier(?int $priceTierId): int

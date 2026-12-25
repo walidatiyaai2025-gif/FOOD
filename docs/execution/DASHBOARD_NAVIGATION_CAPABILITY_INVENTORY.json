@@ -2107,7 +2107,8 @@
         "admin.arkan-integration.reconciliation-snapshot",
         "admin.arkan-integration.reconcile-status",
         "admin.arkan-integration.arabic-repair.status",
-        "admin.arkan-integration.arabic-repair.report"
+        "admin.arkan-integration.arabic-repair.report",
+        "admin.arkan-integration.parity-diagnostic-json"
       ],
       "controller_view": "ArkanIntegrationController JSON polling endpoints",
       "role_persona": "SUPER_ADMIN",

@@ -16,8 +16,6 @@ use App\Services\Arkan\ArkanStockPreview;
 use App\Services\B2bAccountLedgerService;
 use App\Support\AdminNavigation;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -88,54 +86,68 @@ final class ArkanPreviewController extends Controller
             $customer = (clone $base)->where('source_table', 'wh_Customers')->where('source_id', $sourceCustomerId)->first();
             abort_unless($customer !== null, 404);
 
-            $matchingInvoices = (clone $base)->where('source_table', 'wh_TransHeader')
-                ->orderByDesc('source_id')
-                ->get()
-                ->filter(static function (object $row) use ($sourceCustomerId): bool {
-                    $decoded = json_decode((string) $row->payload, true);
+            $driver = DB::getDriverName();
+            $hasCustomerIdx = Schema::hasColumn('arkan_preview_rows', 'source_customer_id');
+            $hasHeaderIdx = Schema::hasColumn('arkan_preview_rows', 'source_header_id');
 
-                    return is_array($decoded) && (int) ($decoded['CustomerId'] ?? 0) === $sourceCustomerId;
-                })
-                ->values();
-            $invoices = $this->paginateCollection($matchingInvoices, 25, 'invoices_page', $r);
+            $invoicesQuery = (clone $base)->where('source_table', 'wh_TransHeader');
+            $paymentsQuery = (clone $base)->where('source_table', 'wh_PrTrans');
 
-            $matchingPayments = (clone $base)->where('source_table', 'wh_PrTrans')
-                ->orderByDesc('source_id')
-                ->get()
-                ->filter(static function (object $row) use ($sourceCustomerId): bool {
-                    $decoded = json_decode((string) $row->payload, true);
+            $applyCustomerFilter = static function ($query) use ($driver, $hasCustomerIdx, $sourceCustomerId): void {
+                $query->where(function ($sub) use ($driver, $hasCustomerIdx, $sourceCustomerId): void {
+                    if ($hasCustomerIdx) {
+                        $sub->where('source_customer_id', $sourceCustomerId);
+                    }
+                    if ($driver === 'mysql') {
+                        $sub->orWhereRaw("CAST(JSON_UNQUOTE(JSON_EXTRACT(payload, '$.CustomerId')) AS UNSIGNED) = ?", [$sourceCustomerId]);
+                    } elseif ($driver === 'sqlite') {
+                        $sub->orWhereRaw("CAST(json_extract(payload, '$.CustomerId') AS INTEGER) = ?", [$sourceCustomerId]);
+                    }
+                });
+            };
 
-                    return is_array($decoded) && (int) ($decoded['CustomerId'] ?? 0) === $sourceCustomerId;
-                })
-                ->values();
-            $payments = $this->paginateCollection($matchingPayments, 25, 'payments_page', $r);
+            $applyCustomerFilter($invoicesQuery);
+            $applyCustomerFilter($paymentsQuery);
+
+            $invoices = $invoicesQuery->orderByDesc('source_id')->paginate(25, ['*'], 'invoices_page')->withQueryString();
+            $payments = $paymentsQuery->orderByDesc('source_id')->paginate(25, ['*'], 'payments_page')->withQueryString();
 
             if (isset($v['invoice'])) {
                 $invoiceId = (int) $v['invoice'];
-                $ownedInvoice = $matchingInvoices->contains(
-                    static fn (object $row): bool => (int) $row->source_id === $invoiceId,
-                );
-                abort_unless($ownedInvoice, 404);
+                $ownedInvoiceQuery = (clone $base)->where('source_table', 'wh_TransHeader')->where('source_id', $invoiceId);
+                $applyCustomerFilter($ownedInvoiceQuery);
+                abort_unless($ownedInvoiceQuery->exists(), 404);
 
-                $matchingLines = (clone $base)->where('source_table', 'wh_TransDetails')
-                    ->orderBy('source_id')
-                    ->get()
-                    ->filter(static function (object $row) use ($invoiceId): bool {
-                        $decoded = json_decode((string) $row->payload, true);
-
-                        return is_array($decoded) && (int) ($decoded['HeaderId'] ?? 0) === $invoiceId;
-                    })
-                    ->values();
-                $lines = $this->paginateCollection($matchingLines, 50, 'lines_page', $r);
+                $linesQuery = (clone $base)->where('source_table', 'wh_TransDetails')
+                    ->where(function ($sub) use ($driver, $hasHeaderIdx, $invoiceId): void {
+                        if ($hasHeaderIdx) {
+                            $sub->where('source_header_id', $invoiceId);
+                        }
+                        if ($driver === 'mysql') {
+                            $sub->orWhereRaw("CAST(JSON_UNQUOTE(JSON_EXTRACT(payload, '$.HeaderId')) AS UNSIGNED) = ?", [$invoiceId]);
+                        } elseif ($driver === 'sqlite') {
+                            $sub->orWhereRaw("CAST(json_extract(payload, '$.HeaderId') AS INTEGER) = ?", [$invoiceId]);
+                        }
+                    });
+                $lines = $linesQuery->orderBy('source_id')->paginate(50, ['*'], 'lines_page')->withQueryString();
             }
 
             $nativeLedger = $this->nativeCustomerLedger($sourceCustomerId);
         }
-        $names = [];
-        foreach ((clone $base)->where('source_table', 'wh_Items')->pluck('payload', 'source_id') as $id => $raw) {
-            $a = json_decode($raw, true);
-            $names[$id] = $a['Name_Ar'] ?? $a['Name_En'] ?? $id;
-        }
+        $names = Cache::remember('arkan.preview.item_names.production', 300, static function () use ($base): array {
+            $map = [];
+            (clone $base)->where('source_table', 'wh_Items')
+                ->select(['source_id', 'payload'])
+                ->orderBy('source_id')
+                ->chunk(500, static function ($rows) use (&$map): void {
+                    foreach ($rows as $row) {
+                        $a = json_decode((string) $row->payload, true);
+                        $map[$row->source_id] = $a['Name_Ar'] ?? $a['Name_En'] ?? $row->source_id;
+                    }
+                });
+
+            return $map;
+        });
 
         return response()->view('admin.arkan-customer-ledger', array_merge($this->navigation($r), compact('customers', 'customer', 'invoices', 'payments', 'lines', 'names', 'nativeLedger')))->header('Cache-Control', 'private, no-store');
     }
@@ -150,17 +162,6 @@ final class ArkanPreviewController extends Controller
         $report = $reconciler->buildReport($environment);
 
         return response()->view('admin.arkan-reconciliation', array_merge($this->navigation($r), $report))->header('Cache-Control', 'private, no-store');
-    }
-
-    private function paginateCollection(Collection $items, int $perPage, string $pageName, Request $r): LengthAwarePaginator
-    {
-        $page = max(1, (int) $r->query($pageName, 1));
-        $slice = $items->forPage($page, $perPage)->values();
-
-        return (new LengthAwarePaginator($slice, $items->count(), $perPage, $page, [
-            'path' => $r->url(),
-            'pageName' => $pageName,
-        ]))->withQueryString();
     }
 
     /** @return array<string,mixed>|null */
