@@ -384,7 +384,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 </div>
 <div class="arkan-table-wrap"><table class="arkan-table" data-pagination-exempt="bounded-reconciliation-rows">
 <thead><tr><th>{{ __('arkan_integration.customer_name') }}</th><th>{{ __('arkan_integration.source_value') }}</th><th>{{ __('arkan_integration.native_value') }}</th><th>{{ __('arkan_integration.difference') }}</th><th>{{ __('arkan_integration.reason') }}</th><th>{{ __('arkan_integration.control_state') }}</th></tr></thead>
-<tbody>@forelse(($reconciliationReport['nativeComparison']['rows'] ?? []) as $row)
+<tbody>@forelse(array_slice($reconciliationReport['nativeComparison']['rows'] ?? [], 0, 100) as $row)
 <tr><td>{{ $row['name'] }}</td><td>{{ $row['source_balance'] }}</td><td>{{ $row['native_balance'] ?? '—' }}</td><td>{{ $row['balance_diff'] ?? '—' }}</td><td>{{ implode(', ', $row['reasons'] ?? []) ?: '—' }}</td><td><span class="arkan-badge {{ $row['status']==='matched' ? 'ok' : 'warn' }}">{{ __('arkan_integration.reconciliation_status_'. $row['status']) }}</span></td></tr>
 @empty<tr><td colspan="6">{{ __('arkan_integration.no_records') }}</td></tr>@endforelse</tbody></table></div>
 </section>
@@ -397,7 +397,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 </div>
 <div class="arkan-table-wrap"><table class="arkan-table" data-pagination-exempt="bounded-customer-examples">
 <thead><tr><th>{{ __('arkan_integration.customer_name') }}</th><th>{{ __('arkan_integration.source_value') }}</th><th>{{ __('arkan_integration.native_value') }}</th><th>{{ __('arkan_integration.difference') }}</th></tr></thead>
-<tbody>@forelse(($reconciliationReport['nativeComparison']['rows'] ?? []) as $row)
+<tbody>@forelse(array_slice($reconciliationReport['nativeComparison']['rows'] ?? [], 0, 100) as $row)
 <tr><td>{{ $row['name'] }}</td><td>{{ $row['source_credit_limit'] ?? '—' }}</td><td>{{ $row['native_credit_limit'] ?? '—' }}</td><td>{{ $row['credit_limit_diff'] ?? '—' }}</td></tr>
 @empty<tr><td colspan="4">{{ __('arkan_integration.no_records') }}</td></tr>@endforelse</tbody></table></div>
 </section>
@@ -408,7 +408,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 <p class="arkan-mini">{{ __('arkan_integration.allocation_percent_label') }}: <strong>{{ $state['stock_allocation_percent'] }}%</strong></p>
 <div class="arkan-table-wrap"><table class="arkan-table" data-pagination-exempt="bounded-stock-comparison">
 <thead><tr><th>ID</th><th>Store</th><th>{{ __('arkan_integration.source_value') }}</th><th>{{ __('arkan_integration.native_value') }}</th><th>{{ __('arkan_integration.difference') }}</th><th>{{ __('arkan_integration.control_state') }}</th></tr></thead> {{-- localization-gate: allow — technical table column identifiers --}}
-<tbody>@forelse(($reconciliationReport['stockComparison']['rows'] ?? []) as $s)
+<tbody>@forelse(array_slice($reconciliationReport['stockComparison']['rows'] ?? [], 0, 100) as $s)
 <tr><td>{{ $s['source_item_id'] }}</td><td>{{ $s['source_location_id'] }}</td><td>{{ $s['source_qty'] }}</td><td>{{ $s['native_qty'] ?? '—' }}</td><td>{{ $s['diff'] ?? '—' }}</td><td><span class="arkan-badge {{ $s['status']==='matched' ? 'ok' : 'warn' }}">{{ __('arkan_integration.reconciliation_status_'. $s['status']) }}</span></td></tr>
 @empty<tr><td colspan="6">{{ __('arkan_integration.no_records') }}</td></tr>@endforelse</tbody></table></div>
 </section>
@@ -416,7 +416,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 <h2>{{ __('arkan_integration.reconcile_price_title') }}</h2>
 <div class="arkan-table-wrap"><table class="arkan-table" data-pagination-exempt="bounded-price-comparison">
 <thead><tr><th>SKU</th><th>{{ __('arkan_integration.source_value') }}</th><th>{{ __('arkan_integration.native_value') }}</th><th>{{ __('arkan_integration.difference') }}</th></tr></thead>
-<tbody>@forelse(($reconciliationReport['priceComparison']['rows'] ?? []) as $p)
+<tbody>@forelse(array_slice($reconciliationReport['priceComparison']['rows'] ?? [], 0, 100) as $p)
 <tr><td>{{ $p['sku'] }}</td><td>{{ $p['source_price'] }}</td><td>{{ $p['native_price'] ?? '—' }}</td><td>{{ $p['diff'] ?? '—' }}</td></tr>
 @empty<tr><td colspan="4">{{ __('arkan_integration.no_records') }}</td></tr>@endforelse</tbody></table></div>
 </section>

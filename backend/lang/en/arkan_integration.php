@@ -339,4 +339,5 @@ return [
     'parity_reconcile_done' => 'Full reconciliation completed and discrepancy lifecycle updated.',
     'parity_plan_ready' => 'Corrective resync plan generated (:count open discrepancies).',
     'parity_resync_done' => 'Approved corrective resync completed (remaining discrepancies: :remaining).',
+    'parity_resync_queued' => 'Corrective parity job queued for background execution (:job_id).',
 ];
