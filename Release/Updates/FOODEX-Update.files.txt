@@ -803,6 +803,7 @@ backend/app/Services/Arkan/ArkanOperationalAccess.php
 backend/app/Services/Arkan/ArkanOperationalSync.php
 backend/app/Services/Arkan/ArkanOrderDispatchGuard.php
 backend/app/Services/Arkan/ArkanOrderOutbox.php
+backend/app/Services/Arkan/ArkanParityEngineService.php
 backend/app/Services/Arkan/ArkanPreviewStage.php
 backend/app/Services/Arkan/ArkanPriceAuthority.php
 backend/app/Services/Arkan/ArkanReadSource.php
@@ -810,6 +811,7 @@ backend/app/Services/Arkan/ArkanReadinessFingerprint.php
 backend/app/Services/Arkan/ArkanReadinessService.php
 backend/app/Services/Arkan/ArkanReconciliationService.php
 backend/app/Services/Arkan/ArkanReferenceSync.php
+backend/app/Services/Arkan/ArkanReportRegistry.php
 backend/app/Services/Arkan/ArkanRepresentativeDriverProjection.php
 backend/app/Services/Arkan/ArkanRepresentativeScopeService.php
 backend/app/Services/Arkan/ArkanRuntimeOrchestrator.php
@@ -1513,6 +1515,7 @@ backend/database/migrations/2026_12_22_160002_create_arkan_order_outbox.php
 backend/database/migrations/2026_12_23_100000_add_arkan_convergence_v131_extensions.php
 backend/database/migrations/2026_12_23_120000_create_arkan_import_wizard_and_sync_tables.php
 backend/database/migrations/2026_12_24_100000_add_arkan_and_dashboard_performance_indexes.php
+backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php
 backend/database/seeders/BuiltInJobRoleSeeder.php
 backend/database/seeders/CoreReferenceSeeder.php
 backend/database/seeders/DashboardDemoSeeder.php
