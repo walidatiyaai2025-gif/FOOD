@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FOODEX-Arkan-Reconciliation",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "generated_at",
+    "app_version",
+    "git_sha",
+    "mapping_version",
+    "rules_version",
+    "source_fingerprint",
+    "snapshot_ids",
+    "cutoff_timestamps",
+    "timezone",
+    "currency",
+    "comparison_scope",
+    "coverage_statistics",
+    "report_registry_results",
+    "expected_and_actual_totals",
+    "discrepancies",
+    "performance_diagnostics",
+    "encoding_diagnostics",
+    "blocked_report_definitions",
+    "suspected_programming_defects",
+    "recommended_corrective_actions"
+  ],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string" },
+    "app_version": { "type": "string" },
+    "git_sha": { "type": "string" },
+    "mapping_version": { "type": "string" },
+    "rules_version": { "type": "string" },
+    "source_fingerprint": { "type": "string" },
+    "timezone": { "type": "string" },
+    "currency": { "type": "string" },
+    "discrepancies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["fingerprint", "severity", "domain", "report_name", "field_name", "status"],
+        "properties": {
+          "fingerprint": { "type": "string" },
+          "severity": { "type": "string" },
+          "domain": { "type": "string" },
+          "report_name": { "type": "string" },
+          "field_name": { "type": "string" },
+          "status": { "type": "string", "enum": ["new", "persistent", "resolved", "reopened", "blocked", "inconclusive"] }
+        }
+      }
+    }
+  }
+}

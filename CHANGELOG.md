@@ -1,3 +1,10 @@
+## 1.0.138 - Arkan Full Data Parity & Production Certification (#4470)
+
+- Add versioned `ArkanReportRegistry`, `ArkanParityEngineService` (persistent discrepancy lifecycle `new`/`persistent`/`resolved`/`reopened`), `FOODEX-Arkan-Reconciliation.json` export + JSON schema, and approved corrective resync.
+- Preserve original `Pkg{N}Cost` (`source_cost`) on `product_selling_units`, block unintended zero/missing prices in `ArkanPriceAuthority`, and add indexed SQL pagination in `ArkanPreviewController::customerLedger`.
+- Add owner acceptance fixtures (Product 336, Product 2 cost preservation, stock carton/remainder fixtures, Customer 46 statement) in `ArkanFullParityV138Test`.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.138+138` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.137 - Async Arabic Data Repair & HTTP 429 Recovery
 
 - Move Arabic data scan and bounded repair batch processing out of HTTP requests into `ArkanRuntimeOrchestrator::tick()` (`QUEUE_CONNECTION=sync` / Cron-safe).

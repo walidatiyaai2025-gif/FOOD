@@ -376,6 +376,8 @@ Route::prefix('admin')
         Route::get('/settings/arkan/probes/{jobId}', [ArkanIntegrationController::class, 'probeStatus'])->name('arkan-integration.probe-status');
         Route::get('/settings/arkan/runs/{runId}/status', [ArkanIntegrationController::class, 'runStatus'])->name('arkan-integration.run-status');
         Route::get('/settings/arkan/reconciliation-snapshot', [ArkanIntegrationController::class, 'reconciliationSnapshot'])->name('arkan-integration.reconciliation-snapshot');
+        Route::get('/settings/arkan/parity-diagnostic-json', [ArkanIntegrationController::class, 'parityDiagnosticJson'])->name('arkan-integration.parity-diagnostic-json');
+        Route::post('/settings/arkan/corrective-resync', [ArkanIntegrationController::class, 'correctiveResyncAction'])->middleware('throttle:10,1,arkan-corrective-resync')->name('arkan-integration.corrective-resync');
         Route::post('/settings/arkan/reconcile-async', [ArkanIntegrationController::class, 'reconcileAsync'])->middleware('throttle:10,1')->name('arkan-integration.reconcile-async');
         Route::get('/settings/arkan/reconcile-status/{jobId}', [ArkanIntegrationController::class, 'reconcileStatus'])->name('arkan-integration.reconcile-status');
         Route::post('/settings/arkan/arabic-repair', [ArkanIntegrationController::class, 'arabicRepairAction'])->middleware('throttle:10,1,arkan-arabic-repair')->name('arkan-integration.arabic-repair');

@@ -4,6 +4,7 @@ namespace App\Services\Arkan;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 final class ArkanPreviewStage
@@ -33,6 +34,8 @@ final class ArkanPreviewStage
         if (! $lock->get()) {
             throw new RuntimeException('Preview busy');
         }
+        $hasCustomerIdx = Schema::hasColumn('arkan_preview_rows', 'source_customer_id');
+        $hasHeaderIdx = Schema::hasColumn('arkan_preview_rows', 'source_header_id');
         try {
             $cursor = (int) DB::table('arkan_preview_rows')->where('environment', $environment)->where('source_table', $table)->max('source_id');
             $count = 0;
@@ -46,10 +49,24 @@ final class ArkanPreviewStage
                         throw new RuntimeException('Invalid source key');
                     }
                     $last = $id;
-                    $batch[] = ['environment' => $environment, 'source_table' => $table, 'source_id' => $id, 'payload' => json_encode($row, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), 'observed_at' => now()];
+                    $entry = ['environment' => $environment, 'source_table' => $table, 'source_id' => $id, 'payload' => json_encode($row, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), 'observed_at' => now()];
+                    if ($hasCustomerIdx) {
+                        $entry['source_customer_id'] = isset($row['CustomerId']) && is_numeric($row['CustomerId']) ? (int) $row['CustomerId'] : null;
+                    }
+                    if ($hasHeaderIdx) {
+                        $entry['source_header_id'] = isset($row['HeaderId']) && is_numeric($row['HeaderId']) ? (int) $row['HeaderId'] : null;
+                    }
+                    $batch[] = $entry;
                 }
                 if ($batch) {
-                    DB::table('arkan_preview_rows')->upsert($batch, ['environment', 'source_table', 'source_id'], ['payload', 'observed_at']);
+                    $updateCols = ['payload', 'observed_at'];
+                    if ($hasCustomerIdx) {
+                        $updateCols[] = 'source_customer_id';
+                    }
+                    if ($hasHeaderIdx) {
+                        $updateCols[] = 'source_header_id';
+                    }
+                    DB::table('arkan_preview_rows')->upsert($batch, ['environment', 'source_table', 'source_id'], $updateCols);
                 }
                 $count += count($batch);
                 if ($page['next_cursor'] === null) {

@@ -13,9 +13,11 @@ use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanManualSyncJob;
 use App\Services\Arkan\ArkanOperationalAccess;
 use App\Services\Arkan\ArkanOperationalSync;
+use App\Services\Arkan\ArkanParityEngineService;
 use App\Services\Arkan\ArkanReadinessService;
 use App\Services\Arkan\ArkanReconciliationService;
 use App\Services\Arkan\ArkanReferenceSync;
+use App\Services\Arkan\ArkanReportRegistry;
 use App\Services\Arkan\ArkanRuntimeOrchestrator;
 use App\Services\Arkan\ArkanSourceFactory;
 use App\Services\Arkan\ArkanSyncCoordinator;
@@ -143,6 +145,10 @@ final class ArkanIntegrationController extends Controller
         $arabicRepair = app(ArkanArabicRepairService::class);
         $arabicRepairRun = $arabicRepair->latestRun($env);
         $arabicScan = $arabicRepair->cachedScan($env);
+        $parityHistory = $activeTab === 'reconciliation'
+            ? app(ArkanParityEngineService::class)->historyComparison($env)
+            : ['runs' => [], 'previous' => null, 'current' => null, 'discrepancy_delta' => 0];
+        $reportCoverage = ArkanReportRegistry::coverage();
 
         return view('admin.arkan-integration', [
             'activeTab' => $activeTab,
@@ -187,6 +193,8 @@ final class ArkanIntegrationController extends Controller
             'operationalControl' => $operationalControl,
             'arabicRepairRun' => $arabicRepairRun,
             'arabicScan' => $arabicScan,
+            'parityHistory' => $parityHistory,
+            'reportCoverage' => $reportCoverage,
         ]);
     }
 
@@ -814,6 +822,62 @@ final class ArkanIntegrationController extends Controller
             'Content-Disposition' => 'attachment; filename="FOODEX-Arkan-Arabic-Repair-'.$env.'.json"',
             'Cache-Control' => 'no-store, private',
         ]);
+    }
+
+    public function parityDiagnosticJson(Request $request, ArkanParityEngineService $parity): Response
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $env = (string) ($request->query('environment') ?: $this->settings->snapshot()['environment']);
+        if (! in_array($env, ['local', 'production'], true)) {
+            $env = 'production';
+        }
+        $payload = $parity->exportDiagnosticJson($env);
+        $this->audit->record('arkan.parity.diagnostic_exported', $user, null, null, ['environment' => $env, 'run_id' => $payload['run_id']], $request);
+
+        return response(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 200, [
+            'Content-Type' => 'application/json; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="FOODEX-Arkan-Reconciliation.json"',
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    public function correctiveResyncAction(Request $request, ArkanParityEngineService $parity): RedirectResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate([
+            'resync_action' => ['required', Rule::in(['reconcile_now', 'plan', 'execute'])],
+            'environment' => ['nullable', 'in:local,production'],
+            'scope' => ['nullable', Rule::in(['full', 'accounting', 'stock', 'encoding', 'customers'])],
+        ]);
+        $env = (string) ($input['environment'] ?? $this->settings->snapshot()['environment']);
+        $action = (string) $input['resync_action'];
+
+        try {
+            $msg = match ($action) {
+                'reconcile_now' => (function () use ($parity, $env, $input): string {
+                    $parity->runReconciliation($env, (string) ($input['scope'] ?? 'full'));
+
+                    return __('arkan_integration.parity_reconcile_done');
+                })(),
+                'plan' => (function () use ($parity, $env): string {
+                    $plan = $parity->generateResyncPlan($env);
+
+                    return __('arkan_integration.parity_plan_ready', ['count' => (int) $plan['total_affected']]);
+                })(),
+                'execute' => (function () use ($parity, $env, $user): string {
+                    $res = $parity->executeApprovedResync($env, (int) $user->getKey());
+
+                    return __('arkan_integration.parity_resync_done', ['remaining' => (int) $res['remaining_discrepancies']]);
+                })(),
+            };
+            $this->audit->record('arkan.parity.'.$action, $user, null, null, ['environment' => $env], $request);
+
+            return redirect()->route('admin.arkan-integration.index', ['tab' => 'reconciliation', 'environment' => $env])
+                ->with('arkan_status', $msg);
+        } catch (Throwable $e) {
+            return redirect()->route('admin.arkan-integration.index', ['tab' => 'reconciliation', 'environment' => $env])
+                ->with('arkan_error', $e->getMessage());
+        }
     }
 
     private function authorizeSuperAdmin(Request $request): User
