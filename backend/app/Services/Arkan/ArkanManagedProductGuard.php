@@ -24,7 +24,7 @@ final class ArkanManagedProductGuard
     public function assertQuantityEditable(int $productId): void
     {
         $state = $this->settings->snapshot();
-        if (! config('arkan.allow_runtime_authority', false)
+        if (! app(ArkanGateService::class)->allowsRuntimeAuthority()
             || ! $state['enabled'] || ! $state['products_enabled'] || ! $state['stock_authority_enabled']) {
             return;
         }

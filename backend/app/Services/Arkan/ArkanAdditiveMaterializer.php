@@ -470,19 +470,26 @@ final class ArkanAdditiveMaterializer
 
         $already = DB::table('store_products')->where('store_id', $storeId)
             ->where('product_id', $id)->exists();
+        $pkg1Price5 = isset($row['Pkg1Price5']) && is_numeric($row['Pkg1Price5'])
+            ? max(0, (float) $row['Pkg1Price5'])
+            : null;
         if (! $already) {
             DB::table('store_products')->insert([
                 'store_id' => $storeId,
                 'product_id' => $id,
-                // Only the very first missing store-product price may be inserted.
-                // Existing prices are never overwritten; future Arkan prices are observed separately.
-                'price' => isset($row['Pkg1Price5']) && is_numeric($row['Pkg1Price5'])
-                    ? max(0, (float) $row['Pkg1Price5'])
-                    : null,
+                'price' => $pkg1Price5,
                 'is_active' => true,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+        } elseif ($pkg1Price5 !== null && $pkg1Price5 > 0 && app(ArkanIntegrationSettings::class)->snapshot()['price_authority_enabled']) {
+            DB::table('store_products')
+                ->where('store_id', $storeId)
+                ->where('product_id', $id)
+                ->update([
+                    'price' => $pkg1Price5,
+                    'updated_at' => now(),
+                ]);
         }
 
         $this->ensureSellingUnits($row, $id, $unitId);

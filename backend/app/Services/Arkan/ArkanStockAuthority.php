@@ -86,6 +86,7 @@ final class ArkanStockAuthority
         );
 
         // Stale/missing source: fail closed for integrated products, never expose phantom stock.
-        return max(0.0, min($nativeAvailable, (float) $current['saleable']));
+        // Arkan physical stock is authoritative; never let stale native inventory cap it.
+        return max(0.0, (float) $current['saleable']);
     }
 }
