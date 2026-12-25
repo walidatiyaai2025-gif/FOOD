@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.139",
-  "minimum_current_version": "1.0.138",
-  "source_base": "cdf9b677996a6ce90ee0128416c012043efc7829",
-  "source_commit": "ea59b893dcb1dc2fb95af4b370280bf73b240577",
-  "sha256": "fba2854d4dfeb69ef881b27f387537c3a527775c6525b09fc3c318a6edfda1f5",
+  "target_version": "1.0.140",
+  "minimum_current_version": "1.0.139",
+  "source_base": "ea59b893dcb1dc2fb95af4b370280bf73b240577",
+  "source_commit": "ddb1fb193d2af111680232bb069cd6acc934fbdc",
+  "sha256": "b92d486f86d01a0b83bab4003827abbda2f0f92084a117370a64f9fc221ce62b",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -254,13 +254,13 @@
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Move `POST /admin/settings/arkan/corrective-resync` (`reconcile_now`, `execute`) to asynchronous execution via `ArkanRuntimeOrchestrator::tick()` and add `GET /admin/settings/arkan/corrective-resync/{jobId}` status polling to eliminate shared-hosting HTTP Request Timeouts. Remove silent 250-row caps and 100-row truncation in `ArkanReconciliationService::compareStock()`, `comparePrices()`, and `compareCustomers()` using chunked queries while keeping Blade UI tables bounded. Fix `ArkanParityEngineService::collectDiscrepancies()` stock field mapping (`source_qty`/`native_qty`), export `pricing` discrepancies, distinguish `null` native ledger balances (`missing_native_ledger`/`inconclusive`) from `0`, and resolve `git_sha` from release manifests. Add `ArkanParityRecoveryV139Test` regression suite and synchronize `VERSION` and Customer/Driver/Van apps to `1.0.139+139` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Lock Arkan as Master Data Authority for B2B wholesale prices (`ArkanPriceAuthority`, `ArkanAdditiveMaterializer`) and physical stock (`ArkanStockAuthority`, `ArkanCurrentStockSync`), removing stale native inventory caps and `config('arkan.allow_runtime_authority')` guard bypasses. Update `ArkanParityEngineService::executeApprovedResync()` to synchronize `store_products.price` and `inventories.quantity` from validated Arkan observations (`arkan_price_observations`, `arkan_current_stock_preview`) after creating a backup snapshot. Classify zero-stock unmapped observations (`quantity == 0`) as `zero_equivalent` in `ArkanReconciliationService::compareStock()` without fabricating inventory rows, and add `allowInactiveAccount: true` in `B2bAccountLedgerService::summary()` for reconciliation accuracy. Add `ARKAN_SINGLE_SOURCE_OF_TRUTH.md`, `Sync Prices` / `Sync Stock` / `Master Data Authority: ARKAN` Control Center indicators, and `ArkanSingleSourceOfTruthV140Test`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.140+140` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.139",
-    "minimum_current_version": "1.0.138",
-    "source_commit": "ea59b893dcb1dc2fb95af4b370280bf73b240577",
-    "sha256": "fba2854d4dfeb69ef881b27f387537c3a527775c6525b09fc3c318a6edfda1f5",
+    "target_version": "1.0.140",
+    "minimum_current_version": "1.0.139",
+    "source_commit": "ddb1fb193d2af111680232bb069cd6acc934fbdc",
+    "sha256": "b92d486f86d01a0b83bab4003827abbda2f0f92084a117370a64f9fc221ce62b",
     "contains_migrations": true,
-    "release_notes": "Move `POST /admin/settings/arkan/corrective-resync` (`reconcile_now`, `execute`) to asynchronous execution via `ArkanRuntimeOrchestrator::tick()` and add `GET /admin/settings/arkan/corrective-resync/{jobId}` status polling to eliminate shared-hosting HTTP Request Timeouts. Remove silent 250-row caps and 100-row truncation in `ArkanReconciliationService::compareStock()`, `comparePrices()`, and `compareCustomers()` using chunked queries while keeping Blade UI tables bounded. Fix `ArkanParityEngineService::collectDiscrepancies()` stock field mapping (`source_qty`/`native_qty`), export `pricing` discrepancies, distinguish `null` native ledger balances (`missing_native_ledger`/`inconclusive`) from `0`, and resolve `git_sha` from release manifests. Add `ArkanParityRecoveryV139Test` regression suite and synchronize `VERSION` and Customer/Driver/Van apps to `1.0.139+139` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Lock Arkan as Master Data Authority for B2B wholesale prices (`ArkanPriceAuthority`, `ArkanAdditiveMaterializer`) and physical stock (`ArkanStockAuthority`, `ArkanCurrentStockSync`), removing stale native inventory caps and `config('arkan.allow_runtime_authority')` guard bypasses. Update `ArkanParityEngineService::executeApprovedResync()` to synchronize `store_products.price` and `inventories.quantity` from validated Arkan observations (`arkan_price_observations`, `arkan_current_stock_preview`) after creating a backup snapshot. Classify zero-stock unmapped observations (`quantity == 0`) as `zero_equivalent` in `ArkanReconciliationService::compareStock()` without fabricating inventory rows, and add `allowInactiveAccount: true` in `B2bAccountLedgerService::summary()` for reconciliation accuracy. Add `ARKAN_SINGLE_SOURCE_OF_TRUTH.md`, `Sync Prices` / `Sync Stock` / `Master Data Authority: ARKAN` Control Center indicators, and `ArkanSingleSourceOfTruthV140Test`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.140+140` with `deps-1.0.129` runtime carry-forward."
   }
 }
