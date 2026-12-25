@@ -841,43 +841,66 @@ final class ArkanIntegrationController extends Controller
         ]);
     }
 
-    public function correctiveResyncAction(Request $request, ArkanParityEngineService $parity): RedirectResponse
+    public function correctiveResyncAction(Request $request, ArkanParityEngineService $parity): RedirectResponse|JsonResponse
     {
         $user = $this->authorizeSuperAdmin($request);
         $input = $request->validate([
             'resync_action' => ['required', Rule::in(['reconcile_now', 'plan', 'execute'])],
             'environment' => ['nullable', 'in:local,production'],
-            'scope' => ['nullable', Rule::in(['full', 'accounting', 'stock', 'encoding', 'customers'])],
+            'scope' => ['nullable', Rule::in(['full', 'accounting', 'stock', 'pricing', 'encoding', 'customers'])],
         ]);
         $env = (string) ($input['environment'] ?? $this->settings->snapshot()['environment']);
         $action = (string) $input['resync_action'];
+        $scope = (string) ($input['scope'] ?? 'full');
 
         try {
-            $msg = match ($action) {
-                'reconcile_now' => (function () use ($parity, $env, $input): string {
-                    $parity->runReconciliation($env, (string) ($input['scope'] ?? 'full'));
+            if ($action === 'plan') {
+                $plan = $parity->generateResyncPlan($env);
+                $msg = __('arkan_integration.parity_plan_ready', ['count' => (int) $plan['total_affected']]);
+                $this->audit->record('arkan.parity.plan', $user, null, null, ['environment' => $env, 'plan_id' => $plan['plan_id']], $request);
 
-                    return __('arkan_integration.parity_reconcile_done');
-                })(),
-                'plan' => (function () use ($parity, $env): string {
-                    $plan = $parity->generateResyncPlan($env);
+                if ($request->expectsJson()) {
+                    return response()->json(['ok' => true, 'status' => 'completed', 'plan' => $plan, 'message' => $msg]);
+                }
 
-                    return __('arkan_integration.parity_plan_ready', ['count' => (int) $plan['total_affected']]);
-                })(),
-                'execute' => (function () use ($parity, $env, $user): string {
-                    $res = $parity->executeApprovedResync($env, (int) $user->getKey());
+                return redirect()->route('admin.arkan-integration.index', ['tab' => 'reconciliation', 'environment' => $env])
+                    ->with('arkan_status', $msg);
+            }
 
-                    return __('arkan_integration.parity_resync_done', ['remaining' => (int) $res['remaining_discrepancies']]);
-                })(),
-            };
-            $this->audit->record('arkan.parity.'.$action, $user, null, null, ['environment' => $env], $request);
+            $jobId = $parity->enqueueCorrectiveResync($env, $action, (int) $user->getKey(), $scope);
+            $msg = __('arkan_integration.parity_resync_queued', ['job_id' => $jobId]);
+            $this->audit->record('arkan.parity.'.$action.'.queued', $user, null, null, ['environment' => $env, 'job_id' => $jobId], $request);
 
-            return redirect()->route('admin.arkan-integration.index', ['tab' => 'reconciliation', 'environment' => $env])
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'ok' => true,
+                    'job_id' => $jobId,
+                    'status' => 'queued',
+                    'status_url' => route('admin.arkan-integration.corrective-resync-status', ['jobId' => $jobId]),
+                ], 202);
+            }
+
+            return redirect()->route('admin.arkan-integration.index', ['tab' => 'reconciliation', 'environment' => $env, 'resync_job' => $jobId])
                 ->with('arkan_status', $msg);
         } catch (Throwable $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+            }
+
             return redirect()->route('admin.arkan-integration.index', ['tab' => 'reconciliation', 'environment' => $env])
                 ->with('arkan_error', $e->getMessage());
         }
+    }
+
+    public function correctiveResyncStatus(Request $request, string $jobId, ArkanParityEngineService $parity): JsonResponse
+    {
+        $this->authorizeSuperAdmin($request);
+        $job = $parity->resyncJobStatus($jobId);
+        if ($job === null) {
+            return response()->json(['ok' => false, 'status' => 'not_found'], 404);
+        }
+
+        return response()->json(['ok' => true, ...$job]);
     }
 
     private function authorizeSuperAdmin(Request $request): User

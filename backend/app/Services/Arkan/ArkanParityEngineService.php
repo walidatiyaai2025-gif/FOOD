@@ -18,11 +18,13 @@ use RuntimeException;
  */
 final class ArkanParityEngineService
 {
-    public const SCHEMA_VERSION = '1.0.138';
+    public const SCHEMA_VERSION = '1.0.139';
 
-    public const MAPPING_VERSION = '1.0.138';
+    public const MAPPING_VERSION = '1.0.139';
 
-    public const RULES_VERSION = '1.0.138';
+    public const RULES_VERSION = '1.0.139';
+
+    public const RESYNC_QUEUE_KEY = 'arkan:orchestrator:queued_resyncs';
 
     public function __construct(
         private readonly ArkanReconciliationService $reconciler,
@@ -59,6 +61,8 @@ final class ArkanParityEngineService
 
         $this->persistDiscrepancyLifecycle($runId, $environment, $detected, $now);
 
+        $missingCount = count(array_filter($detected, static fn (array $d): bool => in_array((string) ($d['actual_value'] ?? ''), ['missing_native_ledger', 'missing_native_price', 'unmapped_native_inventory'], true)));
+
         if (Schema::hasTable('arkan_reconciliation_runs')) {
             DB::table('arkan_reconciliation_runs')->insert([
                 'id' => $runId,
@@ -69,7 +73,7 @@ final class ArkanParityEngineService
                 'scope' => $scope,
                 'matched_count' => $matched,
                 'mismatched_count' => $mismatched,
-                'missing_count' => 0,
+                'missing_count' => $missingCount,
                 'extra_count' => 0,
                 'duplicate_count' => 0,
                 'blocked_reports_count' => $coverage['blocked'],
@@ -154,7 +158,7 @@ final class ArkanParityEngineService
             'run_id' => $effectiveRunId,
             'generated_at' => now('UTC')->toIso8601String(),
             'app_version' => $appVersion,
-            'git_sha' => trim((string) @exec('git rev-parse HEAD 2>NUL')) ?: 'release-packaged',
+            'git_sha' => $this->resolveGitSha(),
             'mapping_version' => self::MAPPING_VERSION,
             'rules_version' => self::RULES_VERSION,
             'source_fingerprint' => $sourceFingerprint,
@@ -246,10 +250,10 @@ final class ArkanParityEngineService
     }
 
     /** @return array<string,mixed> */
-    public function executeApprovedResync(string $environment, int $actorId): array
+    public function executeApprovedResync(string $environment, int $actorId, bool $skipLease = false): array
     {
-        $lock = Cache::lock(ArkanRuntimeOrchestrator::HEAVY_LEASE_KEY, 110);
-        if (! $lock->get()) {
+        $lock = $skipLease ? null : Cache::lock(ArkanRuntimeOrchestrator::HEAVY_LEASE_KEY, 110);
+        if ($lock !== null && ! $lock->get()) {
             throw new RuntimeException('Another resource-intensive Arkan operation holds the active lease.');
         }
 
@@ -274,8 +278,148 @@ final class ArkanParityEngineService
                 'executed_at' => now('UTC')->toIso8601String(),
             ];
         } finally {
-            $lock->release();
+            $lock?->release();
         }
+    }
+
+    /**
+     * Queue a corrective parity action for asynchronous execution via ArkanRuntimeOrchestrator::tick().
+     */
+    public function enqueueCorrectiveResync(string $environment, string $action, int $actorId, string $scope = 'full'): string
+    {
+        $jobId = (string) Str::uuid();
+        $payload = [
+            'id' => $jobId,
+            'environment' => $environment,
+            'action' => $action,
+            'scope' => $scope,
+            'actor_id' => $actorId,
+            'status' => 'queued',
+            'queued_at' => now('UTC')->toIso8601String(),
+            'started_at' => null,
+            'completed_at' => null,
+            'result' => null,
+            'error' => null,
+        ];
+
+        Cache::put("arkan.resync_job.{$jobId}", $payload, now()->addHours(6));
+        Cache::put("arkan.resync_latest.{$environment}", $payload, now()->addHours(6));
+
+        $queue = Cache::get(self::RESYNC_QUEUE_KEY, []);
+        if (! is_array($queue)) {
+            $queue = [];
+        }
+        $queue[] = $jobId;
+        Cache::put(self::RESYNC_QUEUE_KEY, array_slice($queue, -20), now()->addHours(6));
+
+        return $jobId;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function resyncJobStatus(string $jobId): ?array
+    {
+        $job = Cache::get("arkan.resync_job.{$jobId}");
+
+        return is_array($job) ? $job : null;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function latestResyncJob(string $environment): ?array
+    {
+        $job = Cache::get("arkan.resync_latest.{$environment}");
+
+        return is_array($job) ? $job : null;
+    }
+
+    /**
+     * Process the next queued corrective resync job inside the orchestrator's heavy lease.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function processNextQueuedResync(): ?array
+    {
+        $queue = Cache::get(self::RESYNC_QUEUE_KEY, []);
+        if (! is_array($queue) || $queue === []) {
+            return null;
+        }
+
+        $jobId = array_shift($queue);
+        Cache::put(self::RESYNC_QUEUE_KEY, $queue, now()->addHours(6));
+
+        if (! is_string($jobId) || $jobId === '') {
+            return null;
+        }
+
+        $job = Cache::get("arkan.resync_job.{$jobId}");
+        if (! is_array($job)) {
+            return null;
+        }
+
+        $env = (string) ($job['environment'] ?? 'production');
+        $action = (string) ($job['action'] ?? 'reconcile_now');
+        $scope = (string) ($job['scope'] ?? 'full');
+        $actorId = (int) ($job['actor_id'] ?? 0);
+
+        $job['status'] = 'running';
+        $job['started_at'] = now('UTC')->toIso8601String();
+        Cache::put("arkan.resync_job.{$jobId}", $job, now()->addHours(6));
+        Cache::put("arkan.resync_latest.{$env}", $job, now()->addHours(6));
+
+        try {
+            $result = match ($action) {
+                'plan' => $this->generateResyncPlan($env),
+                'execute' => $this->executeApprovedResync($env, $actorId, skipLease: true),
+                default => $this->runReconciliation($env, $scope),
+            };
+            $job['status'] = 'completed';
+            $job['completed_at'] = now('UTC')->toIso8601String();
+            $job['result'] = [
+                'run_id' => $result['run_id'] ?? ($result['post_run_id'] ?? ($result['plan_id'] ?? null)),
+                'remaining_discrepancies' => $result['remaining_discrepancies'] ?? count($result['discrepancies'] ?? []),
+                'total_affected' => $result['total_affected'] ?? null,
+            ];
+        } catch (\Throwable $e) {
+            $job['status'] = 'failed';
+            $job['completed_at'] = now('UTC')->toIso8601String();
+            $job['error'] = mb_substr($e->getMessage(), 0, 240);
+        }
+
+        Cache::put("arkan.resync_job.{$jobId}", $job, now()->addHours(6));
+        Cache::put("arkan.resync_latest.{$env}", $job, now()->addHours(6));
+
+        return $job;
+    }
+
+    private function resolveGitSha(): string
+    {
+        if (is_dir(base_path('.git')) || is_dir(base_path('../.git'))) {
+            $sha = trim((string) @exec('git rev-parse HEAD 2>NUL'));
+            if ($sha !== '') {
+                return $sha;
+            }
+        }
+
+        $manifestPaths = [
+            base_path('../BUILD_INFO.json'),
+            base_path('../Release/Updates/FOODEX-Update.json'),
+            base_path('../LATEST_RELEASE.json'),
+        ];
+
+        foreach ($manifestPaths as $path) {
+            if (! is_file($path)) {
+                continue;
+            }
+            $decoded = json_decode((string) @file_get_contents($path), true);
+            if (! is_array($decoded)) {
+                continue;
+            }
+            $candidate = $decoded['source_commit'] ?? $decoded['commit'] ?? $decoded['git_sha'] ?? null;
+            if (is_string($candidate) && trim($candidate) !== '') {
+                return trim($candidate);
+            }
+        }
+
+        return 'release-packaged';
     }
 
     /**
@@ -287,12 +431,22 @@ final class ArkanParityEngineService
     {
         $items = [];
 
-        if ($scope === 'full' || $scope === 'accounting' || $scope === 'customers') {
+        if ($scope === 'full' || $scope === 'accounting' || $scope === 'customers' || $scope === 'post_resync') {
             foreach (($report['nativeComparison']['rows'] ?? []) as $row) {
                 if (($row['status'] ?? '') !== 'discrepancy') {
                     continue;
                 }
                 $srcId = (string) ($row['source_customer_id'] ?? '');
+                $expectedBalance = array_key_exists('source_balance', $row) && $row['source_balance'] !== null
+                    ? (string) $row['source_balance']
+                    : 'missing_source_balance';
+                $actualBalance = array_key_exists('native_balance', $row) && $row['native_balance'] !== null
+                    ? (string) $row['native_balance']
+                    : (($row['native_error'] ?? null) !== null ? 'native_ledger_error:'.$row['native_error'] : 'missing_native_ledger');
+                $diffValue = array_key_exists('balance_diff', $row) && $row['balance_diff'] !== null
+                    ? (string) $row['balance_diff']
+                    : 'inconclusive';
+
                 $items[] = [
                     'fingerprint' => hash('sha256', "accounting|{$environment}|{$srcId}|balance"),
                     'severity' => 'high',
@@ -301,37 +455,50 @@ final class ArkanParityEngineService
                     'source_key' => $srcId,
                     'target_id' => (string) ($row['b2b_customer_id'] ?? ''),
                     'field_name' => 'balance',
-                    'expected_value' => (string) ($row['source_balance'] ?? ''),
-                    'actual_value' => (string) ($row['native_balance'] ?? ''),
-                    'difference' => (string) ($row['balance_diff'] ?? ''),
+                    'expected_value' => $expectedBalance,
+                    'actual_value' => $actualBalance,
+                    'difference' => $diffValue,
                     'source_table' => 'wh_Customers+wh_TransHeader+wh_PrTrans',
                     'target_table' => 'b2b_account_entries',
                     'suspected_code_path' => 'B2bAccountLedgerService / ArkanOperationalSync',
-                    'requires_code_fix' => false,
+                    'requires_code_fix' => ($row['native_error'] ?? null) !== null,
                     'requires_resync' => true,
                 ];
             }
         }
 
-        if ($scope === 'full' || $scope === 'stock') {
+        if ($scope === 'full' || $scope === 'stock' || $scope === 'post_resync') {
             foreach (($report['stockComparison']['rows'] ?? []) as $row) {
-                if (($row['status'] ?? '') !== 'difference') {
+                $status = (string) ($row['status'] ?? '');
+                if ($status === 'matched') {
                     continue;
                 }
                 $itemKey = (string) ($row['source_item_id'] ?? '');
+                $locKey = (string) ($row['source_location_id'] ?? '');
+                $isCar = ! empty($row['is_car']) ? '1' : '0';
+                $expectedQty = array_key_exists('source_qty', $row) && $row['source_qty'] !== null
+                    ? (string) $row['source_qty']
+                    : 'missing_source_stock';
+                $actualQty = array_key_exists('native_qty', $row) && $row['native_qty'] !== null
+                    ? (string) $row['native_qty']
+                    : 'unmapped_native_inventory';
+                $diffQty = array_key_exists('diff', $row) && $row['diff'] !== null
+                    ? (string) $row['diff']
+                    : 'unmapped';
+
                 $items[] = [
-                    'fingerprint' => hash('sha256', "stock|{$environment}|{$itemKey}"),
-                    'severity' => 'high',
+                    'fingerprint' => hash('sha256', "stock|{$environment}|{$itemKey}|{$locKey}|{$isCar}"),
+                    'severity' => $status === 'unmapped' ? 'medium' : 'high',
                     'domain' => 'stock',
                     'report_name' => 'Live Warehouse & Van Inventory Balances',
-                    'source_key' => $itemKey,
-                    'target_id' => (string) ($row['product_id'] ?? ''),
+                    'source_key' => "{$itemKey}@{$locKey}:{$isCar}",
+                    'target_id' => isset($row['product_id']) ? (string) $row['product_id'] : null,
                     'field_name' => 'stock_quantity',
-                    'expected_value' => (string) ($row['source_stock'] ?? ''),
-                    'actual_value' => (string) ($row['native_stock'] ?? ''),
-                    'difference' => (string) ($row['diff'] ?? ''),
+                    'expected_value' => $expectedQty,
+                    'actual_value' => $actualQty,
+                    'difference' => $diffQty,
                     'source_table' => 'wh_vw_ItemStock2Now',
-                    'target_table' => 'warehouse_inventories',
+                    'target_table' => 'inventories',
                     'suspected_code_path' => 'ArkanCurrentStockSync',
                     'requires_code_fix' => false,
                     'requires_resync' => true,
@@ -339,7 +506,43 @@ final class ArkanParityEngineService
             }
         }
 
-        if ($scope === 'full' || $scope === 'encoding') {
+        if ($scope === 'full' || $scope === 'pricing' || $scope === 'post_resync') {
+            foreach (($report['priceComparison']['rows'] ?? []) as $row) {
+                if (($row['status'] ?? '') === 'matched') {
+                    continue;
+                }
+                $itemKey = (string) ($row['source_item_id'] ?? '');
+                $expectedPrice = array_key_exists('source_price', $row) && $row['source_price'] !== null
+                    ? (string) $row['source_price']
+                    : 'missing_source_price';
+                $actualPrice = array_key_exists('native_price', $row) && $row['native_price'] !== null
+                    ? (string) $row['native_price']
+                    : 'missing_native_price';
+                $diffPrice = array_key_exists('diff', $row) && $row['diff'] !== null
+                    ? (string) $row['diff']
+                    : 'unmapped';
+
+                $items[] = [
+                    'fingerprint' => hash('sha256', "pricing|{$environment}|{$itemKey}|pkg1_tier5"),
+                    'severity' => 'high',
+                    'domain' => 'pricing',
+                    'report_name' => 'Product Package & Price Tier Parity',
+                    'source_key' => $itemKey,
+                    'target_id' => isset($row['product_id']) ? (string) $row['product_id'] : null,
+                    'field_name' => 'unit_price',
+                    'expected_value' => $expectedPrice,
+                    'actual_value' => $actualPrice,
+                    'difference' => $diffPrice,
+                    'source_table' => 'arkan_price_observations',
+                    'target_table' => 'store_products',
+                    'suspected_code_path' => 'ArkanPriceAuthority',
+                    'requires_code_fix' => false,
+                    'requires_resync' => true,
+                ];
+            }
+        }
+
+        if ($scope === 'full' || $scope === 'encoding' || $scope === 'post_resync') {
             foreach (($arabicScan['domains'] ?? []) as $domain => $info) {
                 $corrupted = (int) ($info['corrupted'] ?? 0);
                 if ($corrupted <= 0) {

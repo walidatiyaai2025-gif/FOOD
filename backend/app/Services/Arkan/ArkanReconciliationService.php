@@ -473,11 +473,17 @@ final class ArkanReconciliationService
             }
         }
 
-        $previewRows = DB::table('arkan_current_stock_preview')
+        $previewRows = collect();
+        DB::table('arkan_current_stock_preview')
             ->where('environment', $environment)
             ->orderBy('source_item_id')
-            ->limit(250)
-            ->get();
+            ->orderBy('source_location_id')
+            ->orderBy('is_car')
+            ->chunk(500, static function ($chunk) use ($previewRows): void {
+                foreach ($chunk as $row) {
+                    $previewRows->push($row);
+                }
+            });
 
         $prodIds = [];
         $whIds = [];
@@ -543,7 +549,7 @@ final class ArkanReconciliationService
         }
 
         return [
-            'rows' => array_slice($rows, 0, 100),
+            'rows' => $rows,
             'summary' => [
                 'checked' => count($rows),
                 'matched' => $matched,
@@ -560,43 +566,44 @@ final class ArkanReconciliationService
             return ['rows' => [], 'summary' => ['checked' => 0, 'matched' => 0, 'differences' => 0]];
         }
 
-        $obs = DB::table('arkan_price_observations as o')
+        $seen = [];
+        $rows = [];
+        $matched = 0;
+        $differences = 0;
+
+        DB::table('arkan_price_observations as o')
             ->join('products as p', 'p.id', '=', 'o.product_id')
             ->leftJoin('store_products as sp', 'sp.product_id', '=', 'o.product_id')
             ->where('o.package_number', 1)
             ->where('o.tier_number', 5)
             ->orderByDesc('o.id')
-            ->limit(250)
-            ->get(['o.product_id', 'o.source_item_key', 'o.source_price', 'p.name', 'p.sku', 'sp.price as native_price']);
-
-        $seen = [];
-        $rows = [];
-        $matched = 0;
-        $differences = 0;
-        foreach ($obs as $o) {
-            if (isset($seen[$o->product_id])) {
-                continue;
-            }
-            $seen[$o->product_id] = true;
-            $src = $this->dec($o->source_price);
-            $nat = $o->native_price !== null ? $this->dec($o->native_price) : null;
-            $diff = $nat !== null ? $this->bcSub3($nat, $src) : null;
-            $isDiff = $diff === null || $this->isNonZero($diff);
-            $isDiff ? $differences++ : $matched++;
-            $rows[] = [
-                'product_id' => (int) $o->product_id,
-                'sku' => (string) $o->sku,
-                'name' => (string) $o->name,
-                'source_item_id' => (int) $o->source_item_key,
-                'source_price' => (float) $src,
-                'native_price' => $nat !== null ? (float) $nat : null,
-                'diff' => $diff !== null ? (float) $diff : null,
-                'status' => $isDiff ? 'difference' : 'matched',
-            ];
-        }
+            ->select(['o.id', 'o.product_id', 'o.source_item_key', 'o.source_price', 'p.name', 'p.sku', 'sp.price as native_price'])
+            ->chunk(500, function ($obs) use (&$seen, &$rows, &$matched, &$differences): void {
+                foreach ($obs as $o) {
+                    if (isset($seen[$o->product_id])) {
+                        continue;
+                    }
+                    $seen[$o->product_id] = true;
+                    $src = $this->dec($o->source_price);
+                    $nat = $o->native_price !== null ? $this->dec($o->native_price) : null;
+                    $diff = $nat !== null ? $this->bcSub3($nat, $src) : null;
+                    $isDiff = $diff === null || $this->isNonZero($diff);
+                    $isDiff ? $differences++ : $matched++;
+                    $rows[] = [
+                        'product_id' => (int) $o->product_id,
+                        'sku' => (string) $o->sku,
+                        'name' => (string) $o->name,
+                        'source_item_id' => (int) $o->source_item_key,
+                        'source_price' => (float) $src,
+                        'native_price' => $nat !== null ? (float) $nat : null,
+                        'diff' => $diff !== null ? (float) $diff : null,
+                        'status' => $isDiff ? 'difference' : 'matched',
+                    ];
+                }
+            });
 
         return [
-            'rows' => array_slice($rows, 0, 100),
+            'rows' => $rows,
             'summary' => ['checked' => count($rows), 'matched' => $matched, 'differences' => $differences],
         ];
     }
@@ -742,7 +749,7 @@ final class ArkanReconciliationService
         }
 
         return [
-            'rows' => array_slice($rows, 0, 100),
+            'rows' => $rows,
             'summary' => [
                 'mapped_customers' => count($mapped),
                 'matched_customers' => $matched,

@@ -1,3 +1,10 @@
+## 1.0.139 - ERP Integrity, Arkan Parity & Production Recovery (#4470, #4473)
+
+- Move `POST /admin/settings/arkan/corrective-resync` (`reconcile_now`, `execute`) to asynchronous execution via `ArkanRuntimeOrchestrator::tick()` and add `GET /admin/settings/arkan/corrective-resync/{jobId}` status polling to eliminate shared-hosting HTTP Request Timeouts.
+- Remove silent 250-row caps and 100-row truncation in `ArkanReconciliationService::compareStock()`, `comparePrices()`, and `compareCustomers()` using chunked queries while keeping Blade UI tables bounded.
+- Fix `ArkanParityEngineService::collectDiscrepancies()` stock field mapping (`source_qty`/`native_qty`), export `pricing` discrepancies, distinguish `null` native ledger balances (`missing_native_ledger`/`inconclusive`) from `0`, and resolve `git_sha` from release manifests.
+- Add `ArkanParityRecoveryV139Test` regression suite and synchronize `VERSION` and Customer/Driver/Van apps to `1.0.139+139` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.138 - Arkan Full Data Parity & Production Certification (#4470)
 
 - Add versioned `ArkanReportRegistry`, `ArkanParityEngineService` (persistent discrepancy lifecycle `new`/`persistent`/`resolved`/`reopened`), `FOODEX-Arkan-Reconciliation.json` export + JSON schema, and approved corrective resync.
