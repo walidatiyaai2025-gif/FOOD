@@ -480,7 +480,7 @@ jobs:
           rsync -a --exclude='.git' --exclude='examples' --exclude='tests' --exclude='test' .foodex-thirdparty/tcpdf-source/ backend/app/ThirdParty/tcpdf/
           test -f backend/app/ThirdParty/tcpdf/tcpdf.php
       - name: Set up PHP for dependency runtime and Dashboard ZIP acceptance
-        if: needs.plan.outputs.version == '1.0.127' || needs.plan.outputs.version == '1.0.128' || needs.plan.outputs.version == '1.0.129' || needs.plan.outputs.version == '1.0.130' || needs.plan.outputs.version == '1.0.131' || needs.plan.outputs.version == '1.0.132' || needs.plan.outputs.version == '1.0.133' || needs.plan.outputs.version == '1.0.134' || needs.plan.outputs.version == '1.0.135' || needs.plan.outputs.version == '1.0.136' || needs.plan.outputs.version == '1.0.137' || needs.plan.outputs.version == '1.0.138' || needs.plan.outputs.version == '1.0.139' || needs.plan.outputs.version == '1.0.140' || needs.plan.outputs.version == '1.0.141' || needs.plan.outputs.version == '1.0.142'
+        if: needs.plan.outputs.version == '1.0.127' || needs.plan.outputs.version == '1.0.128' || needs.plan.outputs.version == '1.0.129' || needs.plan.outputs.version == '1.0.130' || needs.plan.outputs.version == '1.0.131' || needs.plan.outputs.version == '1.0.132' || needs.plan.outputs.version == '1.0.133' || needs.plan.outputs.version == '1.0.134' || needs.plan.outputs.version == '1.0.135' || needs.plan.outputs.version == '1.0.136' || needs.plan.outputs.version == '1.0.137' || needs.plan.outputs.version == '1.0.138' || needs.plan.outputs.version == '1.0.139' || needs.plan.outputs.version == '1.0.140' || needs.plan.outputs.version == '1.0.141' || needs.plan.outputs.version == '1.0.142' || needs.plan.outputs.version == '1.0.143'
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -639,6 +639,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci-142-upgrade.sh
+      - name: Verify 142 to 143 Dashboard upgrade from published v1.0.142 setup and v1.0.129 chain
+        if: needs.plan.outputs.version == '1.0.143'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-143-upgrade.sh
       - uses: actions/upload-artifact@v4
         with:
           name: release-dashboard-update-${{ github.sha }}
@@ -1011,13 +1017,61 @@ jobs:
                   raise SystemExit(f"Existing {version} registry SHA differs from published package")
           else:
               if registry.get("current_version") != previous:
-                  raise SystemExit(
-                      f"Registry current_version {registry.get('current_version')} "
-                      f"does not match update minimum_current_version {previous}"
-                  )
+                  # Backfill any intermediate published GitHub Releases (e.g. when a prior sync PR was pending)
+                  import subprocess
+                  cur_parts = [int(x) for x in str(registry.get("current_version", "1.0.0")).split(".")]
+                  prev_parts = [int(x) for x in str(previous).split(".")]
+                  if len(cur_parts) == 3 and len(prev_parts) == 3 and cur_parts[:2] == prev_parts[:2] and cur_parts[2] < prev_parts[2]:
+                      existing_set = {entry.get("version") for entry in registry["releases"]}
+                      for patch in range(cur_parts[2] + 1, prev_parts[2] + 1):
+                          mid_ver = f"{cur_parts[0]}.{cur_parts[1]}.{patch}"
+                          if mid_ver in existing_set:
+                              continue
+                          mid_sha = ""
+                          try:
+                              rel_json = json.loads(subprocess.check_output(
+                                  ["gh", "release", "view", f"v{mid_ver}", "--json", "assets"],
+                                  text=True,
+                              ))
+                              for a in rel_json.get("assets", []):
+                                  if a.get("name") in (f"FOODEX-Update-v{mid_ver}.zip", "FOODEX-Update.zip"):
+                                      digest = str(a.get("digest", ""))
+                                      mid_sha = digest.removeprefix("sha256:")
+                                      break
+                          except Exception:
+                              pass
+                          if not mid_sha:
+                              raise SystemExit(
+                                  f"Registry current_version {registry.get('current_version')} "
+                                  f"does not match update minimum_current_version {previous} (and v{mid_ver} asset digest unavailable)"
+                              )
+                          mid_notes = f"docs/release/UPDATE_NOTES_{mid_ver}.md"
+                          if not Path(mid_notes).is_file():
+                              mid_notes = f"UPDATE_NOTES_{mid_ver}.md"
+                          registry["releases"].append({
+                              "version": mid_ver,
+                              "state": "published",
+                              "registration": "generated-release",
+                              "release_notes": mid_notes,
+                              "dashboard_update_manifest": "Release/Updates/FOODEX-Update.json",
+                              "dashboard_update_package": package_path,
+                              "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
+                              "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
+                              "dashboard_update_sha256": mid_sha,
+                              "note": f"FOODEX {mid_ver} synchronized release backfilled from published GitHub Release v{mid_ver}.",
+                          })
+                  else:
+                      raise SystemExit(
+                          f"Registry current_version {registry.get('current_version')} "
+                          f"does not match update minimum_current_version {previous}"
+                      )
               notes=f"docs/release/UPDATE_NOTES_{version}.md"
               if not Path(notes).is_file():
-                  raise SystemExit(f"Missing release notes: {notes}")
+                  alt_notes=f"UPDATE_NOTES_{version}.md"
+                  if Path(alt_notes).is_file():
+                      notes=alt_notes
+                  else:
+                      raise SystemExit(f"Missing release notes: {notes}")
               registry["releases"].append({
                   "version": version,
                   "state": "published",
@@ -1094,4 +1148,13 @@ jobs:
             exit 1
           fi
 
-          gh pr merge "$pr_number" --squash --delete-branch
+          for merge_attempt in 1 2 3; do
+            if gh pr merge "$pr_number" --squash --delete-branch; then
+              break
+            fi
+            if [[ "$merge_attempt" == "3" ]]; then
+              echo "::error::Failed to merge release sync PR #$pr_number after 3 attempts."
+              exit 1
+            fi
+            sleep 5
+          done

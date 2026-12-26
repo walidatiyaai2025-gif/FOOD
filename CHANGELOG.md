@@ -1,3 +1,9 @@
+## 1.0.143 - Release Synchronization Recovery (#4470)
+
+- Backfill `docs/release/RELEASE_REGISTRY.json` (`1.0.139`–`1.0.142`) and `docs/release/UPDATE_NOTES_{version}.md` so `Synchronize Dashboard update through protected main` passes end-to-end.
+- Make `release-factory.yml` Dashboard update synchronization idempotent, retryable, and concurrency-safe.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.143+143` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.142 - Final Arkan Live Convergence & First Real Customer Order (#4470)
 
 - Fix `SQLSTATE[HY090]` (`[FreeTDS][SQL Server]Invalid string or buffer length` at `ArkanDirectSqlSource.php:129`) by routing `pdo_odbc_gnutls` read-only queries (`page`, `changes`, `streamSnapshot`, `inspectReadiness`) through allowlisted identifiers and typed integer/timestamp literals instead of FreeTDS `SQLBindParameter`/`SQLExecute`, and binding `PDO::PARAM_INT` on `pdo_sqlsrv`.
