@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.141",
-  "minimum_current_version": "1.0.140",
-  "source_base": "ddb1fb193d2af111680232bb069cd6acc934fbdc",
-  "source_commit": "d0874456a9ac9d576f53b7c4fe21a32796983481",
-  "sha256": "a45261ab68afb43ef18ac32a0479cadf18913d79c13ebfd429e8eea7a7934fd5",
+  "target_version": "1.0.142",
+  "minimum_current_version": "1.0.141",
+  "source_base": "d0874456a9ac9d576f53b7c4fe21a32796983481",
+  "source_commit": "d6785cc8aac8d111d212df8d806ea25e0ea6dea4",
+  "sha256": "f19ecb7a13d1b0a6a32ef9e016b4257a85a12d2e71c7a8351753d0196a795aad",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -254,13 +254,13 @@
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Fix `ArkanSyncCoordinator::run()` and `ArkanScheduledSyncJob::handle()` so preflight/probe failures record structured `arkan_sync_runs` rows (`last_run_id` populated, `correlation_id`, `stage`, `sqlstate`, `PHP_SAPI`, localized remediation) instead of failing with `last_run_id = NULL` and generic `sync_failed`/`unknown`. Fix `Call to a member function first() on array` in `arkan-reconciliation.blade.php` using `collect($rows)->first()`. Add permanent **Diagnostic Center** (`/admin/settings/arkan/diagnostics`) with 13 tabs, 8 KPI cards, async `Run Full Diagnostics`, per-domain read-only tests, allowlisted **Repair Center**, and downloadable `FOODEX-System-Diagnostics-v1.0.141.json`. Separate `scanned_rows` from `processed` candidates in `ArkanArabicRepairService::processNextBatch()`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.141+141` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Fix `SQLSTATE[HY090]` (`[FreeTDS][SQL Server]Invalid string or buffer length` at `ArkanDirectSqlSource.php:129`) by routing `pdo_odbc_gnutls` read-only queries (`page`, `changes`, `streamSnapshot`, `inspectReadiness`) through allowlisted identifiers and typed integer/timestamp literals instead of FreeTDS `SQLBindParameter`/`SQLExecute`, and binding `PDO::PARAM_INT` on `pdo_sqlsrv`. Scope driver strategy cache by `PHP_SAPI` (`cli` vs `web`) and classify `HY090` as non-retryable `driver_query_compatibility`. Add `foodex:arkan-cli-runtime-probe`, **Test Actual CLI Synchronization Runtime** button, **Production Go-Live Center** tab (`G01`–`G20` gates), and `FOODEX-Production-GoLive-v1.0.142.json` export. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.142+142` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.141",
-    "minimum_current_version": "1.0.140",
-    "source_commit": "d0874456a9ac9d576f53b7c4fe21a32796983481",
-    "sha256": "a45261ab68afb43ef18ac32a0479cadf18913d79c13ebfd429e8eea7a7934fd5",
+    "target_version": "1.0.142",
+    "minimum_current_version": "1.0.141",
+    "source_commit": "d6785cc8aac8d111d212df8d806ea25e0ea6dea4",
+    "sha256": "f19ecb7a13d1b0a6a32ef9e016b4257a85a12d2e71c7a8351753d0196a795aad",
     "contains_migrations": true,
-    "release_notes": "Fix `ArkanSyncCoordinator::run()` and `ArkanScheduledSyncJob::handle()` so preflight/probe failures record structured `arkan_sync_runs` rows (`last_run_id` populated, `correlation_id`, `stage`, `sqlstate`, `PHP_SAPI`, localized remediation) instead of failing with `last_run_id = NULL` and generic `sync_failed`/`unknown`. Fix `Call to a member function first() on array` in `arkan-reconciliation.blade.php` using `collect($rows)->first()`. Add permanent **Diagnostic Center** (`/admin/settings/arkan/diagnostics`) with 13 tabs, 8 KPI cards, async `Run Full Diagnostics`, per-domain read-only tests, allowlisted **Repair Center**, and downloadable `FOODEX-System-Diagnostics-v1.0.141.json`. Separate `scanned_rows` from `processed` candidates in `ArkanArabicRepairService::processNextBatch()`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.141+141` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Fix `SQLSTATE[HY090]` (`[FreeTDS][SQL Server]Invalid string or buffer length` at `ArkanDirectSqlSource.php:129`) by routing `pdo_odbc_gnutls` read-only queries (`page`, `changes`, `streamSnapshot`, `inspectReadiness`) through allowlisted identifiers and typed integer/timestamp literals instead of FreeTDS `SQLBindParameter`/`SQLExecute`, and binding `PDO::PARAM_INT` on `pdo_sqlsrv`. Scope driver strategy cache by `PHP_SAPI` (`cli` vs `web`) and classify `HY090` as non-retryable `driver_query_compatibility`. Add `foodex:arkan-cli-runtime-probe`, **Test Actual CLI Synchronization Runtime** button, **Production Go-Live Center** tab (`G01`–`G20` gates), and `FOODEX-Production-GoLive-v1.0.142.json` export. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.142+142` with `deps-1.0.129` runtime carry-forward."
   }
 }
