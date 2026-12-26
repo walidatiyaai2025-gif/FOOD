@@ -348,7 +348,9 @@ function runValidate(root) {
     // release/*-update branches intentionally carry the last generated Dashboard
     // package at this point. The exact candidate package is generated and SHA-
     // validated only after the candidate lands on the canonical release branch.
-    deferDashboardArtifactValidation: isDashboardUpdateCandidate,
+    deferDashboardArtifactValidation:
+      isDashboardUpdateCandidate
+      || isVerifiedPublished139To143Catchup(baseRegistry, registry),
   });
 
   if (baseRef) assertAppendOnly(baseRegistry, registry);
