@@ -637,7 +637,7 @@
       "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
       "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
       "dashboard_update_sha256": "eb8d2300d9c97ad7f8b163276d918fe51441dd5a12cc42d0b71373c6cb54663a",
-      "note": "Registry recovery from published GitHub release v1.0.144; manifest and published asset digest verified; source 221bfca3d467a8ead21d328ee543e8a95dc0b0aa"
+      "note": "FOODEX 1.0.144 synchronized release automatically registered by Release Factory from source 221bfca3d467a8ead21d328ee543e8a95dc0b0aa. Dashboard update is directly deployable over 1.0.143; Customer 1.0.144+144 is frozen/carried forward; Driver/Van are synchronized at 1.0.144+144."
     }
   ]
 }
