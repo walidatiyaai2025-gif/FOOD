@@ -178,6 +178,37 @@ function isVerifiedPublished128To130Catchup(base, head) {
   });
 }
 
+// One-time registry recovery for the already published 1.0.139-1.0.143 releases.
+const RECOVERY_139_143 = Object.freeze([
+  ['1.0.139', 'fba2854d4dfeb69ef881b27f387537c3a527775c6525b09fc3c318a6edfda1f5', 'ea59b893dcb1dc2fb95af4b370280bf73b240577'],
+  ['1.0.140', 'b92d486f86d01a0b83bab4003827abbda2f0f92084a117370a64f9fc221ce62b', 'ddb1fb193d2af111680232bb069cd6acc934fbdc'],
+  ['1.0.141', 'a45261ab68afb43ef18ac32a0479cadf18913d79c13ebfd429e8eea7a7934fd5', 'd0874456a9ac9d576f53b7c4fe21a32796983481'],
+  ['1.0.142', 'f19ecb7a13d1b0a6a32ef9e016b4257a85a12d2e71c7a8351753d0196a795aad', 'd6785cc8aac8d111d212df8d806ea25e0ea6dea4'],
+  ['1.0.143', '317c96892e5f120c44728e4a7c1fb6305c137efe473046d1eff282cea60739cc', 'a80556368dc08ad84fa24bd37035bef91bdf00af'],
+]);
+
+function isVerifiedPublished139To143Catchup(base, head) {
+  if (base?.current_version !== '1.0.138'
+      || head?.current_version !== '1.0.143'
+      || head.releases.length !== base.releases.length + RECOVERY_139_143.length) {
+    return false;
+  }
+  return RECOVERY_139_143.every(([version, digest, commit], offset) => {
+    const entry = head.releases[base.releases.length + offset];
+    return entry?.version === version
+      && entry.state === 'published'
+      && entry.registration === 'generated-release'
+      && entry.dashboard_update_sha256 === digest
+      && entry.note === 'Registry recovery from published GitHub release v' + version
+        + '; manifest and published asset digest verified; source ' + commit
+      && entry.release_notes === 'docs/release/UPDATE_NOTES_' + version + '.md'
+      && entry.dashboard_update_manifest === 'Release/Updates/FOODEX-Update.json'
+      && entry.dashboard_update_package === 'Release/Updates/FOODEX-Update.zip'
+      && entry.dashboard_update_checksum === 'Release/Updates/FOODEX-Update.sha256.txt'
+      && entry.dashboard_update_file_list === 'Release/Updates/FOODEX-Update.files.txt';
+  });
+}
+
 function assertAppendOnly(base, head) {
   if (!base) return;
   if (!Array.isArray(base.releases) || !Array.isArray(head.releases)) {
@@ -201,7 +232,8 @@ function assertAppendOnly(base, head) {
   }
 
   if (head.releases.length !== base.releases.length + 1
-      && !isVerifiedPublished128To130Catchup(base, head)) {
+      && !isVerifiedPublished128To130Catchup(base, head)
+      && !isVerifiedPublished139To143Catchup(base, head)) {
     fail('A release PR must append exactly one new version.');
   }
   if (compareVersions(head.current_version, base.current_version) <= 0) {
@@ -248,7 +280,8 @@ function validationVersionForCandidate(repoVersion, registry, baseRegistry, root
   }
 
   if (compareVersions(repoVersion, registry.current_version) > 0
-      && isVerifiedPublished128To130Catchup(baseRegistry, registry)) {
+      && (isVerifiedPublished128To130Catchup(baseRegistry, registry)
+          || isVerifiedPublished139To143Catchup(baseRegistry, registry))) {
     return registry.current_version;
   }
 
@@ -315,7 +348,9 @@ function runValidate(root) {
     // release/*-update branches intentionally carry the last generated Dashboard
     // package at this point. The exact candidate package is generated and SHA-
     // validated only after the candidate lands on the canonical release branch.
-    deferDashboardArtifactValidation: isDashboardUpdateCandidate,
+    deferDashboardArtifactValidation:
+      isDashboardUpdateCandidate
+      || isVerifiedPublished139To143Catchup(baseRegistry, registry),
   });
 
   if (baseRef) assertAppendOnly(baseRegistry, registry);

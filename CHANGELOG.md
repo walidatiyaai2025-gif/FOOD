@@ -1,3 +1,8 @@
+## 1.0.144 - Verified Release Registry Catch-up & Synchronized Delivery (#4470)
+
+- Recover `docs/release/RELEASE_REGISTRY.json` through `1.0.143` via verified `RECOVERY_139_143` digests and source commits in `.github/scripts/release-registry.js`.
+- Promote synchronized release `1.0.144+144` with `deps-1.0.129` runtime carry-forward and verified `1.0.143 → 1.0.144` upgrade gate.
+
 ## 1.0.143 - Release Synchronization Recovery (#4470)
 
 - Backfill `docs/release/RELEASE_REGISTRY.json` (`1.0.139`–`1.0.142`) and `docs/release/UPDATE_NOTES_{version}.md` so `Synchronize Dashboard update through protected main` passes end-to-end.
