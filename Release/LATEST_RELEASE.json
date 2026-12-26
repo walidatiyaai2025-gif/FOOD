@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "version": "1.0.143",
-  "build_number": 143,
-  "source_commit": "a80556368dc08ad84fa24bd37035bef91bdf00af",
+  "version": "1.0.144",
+  "build_number": 144,
+  "source_commit": "221bfca3d467a8ead21d328ee543e8a95dc0b0aa",
   "dashboard_update": {
     "directory": "Updates",
     "package": "FOODEX-Update.zip",
@@ -11,34 +11,34 @@
   "android_apps": [
     {
       "app": "customer",
-      "version": "1.0.143",
-      "build_number": 143,
-      "file": "FOODEX-Customer-1.0.143.apk",
+      "version": "1.0.144",
+      "build_number": 144,
+      "file": "FOODEX-Customer-1.0.144.apk",
       "latest_alias": "FOODEX-Customer.apk",
       "bytes": 83231590,
-      "sha256": "557513deeb77041120ee8de4b1f8e21818067fc35a8f8da5a8c1bb6175f60e53",
-      "release_version": "1.0.143",
+      "sha256": "e196c5a49838c05c4a5530d80127d0a7923d11fde9ab51c9f2890342110f3f0f",
+      "release_version": "1.0.144",
       "lineage_mode": "synchronized",
-      "source_commit": "a80556368dc08ad84fa24bd37035bef91bdf00af",
-      "tree_sha": "13e0521ed3962b6b092e6768b2035612a13016ee"
+      "source_commit": "221bfca3d467a8ead21d328ee543e8a95dc0b0aa",
+      "tree_sha": "4133194048cc2da511f652cae59aa1593d425592"
     },
     {
       "app": "driver",
-      "version": "1.0.143",
-      "build_number": 143,
-      "file": "FOODEX-Driver-1.0.143.apk",
+      "version": "1.0.144",
+      "build_number": 144,
+      "file": "FOODEX-Driver-1.0.144.apk",
       "latest_alias": "FOODEX-Driver.apk",
       "bytes": 59172219,
-      "sha256": "9c15e0a3f44083d1addb751cfe39114e16bd1200ad750cbad36480cb0f8450ed"
+      "sha256": "ef31e56916ce3d35d23ce0eacb8b57ea9105cde1486074d4b85a1183223db06a"
     },
     {
       "app": "van",
-      "version": "1.0.143",
-      "build_number": 143,
-      "file": "FOODEX-Van-1.0.143.apk",
+      "version": "1.0.144",
+      "build_number": 144,
+      "file": "FOODEX-Van-1.0.144.apk",
       "latest_alias": "FOODEX-Van.apk",
       "bytes": 58948898,
-      "sha256": "393415f76324cdb878fd6cf70e7252f2a793bb35e78afdbd99b9341463b7e2a6"
+      "sha256": "677e8cd08dfac8c3af2404ec1ad94333524a4f5fc254f606536ef822f2683be6"
     }
   ]
 }

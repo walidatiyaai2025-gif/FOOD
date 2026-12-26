@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.143",
-  "minimum_current_version": "1.0.142",
-  "source_base": "d6785cc8aac8d111d212df8d806ea25e0ea6dea4",
-  "source_commit": "a80556368dc08ad84fa24bd37035bef91bdf00af",
-  "sha256": "317c96892e5f120c44728e4a7c1fb6305c137efe473046d1eff282cea60739cc",
+  "target_version": "1.0.144",
+  "minimum_current_version": "1.0.143",
+  "source_base": "a80556368dc08ad84fa24bd37035bef91bdf00af",
+  "source_commit": "221bfca3d467a8ead21d328ee543e8a95dc0b0aa",
+  "sha256": "eb8d2300d9c97ad7f8b163276d918fe51441dd5a12cc42d0b71373c6cb54663a",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -254,13 +254,13 @@
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Backfill `docs/release/RELEASE_REGISTRY.json` (`1.0.139`–`1.0.142`) and `docs/release/UPDATE_NOTES_{version}.md` so `Synchronize Dashboard update through protected main` passes end-to-end. Make `release-factory.yml` Dashboard update synchronization idempotent, retryable, and concurrency-safe. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.143+143` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Recover `docs/release/RELEASE_REGISTRY.json` through `1.0.143` via verified `RECOVERY_139_143` digests and source commits in `.github/scripts/release-registry.js`. Promote synchronized release `1.0.144+144` with `deps-1.0.129` runtime carry-forward and verified `1.0.143 → 1.0.144` upgrade gate.",
   "dashboard_fields": {
-    "target_version": "1.0.143",
-    "minimum_current_version": "1.0.142",
-    "source_commit": "a80556368dc08ad84fa24bd37035bef91bdf00af",
-    "sha256": "317c96892e5f120c44728e4a7c1fb6305c137efe473046d1eff282cea60739cc",
+    "target_version": "1.0.144",
+    "minimum_current_version": "1.0.143",
+    "source_commit": "221bfca3d467a8ead21d328ee543e8a95dc0b0aa",
+    "sha256": "eb8d2300d9c97ad7f8b163276d918fe51441dd5a12cc42d0b71373c6cb54663a",
     "contains_migrations": true,
-    "release_notes": "Backfill `docs/release/RELEASE_REGISTRY.json` (`1.0.139`–`1.0.142`) and `docs/release/UPDATE_NOTES_{version}.md` so `Synchronize Dashboard update through protected main` passes end-to-end. Make `release-factory.yml` Dashboard update synchronization idempotent, retryable, and concurrency-safe. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.143+143` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Recover `docs/release/RELEASE_REGISTRY.json` through `1.0.143` via verified `RECOVERY_139_143` digests and source commits in `.github/scripts/release-registry.js`. Promote synchronized release `1.0.144+144` with `deps-1.0.129` runtime carry-forward and verified `1.0.143 → 1.0.144` upgrade gate."
   }
 }
