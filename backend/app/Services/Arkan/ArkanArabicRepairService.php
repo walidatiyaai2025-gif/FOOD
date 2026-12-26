@@ -294,6 +294,7 @@ final class ArkanArabicRepairService
             'cursor_id' => 0,
             'batch_number' => 0,
             'total_candidates' => (int) $scan['total_corrupted'],
+            'scanned_rows' => 0,
             'processed' => 0,
             'repaired' => 0,
             'unresolved' => 0,
@@ -357,6 +358,7 @@ final class ArkanArabicRepairService
 
                 foreach ($rows as $row) {
                     $handled++;
+                    $run['scanned_rows'] = (int) ($run['scanned_rows'] ?? 0) + 1;
                     $run['cursor_domain'] = $domain;
                     $run['cursor_id'] = (int) $row->id;
                     $currentVal = (string) ($row->{$col} ?? '');

@@ -53,6 +53,7 @@ final class ArkanScheduledSyncJob implements ShouldQueue
         $status = 'completed';
         $errorCode = null;
         $runId = null;
+        $retryable = true;
 
         try {
             $resumeAfter = 0;
@@ -75,23 +76,41 @@ final class ArkanScheduledSyncJob implements ShouldQueue
             $runId = $result['run_id'] ?? null;
         } catch (Throwable $exception) {
             $status = 'failed';
-            $errorCode = 'sync_failed';
-            // Never record connector SQL credentials, URLs, or raw exceptions.
+            $latestRun = DB::table('arkan_sync_runs')
+                ->where('schedule_id', $this->scheduleId)
+                ->orderByDesc('created_at')
+                ->first(['id', 'error_code', 'summary']);
+            $runId = $latestRun?->id;
+            $classified = ArkanConnectionFailureClassifier::classify($exception->getMessage());
+            $summary = $latestRun !== null ? json_decode((string) ($latestRun->summary ?? '{}'), true) : null;
+            $failure = is_array($summary) ? ($summary['failure'] ?? null) : null;
+            $errorCode = (string) ($latestRun?->error_code ?: ($classified['category'] ?: 'sync_failed'));
+            $retryable = is_array($failure) && array_key_exists('retryable', $failure)
+                ? (bool) $failure['retryable']
+                : (bool) $classified['retryable'];
+
             Log::warning('Arkan scheduled synchronization halted.', [
                 'schedule_id' => $this->scheduleId,
+                'run_id' => $runId,
+                'error_code' => $errorCode,
+                'stage' => is_array($failure) ? ($failure['stage'] ?? 'unknown') : 'preflight',
+                'correlation_id' => is_array($failure) ? ($failure['correlation_id'] ?? null) : null,
                 'exception_type' => $exception::class,
+                'sapi' => PHP_SAPI,
             ]);
         } finally {
+            $nextDue = $status === 'completed'
+                ? ArkanSyncScheduleService::nextDueAt(
+                    $schedule->first_run_at, (int) $schedule->interval_minutes,
+                )
+                : ($retryable ? now()->addMinutes(max(5, (int) $schedule->interval_minutes)) : now()->addMinutes(30));
+
             DB::table('arkan_sync_schedules')
                 ->where('id', $this->scheduleId)->where('dispatch_token', $this->token)
                 ->update([
                     'last_status' => $status, 'last_error_code' => $errorCode,
                     'last_run_id' => $runId, 'last_finished_at' => now(),
-                    'next_due_at' => $status === 'completed'
-                        ? ArkanSyncScheduleService::nextDueAt(
-                            $schedule->first_run_at, (int) $schedule->interval_minutes,
-                        )
-                        : now()->addMinutes(max(5, (int) $schedule->interval_minutes)),
+                    'next_due_at' => $nextDue,
                     'updated_at' => now(),
                 ]);
         }

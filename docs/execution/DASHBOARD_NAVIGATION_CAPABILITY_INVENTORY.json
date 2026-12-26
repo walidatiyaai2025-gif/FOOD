@@ -2107,6 +2107,12 @@
         "admin.arkan-integration.reconciliation-snapshot",
         "admin.arkan-integration.reconcile-status",
         "admin.arkan-integration.corrective-resync-status",
+        "admin.arkan-diagnostics.index",
+        "admin.arkan-diagnostics.run",
+        "admin.arkan-diagnostics.status",
+        "admin.arkan-diagnostics.repair",
+        "admin.arkan-diagnostics.domain-test",
+        "admin.arkan-diagnostics.export",
         "admin.arkan-integration.arabic-repair.status",
         "admin.arkan-integration.arabic-repair.report",
         "admin.arkan-integration.parity-diagnostic-json"
