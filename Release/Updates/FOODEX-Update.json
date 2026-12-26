@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.140",
-  "minimum_current_version": "1.0.139",
-  "source_base": "ea59b893dcb1dc2fb95af4b370280bf73b240577",
-  "source_commit": "ddb1fb193d2af111680232bb069cd6acc934fbdc",
-  "sha256": "b92d486f86d01a0b83bab4003827abbda2f0f92084a117370a64f9fc221ce62b",
+  "target_version": "1.0.141",
+  "minimum_current_version": "1.0.140",
+  "source_base": "ddb1fb193d2af111680232bb069cd6acc934fbdc",
+  "source_commit": "d0874456a9ac9d576f53b7c4fe21a32796983481",
+  "sha256": "a45261ab68afb43ef18ac32a0479cadf18913d79c13ebfd429e8eea7a7934fd5",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -247,20 +247,20 @@
     "backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php"
   ],
   "delta": {
-    "file_count": 2099,
-    "source_file_count": 1981,
+    "file_count": 2102,
+    "source_file_count": 1984,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Lock Arkan as Master Data Authority for B2B wholesale prices (`ArkanPriceAuthority`, `ArkanAdditiveMaterializer`) and physical stock (`ArkanStockAuthority`, `ArkanCurrentStockSync`), removing stale native inventory caps and `config('arkan.allow_runtime_authority')` guard bypasses. Update `ArkanParityEngineService::executeApprovedResync()` to synchronize `store_products.price` and `inventories.quantity` from validated Arkan observations (`arkan_price_observations`, `arkan_current_stock_preview`) after creating a backup snapshot. Classify zero-stock unmapped observations (`quantity == 0`) as `zero_equivalent` in `ArkanReconciliationService::compareStock()` without fabricating inventory rows, and add `allowInactiveAccount: true` in `B2bAccountLedgerService::summary()` for reconciliation accuracy. Add `ARKAN_SINGLE_SOURCE_OF_TRUTH.md`, `Sync Prices` / `Sync Stock` / `Master Data Authority: ARKAN` Control Center indicators, and `ArkanSingleSourceOfTruthV140Test`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.140+140` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Fix `ArkanSyncCoordinator::run()` and `ArkanScheduledSyncJob::handle()` so preflight/probe failures record structured `arkan_sync_runs` rows (`last_run_id` populated, `correlation_id`, `stage`, `sqlstate`, `PHP_SAPI`, localized remediation) instead of failing with `last_run_id = NULL` and generic `sync_failed`/`unknown`. Fix `Call to a member function first() on array` in `arkan-reconciliation.blade.php` using `collect($rows)->first()`. Add permanent **Diagnostic Center** (`/admin/settings/arkan/diagnostics`) with 13 tabs, 8 KPI cards, async `Run Full Diagnostics`, per-domain read-only tests, allowlisted **Repair Center**, and downloadable `FOODEX-System-Diagnostics-v1.0.141.json`. Separate `scanned_rows` from `processed` candidates in `ArkanArabicRepairService::processNextBatch()`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.141+141` with `deps-1.0.129` runtime carry-forward.",
   "dashboard_fields": {
-    "target_version": "1.0.140",
-    "minimum_current_version": "1.0.139",
-    "source_commit": "ddb1fb193d2af111680232bb069cd6acc934fbdc",
-    "sha256": "b92d486f86d01a0b83bab4003827abbda2f0f92084a117370a64f9fc221ce62b",
+    "target_version": "1.0.141",
+    "minimum_current_version": "1.0.140",
+    "source_commit": "d0874456a9ac9d576f53b7c4fe21a32796983481",
+    "sha256": "a45261ab68afb43ef18ac32a0479cadf18913d79c13ebfd429e8eea7a7934fd5",
     "contains_migrations": true,
-    "release_notes": "Lock Arkan as Master Data Authority for B2B wholesale prices (`ArkanPriceAuthority`, `ArkanAdditiveMaterializer`) and physical stock (`ArkanStockAuthority`, `ArkanCurrentStockSync`), removing stale native inventory caps and `config('arkan.allow_runtime_authority')` guard bypasses. Update `ArkanParityEngineService::executeApprovedResync()` to synchronize `store_products.price` and `inventories.quantity` from validated Arkan observations (`arkan_price_observations`, `arkan_current_stock_preview`) after creating a backup snapshot. Classify zero-stock unmapped observations (`quantity == 0`) as `zero_equivalent` in `ArkanReconciliationService::compareStock()` without fabricating inventory rows, and add `allowInactiveAccount: true` in `B2bAccountLedgerService::summary()` for reconciliation accuracy. Add `ARKAN_SINGLE_SOURCE_OF_TRUTH.md`, `Sync Prices` / `Sync Stock` / `Master Data Authority: ARKAN` Control Center indicators, and `ArkanSingleSourceOfTruthV140Test`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.140+140` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Fix `ArkanSyncCoordinator::run()` and `ArkanScheduledSyncJob::handle()` so preflight/probe failures record structured `arkan_sync_runs` rows (`last_run_id` populated, `correlation_id`, `stage`, `sqlstate`, `PHP_SAPI`, localized remediation) instead of failing with `last_run_id = NULL` and generic `sync_failed`/`unknown`. Fix `Call to a member function first() on array` in `arkan-reconciliation.blade.php` using `collect($rows)->first()`. Add permanent **Diagnostic Center** (`/admin/settings/arkan/diagnostics`) with 13 tabs, 8 KPI cards, async `Run Full Diagnostics`, per-domain read-only tests, allowlisted **Repair Center**, and downloadable `FOODEX-System-Diagnostics-v1.0.141.json`. Separate `scanned_rows` from `processed` candidates in `ArkanArabicRepairService::processNextBatch()`. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.141+141` with `deps-1.0.129` runtime carry-forward."
   }
 }

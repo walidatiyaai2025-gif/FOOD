@@ -1,7 +1,7 @@
-# FOODEX 1.0.140 — Arkan Single Source of Truth — Release Notes
+# FOODEX 1.0.141 — Arkan Production Recovery, Autonomous Diagnostics & Synchronization Reliability — Release Notes
 
 ## Production release
-- Dashboard/backend: `1.0.140`; Customer, Driver and Van apps: `1.0.140+140`.
-- Enforces **ARKAN = Master Data Authority** for linked B2B wholesale prices and physical stock (`ArkanPriceAuthority`, `ArkanStockAuthority`, `ArkanAdditiveMaterializer`, `ArkanManagedProductGuard`).
-- Extends `ArkanParityEngineService::executeApprovedResync()` to apply validated Arkan prices and stock snapshots to `store_products` and `inventories` after backup creation.
-- Classifies zero-stock unmapped observations as `zero_equivalent` and resolves inactive B2B account ledger summaries during reconciliation without `ModelNotFoundException`.
+- Dashboard/backend: `1.0.141`; Customer, Driver and Van apps: `1.0.141+141`.
+- Fixes `ArkanSyncCoordinator::run()` and `ArkanScheduledSyncJob` so preflight and probe failures always persist `last_run_id`, structured failure category, SQLSTATE, stage, and remediation.
+- Fixes `Call to a member function first() on array` in `arkan-reconciliation.blade.php`.
+- Adds permanent **Diagnostic Center** (`/admin/settings/arkan/diagnostics`) with 13 tabs, 8 KPI cards, async Full System Diagnostics, safe allowlisted Repair Center, and `FOODEX-System-Diagnostics-v1.0.141.json` export.
