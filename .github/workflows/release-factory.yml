@@ -45,12 +45,15 @@ jobs:
       base_ref: ${{ steps.plan.outputs.base_ref }}
       previous_version: ${{ steps.plan.outputs.previous_version }}
       dashboard_only: ${{ steps.plan.outputs.dashboard_only }}
+      has_release_app: ${{ steps.auth_preflight.outputs.has_release_app }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Preflight Release Sync authentication
+      - id: auth_preflight
+        name: Preflight Release Sync authentication
         if: ${{ github.event_name == 'push' || inputs.publish }}
+        shell: bash
         env:
           HAS_APP_ID: ${{ secrets.RELEASE_SYNC_APP_ID != '' }}
           HAS_APP_KEY: ${{ secrets.RELEASE_SYNC_APP_PRIVATE_KEY != '' }}
@@ -58,8 +61,10 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$HAS_APP_ID" == "true" && "$HAS_APP_KEY" == "true" ]]; then
+            echo "has_release_app=true" >> "$GITHUB_OUTPUT"
             echo "Least-privilege Release Sync GitHub App secrets are configured."
           else
+            echo "has_release_app=false" >> "$GITHUB_OUTPUT"
             perms="$(gh api "repos/$GITHUB_REPOSITORY/actions/permissions/workflow" --jq '.can_approve_pull_request_reviews // false' 2>/dev/null || echo false)"
             echo "::warning::RELEASE_SYNC_APP_ID / RELEASE_SYNC_APP_PRIVATE_KEY not configured (actions can_approve_pull_request_reviews=$perms). Release will publish and push the sync branch, and fall back to manual PR creation if GitHub Actions PR creation is blocked."
           fi
@@ -990,7 +995,7 @@ jobs:
 
       - id: release_app_token
         name: Mint least-privilege Release Sync App token
-        if: ${{ (github.event_name == 'push' || inputs.publish) && secrets.RELEASE_SYNC_APP_ID != '' && secrets.RELEASE_SYNC_APP_PRIVATE_KEY != '' }}
+        if: ${{ (github.event_name == 'push' || inputs.publish) && needs.plan.outputs.has_release_app == 'true' }}
         uses: actions/create-github-app-token@v1
         with:
           app-id: ${{ secrets.RELEASE_SYNC_APP_ID }}
