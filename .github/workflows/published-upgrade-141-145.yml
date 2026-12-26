@@ -1,0 +1,196 @@
+name: Published Dashboard upgrade acceptance 141 to 145
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/published-upgrade-141-145.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  published-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: foodex_ci_only
+          MYSQL_DATABASE: foodex_upgrade_127
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfoodex_ci_only"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_mysql, mysqli, zip, gd, openssl
+          coverage: none
+      - name: Verify published assets and execute installed UpdateManager
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          repo="${GITHUB_REPOSITORY:?}"
+          workspace="$(mktemp -d)"
+          trap 'rm -rf "$workspace"' EXIT
+          verify_asset() {
+            local version="$1" kind="$2" dir="$workspace/assets-$1"
+            mkdir -p "$dir"
+            local name="FOODEX-$kind-v$version.zip" sum="FOODEX-$kind-v$version.sha256.txt"
+            gh release download "v$version" --repo "$repo" --dir "$dir" --pattern "$name" --pattern "$sum" --clobber
+            gh api "repos/$repo/releases/tags/v$version" > "$dir/release.json"
+            python3 - "$dir" "$version" "$name" "$sum" <<'PY'
+          import hashlib,json,pathlib,sys
+          d=pathlib.Path(sys.argv[1]); version,name,sums=sys.argv[2:]
+          r=json.loads((d/"release.json").read_text())
+          assert r["tag_name"]=="v"+version and not r["draft"] and not r["prerelease"]
+          assert r["author"]["login"]=="github-actions[bot]"
+          h=hashlib.sha256((d/name).read_bytes()).hexdigest()
+          assert any(l.split()[0].lower()==h and l.split()[-1].lstrip("*")==name for l in (d/sums).read_text().splitlines() if l.strip())
+          asset=next(a for a in r["assets"] if a["name"]==name)
+          assert not asset.get("digest") or asset["digest"]=="sha256:"+h
+          PY
+            gh attestation verify "$dir/$name" --repo "$repo" --signer-workflow "$repo/.github/workflows/release-factory.yml" --deny-self-hosted-runners
+          }
+          extract_setup() {
+            local version="$1" dest="$2"
+            python3 - "$workspace/assets-$version/FOODEX-Setup-v$version.zip" "$dest" "$version" <<'PY'
+          import pathlib,stat,sys,zipfile
+          p,d,v=pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2]).resolve(),sys.argv[3]
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              seen=set()
+              for i in z.infolist():
+                  n=i.filename; pp=pathlib.PurePosixPath(n)
+                  assert n and "\\" not in n and not n.startswith("/") and ".." not in pp.parts
+                  assert stat.S_IFMT(i.external_attr>>16)!=stat.S_IFLNK and n not in seen
+                  assert (d/n).resolve().is_relative_to(d)
+                  seen.add(n)
+              z.extractall(d)
+          roots={p.parent.parent for p in d.rglob("backend/artisan")}
+          assert len(roots)==1,roots
+          root=roots.pop(); assert (root/"VERSION").read_text().strip()==v
+          assert (root/"backend/vendor/autoload.php").is_file()
+          print(root)
+          PY
+          }
+          initialize() {
+            local version="$1"
+            mkdir -p storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+            cat > .env <<'ENV'
+          APP_NAME=FOODEX
+          APP_ENV=testing
+          APP_DEBUG=false
+          APP_KEY=
+          APP_URL=http://localhost
+          LOG_CHANNEL=stderr
+          DB_CONNECTION=mysql
+          DB_HOST=127.0.0.1
+          DB_PORT=3306
+          DB_DATABASE=foodex_upgrade_127
+          DB_USERNAME=root
+          DB_PASSWORD=foodex_ci_only
+          CACHE_STORE=array
+          SESSION_DRIVER=file
+          QUEUE_CONNECTION=sync
+          ARKAN_REAL_SOURCE_TRIALS_APPROVED=false
+          ARKAN_RUNTIME_AUTHORITY_APPROVED=false
+          ARKAN_SCHEDULED_APPLY_APPROVED=false
+          ARKAN_OPERATIONAL_READS_APPROVED=false
+          ENV
+            php artisan key:generate --force
+            php artisan migrate:fresh --force --no-interaction
+            php artisan db:seed --class='Database\Seeders\CoreReferenceSeeder' --force --no-interaction
+            FOODEX_CI_VERSION="$version" php <<'PHP'
+          <?php
+          require is_file('bootstrap/foodex-autoload.php') ? 'bootstrap/foodex-autoload.php' : 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          use Illuminate\Support\Facades\DB;
+          $type = DB::table('store_types')->where('code','B2C')->value('id');
+          $store = DB::table('stores')->insertGetId(['store_type_id'=>$type,'code'=>'UPGRADE-145','name'=>'CI preserved store','created_at'=>now(),'updated_at'=>now()]);
+          $customer = DB::table('customers')->insertGetId(['name'=>'CI preserved customer','type'=>'b2c','created_at'=>now(),'updated_at'=>now()]);
+          DB::table('orders')->insert(['store_id'=>$store,'customer_id'=>$customer,'order_number'=>'KEEP-141-145','channel'=>'b2c','status'=>'pending','created_at'=>now(),'updated_at'=>now()]);
+          \App\Models\SystemVersion::query()->updateOrCreate(['version'=>getenv('FOODEX_CI_VERSION')],['installed_at'=>now(),'package_hash'=>str_repeat('0',64)]);
+          file_put_contents(storage_path('app/upgrade-145-marker.txt'),'KEEP_UPLOAD');
+          PHP
+          }
+          run_update() {
+            FOODEX_ZIP="$1" FOODEX_SHA="$2" FOODEX_FROM="$3" FOODEX_TO="$4" php <<'PHP'
+          <?php
+          require is_file('bootstrap/foodex-autoload.php') ? 'bootstrap/foodex-autoload.php' : 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $path=storage_path('app/private/updates/incoming/ci-'.bin2hex(random_bytes(6)).'.zip');
+          @mkdir(dirname($path),0750,true);
+          copy(getenv('FOODEX_ZIP'),$path);
+          try {
+              $m=new \App\Domain\Updater\UpdatePackageManifest(getenv('FOODEX_TO'),getenv('FOODEX_FROM'),getenv('FOODEX_SHA'),'CI exact release upgrade',true);
+              $history=app(\App\Domain\Updater\UpdateManager::class)->execute($m,getenv('FOODEX_FROM'),$path,null);
+              echo 'UPDATE_STATUS=',$history->status,PHP_EOL;
+              exit($history->status==='success'?0:2);
+          } catch (Throwable $e) {
+              echo 'UPDATE_STATUS=failed ',$e->getMessage(),PHP_EOL;
+              exit(3);
+          } finally { @unlink($path); }
+          PHP
+          }
+          vendor_fingerprint() { find vendor -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1; }
+          assert_data() {
+            php <<'PHP'
+          <?php
+          require 'bootstrap/foodex-autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          use Illuminate\Support\Facades\DB;
+          if(!DB::table('orders')->where('order_number','KEEP-141-145')->exists() ||
+             !DB::table('customers')->where('name','CI preserved customer')->exists()) throw new RuntimeException('Data not preserved');
+          if(app(\App\Services\Arkan\ArkanIntegrationSettings::class)->snapshot()['enabled']) throw new RuntimeException('Arkan unexpectedly enabled');
+          PHP
+          }
+          verify_asset 1.0.141 Setup
+          verify_asset 1.0.145 Update
+          package="$workspace/assets-1.0.145/FOODEX-Update-v1.0.145.zip"
+          sha="$(sha256sum "$package" | cut -d' ' -f1)"
+          test "$sha" = 9ad0df6b3c5b8cbbddae1fddec491641d363decbabc897b8a850fa6f5469a8c6
+          root="$(extract_setup 1.0.141 "$workspace/install-141")"
+          cd "$root/backend"
+          initialize 1.0.141
+          before_vendor="$(vendor_fingerprint)"
+          before_env="$(sha256sum .env|cut -d' ' -f1)"
+          before_upload="$(sha256sum storage/app/upgrade-145-marker.txt|cut -d' ' -f1)"
+          cp "$package" "$workspace/tampered.zip"
+          printf x >> "$workspace/tampered.zip"
+          if run_update "$workspace/tampered.zip" "$sha" 1.0.141 1.0.145 > "$workspace/tamper.log" 2>&1; then
+            echo "::error::Tampered package accepted"; exit 1
+          fi
+          cat "$workspace/tamper.log"
+          grep -F "Update package integrity check failed" "$workspace/tamper.log"
+          test "$(tr -d '[:space:]' < ../VERSION)" = 1.0.141
+          assert_data
+          run_update "$package" "$sha" 1.0.141 1.0.145
+          test "$(tr -d '[:space:]' < ../VERSION)" = 1.0.145
+          php artisan --version
+          assert_data
+          test "$before_vendor" = "$(vendor_fingerprint)"
+          test "$before_env" = "$(sha256sum .env|cut -d' ' -f1)"
+          test "$before_upload" = "$(sha256sum storage/app/upgrade-145-marker.txt|cut -d' ' -f1)"
+          php artisan migrate:status --no-interaction
+          php <<'PHP'
+          <?php
+          require 'bootstrap/foodex-autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          use Illuminate\Support\Facades\DB;
+          if (!DB::table('migrations')->where('migration','2026_12_25_100000_add_arkan_parity_and_ledger_indexes')->exists()) throw new RuntimeException('Target migration missing');
+          if (!App\Models\SystemVersion::query()->where('version','1.0.145')->exists()) throw new RuntimeException('Target version missing');
+          $history = App\Models\UpdateHistory::query()->where('to_version','1.0.145')->where('status','success')->latest('id')->firstOrFail();
+          if ($history->backup_status !== 'available' || !$history->health_verified_at) throw new RuntimeException('Backup/health evidence missing');
+          echo "PASS actual published 141 -> 145 upgrade; migration, backup, health, records, vendor, env, uploads preserved\n";
+          PHP
