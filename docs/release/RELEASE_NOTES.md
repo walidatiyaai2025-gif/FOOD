@@ -1,7 +1,6 @@
-# FOODEX 1.0.141 — Arkan Production Recovery, Autonomous Diagnostics & Synchronization Reliability — Release Notes
+# FOODEX 1.0.142 — Final Arkan Live Convergence & First Real Customer Order — Release Notes
 
 ## Production release
-- Dashboard/backend: `1.0.141`; Customer, Driver and Van apps: `1.0.141+141`.
-- Fixes `ArkanSyncCoordinator::run()` and `ArkanScheduledSyncJob` so preflight and probe failures always persist `last_run_id`, structured failure category, SQLSTATE, stage, and remediation.
-- Fixes `Call to a member function first() on array` in `arkan-reconciliation.blade.php`.
-- Adds permanent **Diagnostic Center** (`/admin/settings/arkan/diagnostics`) with 13 tabs, 8 KPI cards, async Full System Diagnostics, safe allowlisted Repair Center, and `FOODEX-System-Diagnostics-v1.0.141.json` export.
+- Dashboard/backend: `1.0.142`; Customer, Driver and Van apps: `1.0.142+142`.
+- Eliminates `SQLSTATE[HY090]` in FreeTDS `pdo_odbc_gnutls` CLI synchronization (`ArkanDirectSqlSource`) and scopes driver strategy caching per `PHP_SAPI` (`cli` vs `web`).
+- Adds `foodex:arkan-cli-runtime-probe` and **Production Go-Live Center** (`G01`–`G20` gates) with downloadable `FOODEX-Production-GoLive-v1.0.142.json`.

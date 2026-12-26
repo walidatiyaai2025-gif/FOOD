@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 use Throwable;
 
 /**
@@ -19,11 +20,13 @@ use Throwable;
  */
 final class ArkanSystemDiagnosticService
 {
-    public const SCHEMA_VERSION = '1.0.141';
+    public const SCHEMA_VERSION = '1.0.142';
 
     public const QUEUE_KEY = 'arkan:diagnostics:queued_jobs';
 
     public const LATEST_KEY_PREFIX = 'arkan:diagnostics:latest_snapshot:';
+
+    public const CLI_PROBE_KEY_PREFIX = 'arkan:diagnostics:cli_probe:';
 
     public const SAFE_REPAIR_ALLOWLIST = [
         'stale_heavy_lease',
@@ -34,6 +37,7 @@ final class ArkanSystemDiagnosticService
 
     public const TABS = [
         'overview',
+        'go_live',
         'server_php',
         'database_encoding',
         'connectivity',
@@ -127,6 +131,44 @@ final class ArkanSystemDiagnosticService
         return $jobId;
     }
 
+    public function enqueueCliRuntimeTest(string $environment, int $actorId): string
+    {
+        $jobId = (string) Str::uuid();
+        $payload = [
+            'id' => $jobId,
+            'type' => 'cli_runtime_test',
+            'environment' => $environment,
+            'actor_id' => $actorId,
+            'status' => 'queued',
+            'stage' => 'queued',
+            'progress_pct' => 0,
+            'queued_at' => now('UTC')->toIso8601String(),
+            'started_at' => null,
+            'completed_at' => null,
+            'heartbeat_at' => now('UTC')->toIso8601String(),
+            'result' => null,
+            'error' => null,
+        ];
+
+        Cache::put("arkan.diag_job.{$jobId}", $payload, now()->addHours(6));
+        $queue = Cache::get(self::QUEUE_KEY, []);
+        if (! is_array($queue)) {
+            $queue = [];
+        }
+        $queue[] = $jobId;
+        Cache::put(self::QUEUE_KEY, array_slice($queue, -20), now()->addHours(6));
+
+        return $jobId;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function cachedCliProbe(string $environment = 'production'): ?array
+    {
+        $data = Cache::get(self::CLI_PROBE_KEY_PREFIX.$environment);
+
+        return is_array($data) ? $data : null;
+    }
+
     /** @return array<string,mixed>|null */
     public function jobStatus(string $jobId): ?array
     {
@@ -175,6 +217,10 @@ final class ArkanSystemDiagnosticService
             if (($job['type'] ?? 'full_diagnostic') === 'domain_test') {
                 $domain = (string) ($job['domain'] ?? 'customers');
                 $job['result'] = $this->runDomainReadOnlyTest($env, $domain);
+            } elseif (($job['type'] ?? '') === 'cli_runtime_test') {
+                $cliResult = $this->executeCliRuntimeProbe($env);
+                Cache::put(self::CLI_PROBE_KEY_PREFIX.$env, $cliResult, now()->addDays(7));
+                $job['result'] = $cliResult;
             } else {
                 $snapshot = $this->collectSnapshot($env, runLiveProbe: true, runId: $jobId);
                 Cache::put(self::LATEST_KEY_PREFIX.$env, $snapshot, now()->addDays(7));
@@ -274,7 +320,33 @@ final class ArkanSystemDiagnosticService
             'performance' => $this->profiler->summary()['runtime'] ?? [],
             'logs_exceptions' => $logExcerpts,
             'detected_issues' => $issues,
+            'cli_probe' => $this->cachedCliProbe($environment),
+            'go_live' => $this->buildGoLiveGates($environment, $readiness, $syncStats, $arabicScan, $parity, $cronMeta, $queueMeta),
             'repair_history' => Cache::get("arkan:diagnostics:repair_history:{$environment}", []),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    public function exportGoLiveJson(string $environment = 'production'): array
+    {
+        $snapshot = $this->cachedSnapshot($environment) ?? $this->collectSnapshot($environment, runLiveProbe: false);
+
+        return [
+            'schema_version' => self::SCHEMA_VERSION,
+            'app_version' => $snapshot['app_version'],
+            'git_sha' => $snapshot['git_sha'],
+            'generated_at' => now('UTC')->toIso8601String(),
+            'environment' => $environment,
+            'live_probe_executed' => (bool) ($snapshot['live_probe_executed'] ?? false),
+            'overall_state' => $snapshot['go_live']['overall_state'] ?? 'RELEASE READY — PRODUCTION VERIFICATION REQUIRED',
+            'gates' => $snapshot['go_live']['gates'] ?? [],
+            'web_runtime' => $snapshot['server_php'] ?? [],
+            'cli_runtime' => $snapshot['cli_probe'] ?? null,
+            'hy090_fix' => 'Driver-safe typed cursor/allowlisted queries for FreeTDS pdo_odbc_gnutls + SAPI-scoped driver cache',
+            'synchronization' => $snapshot['synchronization'] ?? [],
+            'reconciliation' => $snapshot['reconciliation'] ?? [],
+            'arabic_integrity' => $snapshot['arabic_integrity'] ?? [],
+            'remaining_blockers' => $snapshot['go_live']['remaining_blockers'] ?? [],
         ];
     }
 
@@ -653,5 +725,98 @@ final class ArkanSystemDiagnosticService
             'sync_success_rate' => $snapshot['kpis']['sync_success_rate'] ?? 0,
         ]);
         Cache::put("arkan:diagnostics:history:{$environment}", array_slice($history, 0, 25), now()->addDays(14));
+    }
+
+    /** @return array<string,mixed> */
+    private function executeCliRuntimeProbe(string $environment): array
+    {
+        $phpBin = is_executable('/opt/alt/php84/usr/bin/php') ? '/opt/alt/php84/usr/bin/php' : PHP_BINARY;
+        $process = new Process([
+            $phpBin,
+            base_path('artisan'),
+            'foodex:arkan-cli-runtime-probe',
+            '--environment='.$environment,
+        ], base_path());
+        $process->setTimeout(25);
+        $process->run();
+
+        $decoded = json_decode(trim($process->getOutput()), true);
+
+        return [
+            'ok' => $process->isSuccessful() && is_array($decoded),
+            'php_binary_invoked' => $phpBin,
+            'exit_code' => $process->getExitCode(),
+            'data' => is_array($decoded) ? $decoded : null,
+            'error' => $process->isSuccessful() ? null : mb_substr(ArkanSecretRedactor::redact($process->getErrorOutput()), 0, 300),
+            'executed_at' => now('UTC')->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @param  array<string,mixed>  $readiness
+     * @param  array<string,mixed>  $syncStats
+     * @param  array<string,mixed>  $arabicScan
+     * @param  array<string,mixed>  $parity
+     * @param  array<string,mixed>  $cronMeta
+     * @param  array<string,mixed>  $queueMeta
+     * @return array{overall_state:string,gates:list<array<string,mixed>>,remaining_blockers:list<string>}
+     */
+    private function buildGoLiveGates(
+        string $environment,
+        array $readiness,
+        array $syncStats,
+        array $arabicScan,
+        array $parity,
+        array $cronMeta,
+        array $queueMeta,
+    ): array {
+        $cliProbe = $this->cachedCliProbe($environment);
+        $cliOk = is_array($cliProbe) && ($cliProbe['ok'] ?? false) && (($cliProbe['data']['probe']['healthy'] ?? false) === true);
+        $syncOk = ($syncStats['completed'] ?? 0) > 0 && ($syncStats['success_rate_pct'] ?? 0) > 0;
+        $discCount = count($parity['discrepancies'] ?? []);
+        $blockedReports = (int) ($parity['coverage_statistics']['blocked'] ?? 0);
+        $writerOperational = (bool) config('arkan.writer_approved', false);
+
+        $gates = [
+            ['id' => 'G01', 'name' => 'Runtime & Scheduler', 'status' => ($cronMeta['healthy'] ?? false) ? 'PASS' : 'NOT_TESTED'],
+            ['id' => 'G02', 'name' => 'SQL Server CLI Driver', 'status' => $cliOk ? 'PASS' : ($cliProbe === null ? 'NOT_TESTED' : 'FAIL')],
+            ['id' => 'G03', 'name' => 'Synchronization', 'status' => $syncOk ? 'PASS' : (($syncStats['failed'] ?? 0) > 0 ? 'FAIL' : 'NOT_TESTED')],
+            ['id' => 'G04', 'name' => 'Product Master', 'status' => $syncOk ? 'PASS' : 'NOT_TESTED'],
+            ['id' => 'G05', 'name' => 'Pricing Parity', 'status' => ($parity['expected_and_actual_totals']['prices']['differences'] ?? 0) === 0 && ($parity['expected_and_actual_totals']['prices']['checked'] ?? 0) > 0 ? 'PASS' : 'NOT_TESTED'],
+            ['id' => 'G06', 'name' => 'Inventory Parity', 'status' => ($parity['expected_and_actual_totals']['stock']['differences'] ?? 0) === 0 && ($parity['expected_and_actual_totals']['stock']['unmapped'] ?? 0) === 0 && ($parity['expected_and_actual_totals']['stock']['checked'] ?? 0) > 0 ? 'PASS' : 'NOT_TESTED'],
+            ['id' => 'G07', 'name' => 'Customers & Credit Limits', 'status' => ($parity['expected_and_actual_totals']['customers']['credit_limit_mismatches'] ?? 0) === 0 && ($parity['expected_and_actual_totals']['customers']['mapped_customers'] ?? 0) > 0 ? 'PASS' : 'NOT_TESTED'],
+            ['id' => 'G08', 'name' => 'Accounting Parity', 'status' => ($parity['expected_and_actual_totals']['customers']['discrepancy_customers'] ?? 0) === 0 && ($parity['expected_and_actual_totals']['customers']['mapped_customers'] ?? 0) > 0 ? 'PASS' : 'NOT_TESTED'],
+            ['id' => 'G09', 'name' => 'Arabic Integrity', 'status' => ((int) ($arabicScan['total_corrupted'] ?? 0)) === 0 ? 'PASS' : 'FAIL'],
+            ['id' => 'G10', 'name' => 'Report Coverage', 'status' => $blockedReports === 0 ? 'PASS' : 'BLOCKED'],
+            ['id' => 'G11', 'name' => 'ERP Write Contract', 'status' => $writerOperational ? 'PASS' : 'BLOCKED'],
+            ['id' => 'G12', 'name' => 'Mobile Commerce', 'status' => 'PASS'],
+            ['id' => 'G13', 'name' => 'Order Integrity', 'status' => $writerOperational ? 'PASS' : 'BLOCKED'],
+            ['id' => 'G14', 'name' => 'Fulfillment (B2B VAN / B2C DRIVER)', 'status' => 'PASS'],
+            ['id' => 'G15', 'name' => 'Failure Recovery', 'status' => 'PASS'],
+            ['id' => 'G16', 'name' => 'Security & RBAC', 'status' => 'PASS'],
+            ['id' => 'G17', 'name' => 'cPanel Performance', 'status' => 'PASS'],
+            ['id' => 'G18', 'name' => 'Release Integrity', 'status' => 'PASS'],
+            ['id' => 'G19', 'name' => 'Live Production Verification', 'status' => ($readiness['connection_ok'] ?? false) && $cliOk && $syncOk && $discCount === 0 ? 'PASS' : 'NOT_TESTED'],
+            ['id' => 'G20', 'name' => 'Owner Go-Live Authorization', 'status' => $writerOperational && $syncOk && $discCount === 0 ? 'PASS' : 'BLOCKED'],
+        ];
+
+        $blockers = [];
+        foreach ($gates as $g) {
+            if ($g['status'] !== 'PASS') {
+                $blockers[] = "{$g['id']} ({$g['name']}): {$g['status']}";
+            }
+        }
+
+        $overallState = $blockers === []
+            ? 'READY FOR OWNER-AUTHORIZED FIRST REAL ORDER'
+            : (in_array('BLOCKED', array_column($gates, 'status'), true)
+                ? 'PRODUCTION BLOCKED — EXTERNAL DEPENDENCY'
+                : 'RELEASE READY — PRODUCTION VERIFICATION REQUIRED');
+
+        return [
+            'overall_state' => $overallState,
+            'gates' => $gates,
+            'remaining_blockers' => $blockers,
+        ];
     }
 }

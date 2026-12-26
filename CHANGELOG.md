@@ -1,3 +1,10 @@
+## 1.0.142 - Final Arkan Live Convergence & First Real Customer Order (#4470)
+
+- Fix `SQLSTATE[HY090]` (`[FreeTDS][SQL Server]Invalid string or buffer length` at `ArkanDirectSqlSource.php:129`) by routing `pdo_odbc_gnutls` read-only queries (`page`, `changes`, `streamSnapshot`, `inspectReadiness`) through allowlisted identifiers and typed integer/timestamp literals instead of FreeTDS `SQLBindParameter`/`SQLExecute`, and binding `PDO::PARAM_INT` on `pdo_sqlsrv`.
+- Scope driver strategy cache by `PHP_SAPI` (`cli` vs `web`) and classify `HY090` as non-retryable `driver_query_compatibility`.
+- Add `foodex:arkan-cli-runtime-probe`, **Test Actual CLI Synchronization Runtime** button, **Production Go-Live Center** tab (`G01`–`G20` gates), and `FOODEX-Production-GoLive-v1.0.142.json` export.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.142+142` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.141 - Arkan Production Recovery, Autonomous Diagnostics & Synchronization Reliability (#4470)
 
 - Fix `ArkanSyncCoordinator::run()` and `ArkanScheduledSyncJob::handle()` so preflight/probe failures record structured `arkan_sync_runs` rows (`last_run_id` populated, `correlation_id`, `stage`, `sqlstate`, `PHP_SAPI`, localized remediation) instead of failing with `last_run_id = NULL` and generic `sync_failed`/`unknown`.

@@ -83,6 +83,18 @@
 <tr><td>{{ $issue['issue_id'] }}</td><td>{{ $issue['severity'] }}</td><td>{{ $issue['component'] }}</td><td>{{ $issue['affected_count'] }}</td><td>{{ $issue['root_cause'] }}</td></tr>
 @empty<tr><td colspan="5">{{ __('arkan_integration.no_records') }}</td></tr>@endforelse</tbody>
 </table></div>
+@elseif($activeTab === 'go_live')
+<div class="arkan-actions" style="margin-bottom:12px">
+<form method="post" action="{{ route('admin.arkan-diagnostics.cli-runtime-test') }}">@csrf<input type="hidden" name="environment" value="{{ $environment }}"><button class="arkan-btn primary" type="submit">{{ __('arkan_integration.diag_test_cli_runtime') }}</button></form>
+<a class="arkan-btn" href="{{ route('admin.arkan-diagnostics.go-live-export', ['environment' => $environment]) }}">{{ __('arkan_integration.diag_export_go_live') }}</a>
+</div>
+<p><strong>{{ $snapshot['go_live']['overall_state'] ?? '' }}</strong></p>
+<div class="arkan-table-wrap"><table class="arkan-table" data-pagination-exempt="bounded-golive-gates">
+<thead><tr><th>Gate</th><th>Name</th><th>Status</th></tr></thead> {{-- localization-gate: allow — technical gate columns --}}
+<tbody>@foreach($snapshot['go_live']['gates'] ?? [] as $g)
+<tr><td>{{ $g['id'] }}</td><td>{{ $g['name'] }}</td><td><strong>{{ $g['status'] }}</strong></td></tr>
+@endforeach</tbody>
+</table></div>
 @elseif($activeTab === 'overview')
 <pre class="arkan-pre">{{ json_encode(['kpis' => $snapshot['kpis'] ?? [], 'detected_issues' => $snapshot['detected_issues'] ?? []], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
 @elseif($activeTab === 'server_php')

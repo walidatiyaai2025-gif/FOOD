@@ -14,8 +14,12 @@ use App\Domain\WhatsApp\StateManager;
 use App\Domain\WhatsApp\TransportRetryService;
 use App\Enterprise\Scheduling\EnterpriseSchedulerAdapter;
 use App\Models\User;
+use App\Services\Arkan\ArkanConnectionFailureClassifier;
 use App\Services\Arkan\ArkanConvergence;
 use App\Services\Arkan\ArkanCurrentStockSync;
+use App\Services\Arkan\ArkanDirectSqlSource;
+use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanLegacyTlsOdbcConfig;
 use App\Services\Arkan\ArkanLivePreviewSync;
 use App\Services\Arkan\ArkanOperationalAccess;
 use App\Services\Arkan\ArkanOperationalSync;
@@ -557,3 +561,35 @@ Artisan::command('foodex:mobile-artifacts-sync', function (MobileReleaseArtifact
     return 0;
 })->purpose('Mirror pending FOODEX mobile APK artifacts in the background without blocking HTTP requests.');
 Schedule::command('foodex:mobile-artifacts-sync')->everyFiveMinutes()->withoutOverlapping(5);
+
+Artisan::command('foodex:arkan-cli-runtime-probe {--environment=production}', function (
+    ArkanIntegrationSettings $settings,
+    ArkanDirectSqlSource $source,
+): int {
+    $env = (string) $this->option('environment');
+    $conn = $settings->connection($env);
+    $probe = null;
+    $probeError = null;
+    if (! empty($conn['host']) && ! empty($conn['database'])) {
+        try {
+            $probe = $source->probe($conn);
+        } catch (Throwable $e) {
+            $probeError = ArkanConnectionFailureClassifier::classify($e->getMessage());
+        }
+    }
+
+    $this->line(json_encode([
+        'php_binary' => PHP_BINARY,
+        'php_version' => PHP_VERSION,
+        'php_sapi' => PHP_SAPI,
+        'pdo_drivers' => class_exists('PDO') ? PDO::getAvailableDrivers() : [],
+        'pdo_sqlsrv' => extension_loaded('pdo_sqlsrv'),
+        'pdo_odbc' => extension_loaded('pdo_odbc'),
+        'freetds_driver_path' => ArkanLegacyTlsOdbcConfig::detectFreeTdsDriverPath(),
+        'probe' => $probe,
+        'probe_error' => $probeError,
+        'checked_at' => now('UTC')->toIso8601String(),
+    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Verify actual PHP CLI runtime drivers and Arkan SQL connectivity without Web SAPI assumptions.');
