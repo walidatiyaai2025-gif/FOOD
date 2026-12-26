@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "policy": "main-authoritative-append-only",
-  "current_version": "1.0.143",
+  "current_version": "1.0.144",
   "releases": [
     {
       "version": "1.0.40",
@@ -626,6 +626,18 @@
       "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
       "dashboard_update_sha256": "317c96892e5f120c44728e4a7c1fb6305c137efe473046d1eff282cea60739cc",
       "note": "Registry recovery from published GitHub release v1.0.143; manifest and published asset digest verified; source a80556368dc08ad84fa24bd37035bef91bdf00af"
+    },
+    {
+      "version": "1.0.144",
+      "state": "published",
+      "registration": "generated-release",
+      "release_notes": "docs/release/UPDATE_NOTES_1.0.144.md",
+      "dashboard_update_manifest": "Release/Updates/FOODEX-Update.json",
+      "dashboard_update_package": "Release/Updates/FOODEX-Update.zip",
+      "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
+      "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
+      "dashboard_update_sha256": "eb8d2300d9c97ad7f8b163276d918fe51441dd5a12cc42d0b71373c6cb54663a",
+      "note": "FOODEX 1.0.144 synchronized release automatically registered by Release Factory from source 221bfca3d467a8ead21d328ee543e8a95dc0b0aa. Dashboard update is directly deployable over 1.0.143; Customer 1.0.144+144 is frozen/carried forward; Driver/Van are synchronized at 1.0.144+144."
     }
   ]
 }
