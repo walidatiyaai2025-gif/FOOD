@@ -1,3 +1,9 @@
+## 1.0.145 - Cumulative Production Upgrade (141 → 145) & Release Sync Fix (#4470)
+
+- Build `1.0.145` cumulatively against `v1.0.141` (`minimum_current_version: 1.0.141`) so production `v1.0.141` upgrades directly to `v1.0.145` without installing `142`, `143`, or `144`.
+- Register `1.0.144` in `RELEASE_REGISTRY.json` (`RECOVERY_139_144`) and fix `release-factory.yml` cumulative/bot-PR-permission handling.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.145+145` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.144 - Verified Release Registry Catch-up & Synchronized Delivery (#4470)
 
 - Recover `docs/release/RELEASE_REGISTRY.json` through `1.0.143` via verified `RECOVERY_139_143` digests and source commits in `.github/scripts/release-registry.js`.

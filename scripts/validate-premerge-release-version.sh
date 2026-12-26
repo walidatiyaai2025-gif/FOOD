@@ -139,9 +139,10 @@ if (registry.get("current_version") != version
         or releases[-1].get("registration") != "generated-release"
         or base_registry.get("current_version") == version):
     raise SystemExit("Published release sync must append precisely one immutable registered version.")
+registered_versions = {r.get("version") for r in previous}
 if (manifest.get("available") is not True
         or manifest.get("target_version") != version
-        or manifest.get("minimum_current_version") != base_registry.get("current_version")
+        or manifest.get("minimum_current_version") not in registered_versions
         or manifest.get("package") != "FOODEX-Update.zip"
         or manifest.get("delta", {}).get("files_manifest") != "FOODEX-Update.files.txt"):
     raise SystemExit("Dashboard update manifest must match current and prior registered release.")
