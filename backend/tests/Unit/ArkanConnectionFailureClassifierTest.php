@@ -57,7 +57,8 @@ class ArkanConnectionFailureClassifierTest extends TestCase
     public function test_every_category_has_arabic_and_english_remediation(): void
     {
         $this->assertContains(ArkanConnectionFailureClassifier::ODBC_DRIVER_MISSING, ArkanConnectionFailureClassifier::categories());
-        $this->assertCount(11, ArkanConnectionFailureClassifier::categories());
+        $this->assertContains(ArkanConnectionFailureClassifier::DRIVER_QUERY_COMPATIBILITY, ArkanConnectionFailureClassifier::categories());
+        $this->assertCount(12, ArkanConnectionFailureClassifier::categories());
     }
 
     public function test_detail_is_redacted(): void

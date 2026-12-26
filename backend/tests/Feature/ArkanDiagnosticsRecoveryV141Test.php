@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Arkan\ArkanArabicRepairService;
 use App\Services\Arkan\ArkanRuntimeOrchestrator;
 use App\Services\Arkan\ArkanScheduledSyncJob;
+use App\Services\Arkan\ArkanSystemDiagnosticService;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -56,7 +57,7 @@ final class ArkanDiagnosticsRecoveryV141Test extends TestCase
         $export = $this->actingAs($admin)->get('/admin/settings/arkan/diagnostics/export?environment=production');
         $export->assertOk();
         $json = json_decode((string) $export->getContent(), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertSame('1.0.141', $json['schema_version']);
+        $this->assertSame(ArkanSystemDiagnosticService::SCHEMA_VERSION, $json['schema_version']);
         $this->assertArrayHasKey('kpis', $json);
         $this->assertArrayHasKey('server_php', $json);
         $this->assertArrayHasKey('database_encoding', $json);

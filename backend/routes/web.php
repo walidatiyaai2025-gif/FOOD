@@ -386,6 +386,8 @@ Route::prefix('admin')
         Route::post('/settings/arkan/diagnostics/repair', [ArkanDiagnosticCenterController::class, 'repair'])->middleware('throttle:10,1,arkan-diag-repair')->name('arkan-diagnostics.repair');
         Route::post('/settings/arkan/diagnostics/domain-test', [ArkanDiagnosticCenterController::class, 'runDomainTest'])->middleware('throttle:15,1,arkan-diag-domain')->name('arkan-diagnostics.domain-test');
         Route::get('/settings/arkan/diagnostics/export', [ArkanDiagnosticCenterController::class, 'exportJson'])->name('arkan-diagnostics.export');
+        Route::get('/settings/arkan/diagnostics/go-live-export', [ArkanDiagnosticCenterController::class, 'exportGoLiveJson'])->name('arkan-diagnostics.go-live-export');
+        Route::post('/settings/arkan/diagnostics/cli-runtime-test', [ArkanDiagnosticCenterController::class, 'cliRuntimeTest'])->middleware('throttle:10,1,arkan-diag-cli')->name('arkan-diagnostics.cli-runtime-test');
         Route::post('/settings/arkan/reconcile-async', [ArkanIntegrationController::class, 'reconcileAsync'])->middleware('throttle:10,1')->name('arkan-integration.reconcile-async');
         Route::get('/settings/arkan/reconcile-status/{jobId}', [ArkanIntegrationController::class, 'reconcileStatus'])->name('arkan-integration.reconcile-status');
         Route::post('/settings/arkan/arabic-repair', [ArkanIntegrationController::class, 'arabicRepairAction'])->middleware('throttle:10,1,arkan-arabic-repair')->name('arkan-integration.arabic-repair');

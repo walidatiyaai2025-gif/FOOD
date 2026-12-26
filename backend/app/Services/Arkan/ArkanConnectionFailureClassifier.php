@@ -25,6 +25,8 @@ final class ArkanConnectionFailureClassifier
 
     public const CONFIGURATION = 'configuration';
 
+    public const DRIVER_QUERY_COMPATIBILITY = 'driver_query_compatibility';
+
     public const UNKNOWN = 'unknown';
 
     /** @var array<string,array{ar:string,en:string,remediation_ar:string,remediation_en:string,retryable:bool,layer:string}> */
@@ -109,6 +111,14 @@ final class ArkanConnectionFailureClassifier
             'retryable' => false,
             'layer' => 'configuration',
         ],
+        self::DRIVER_QUERY_COMPATIBILITY => [
+            'ar' => 'عدم توافق استعلام ODBC/FreeTDS مع ربط المعاملات (SQLSTATE HY090).',
+            'en' => 'ODBC/FreeTDS driver parameter-binding incompatibility (SQLSTATE HY090).',
+            'remediation_ar' => 'حدّث إلى إصدار v1.0.142+ الذي يستخدم استعلامات متوافقة مع FreeTDS أو فعّل pdo_sqlsrv في بيئة CLI.',
+            'remediation_en' => 'Upgrade to v1.0.142+ FreeTDS-safe query execution or enable pdo_sqlsrv in CLI.',
+            'retryable' => false,
+            'layer' => 'driver',
+        ],
         self::UNKNOWN => [
             'ar' => 'فشل اتصال غير مصنف.',
             'en' => 'Unclassified connection failure.',
@@ -178,6 +188,10 @@ final class ArkanConnectionFailureClassifier
 
         if (str_contains($text, 'could not find driver') || str_contains($text, 'pdo_sqlsrv extension is unavailable')) {
             return self::PHP_DRIVER_MISSING;
+        }
+
+        if ($state === 'HY090' || str_contains($text, 'invalid string or buffer length')) {
+            return self::DRIVER_QUERY_COMPATIBILITY;
         }
 
         if ($state === 'IM002' || str_contains($text, 'data source name not found')) {

@@ -2113,6 +2113,8 @@
         "admin.arkan-diagnostics.repair",
         "admin.arkan-diagnostics.domain-test",
         "admin.arkan-diagnostics.export",
+        "admin.arkan-diagnostics.go-live-export",
+        "admin.arkan-diagnostics.cli-runtime-test",
         "admin.arkan-integration.arabic-repair.status",
         "admin.arkan-integration.arabic-repair.report",
         "admin.arkan-integration.parity-diagnostic-json"

@@ -155,9 +155,54 @@ final class ArkanDiagnosticCenterController extends Controller
 
         return response(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 200, [
             'Content-Type' => 'application/json; charset=utf-8',
-            'Content-Disposition' => 'attachment; filename="FOODEX-System-Diagnostics-v1.0.141.json"',
+            'Content-Disposition' => 'attachment; filename="FOODEX-System-Diagnostics-v1.0.142.json"',
             'Cache-Control' => 'no-store, private',
         ]);
+    }
+
+    public function exportGoLiveJson(Request $request): Response
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $env = (string) ($request->query('environment') ?: $this->settings->snapshot()['environment']);
+        if (! in_array($env, ['local', 'production'], true)) {
+            $env = 'production';
+        }
+        $payload = $this->diagnostics->exportGoLiveJson($env);
+        $this->audit->record('arkan.diagnostics.go_live_exported', $user, null, null, [
+            'environment' => $env,
+            'overall_state' => $payload['overall_state'] ?? 'unknown',
+        ], $request);
+
+        return response(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 200, [
+            'Content-Type' => 'application/json; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="FOODEX-Production-GoLive-v1.0.142.json"',
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    public function cliRuntimeTest(Request $request): RedirectResponse|JsonResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate(['environment' => ['nullable', 'in:local,production']]);
+        $env = (string) ($input['environment'] ?? $this->settings->snapshot()['environment']);
+        $jobId = $this->diagnostics->enqueueCliRuntimeTest($env, (int) $user->getKey());
+
+        $this->audit->record('arkan.diagnostics.cli_runtime_queued', $user, null, null, [
+            'environment' => $env,
+            'job_id' => $jobId,
+        ], $request);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'job_id' => $jobId,
+                'status' => 'queued',
+                'status_url' => route('admin.arkan-diagnostics.status', ['jobId' => $jobId]),
+            ], 202);
+        }
+
+        return redirect()->route('admin.arkan-diagnostics.index', ['environment' => $env, 'tab' => 'go_live', 'diag_job' => $jobId])
+            ->with('arkan_status', __('arkan_integration.diag_queued', ['job_id' => $jobId]));
     }
 
     private function authorizeSuperAdmin(Request $request): User
