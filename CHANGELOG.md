@@ -1,3 +1,11 @@
+## 1.0.141 - Arkan Production Recovery, Autonomous Diagnostics & Synchronization Reliability (#4470)
+
+- Fix `ArkanSyncCoordinator::run()` and `ArkanScheduledSyncJob::handle()` so preflight/probe failures record structured `arkan_sync_runs` rows (`last_run_id` populated, `correlation_id`, `stage`, `sqlstate`, `PHP_SAPI`, localized remediation) instead of failing with `last_run_id = NULL` and generic `sync_failed`/`unknown`.
+- Fix `Call to a member function first() on array` in `arkan-reconciliation.blade.php` using `collect($rows)->first()`.
+- Add permanent **Diagnostic Center** (`/admin/settings/arkan/diagnostics`) with 13 tabs, 8 KPI cards, async `Run Full Diagnostics`, per-domain read-only tests, allowlisted **Repair Center**, and downloadable `FOODEX-System-Diagnostics-v1.0.141.json`.
+- Separate `scanned_rows` from `processed` candidates in `ArkanArabicRepairService::processNextBatch()`.
+- Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.141+141` with `deps-1.0.129` runtime carry-forward.
+
 ## 1.0.140 - Arkan Single Source of Truth (#4470)
 
 - Lock Arkan as Master Data Authority for B2B wholesale prices (`ArkanPriceAuthority`, `ArkanAdditiveMaterializer`) and physical stock (`ArkanStockAuthority`, `ArkanCurrentStockSync`), removing stale native inventory caps and `config('arkan.allow_runtime_authority')` guard bypasses.

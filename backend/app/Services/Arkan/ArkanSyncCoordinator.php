@@ -34,90 +34,99 @@ final class ArkanSyncCoordinator
         ?string $dispatchToken = null,
         int $resumeAfterId = 0,
     ): array {
-        $table = match ($domain) {
-            'customers', 'assignments' => 'wh_Customers',
-            'products' => 'wh_Items',
-            'representatives' => 'wh_SalesReps',
-            'categories' => 'wh_ItemGroups',
-            default => throw new RuntimeException('Unsupported Arkan sync domain.'),
-        };
-
-        if (! in_array($environment, ['local', 'production'], true)
-            || ! in_array($mode, ['preview', 'apply'], true)) {
-            throw new RuntimeException('Unsupported Arkan sync mode or environment.');
-        }
-
-        if ($scheduleId !== null) {
-            $this->assertScheduleActive($scheduleId, $dispatchToken);
-        }
-
-        // Real-source synchronization requires either explicit env override or Super Admin Production Gate approval.
-        if (! app(ArkanGateService::class)->allowsRealSourceTrials()) {
-            throw new RuntimeException('Arkan source trials require readiness check and Super Admin approval.');
-        }
-
-        $snapshot = $this->settings->snapshot();
-        $flag = match ($domain) {
-            'customers' => 'customers_enabled',
-            'products', 'categories' => 'products_enabled',
-            'representatives' => 'representatives_enabled',
-            'assignments' => 'assignments_enabled',
-        };
-
-        if ($mode === 'apply'
-            && (! $snapshot['enabled'] || ! $snapshot[$flag]
-                || $environment !== $snapshot['environment']
-                || (app()->environment('production') && $environment !== 'production'))) {
-            throw new RuntimeException('Arkan import requires the active, approved source environment and domain.');
-        }
-
-        // Products need a stable B2B store catalog and unit, not a user-entered arbitrary ID.
-        if ($domain === 'products' && ($catalogId === null || $unitId === null)) {
-            throw new RuntimeException('Select an existing B2B catalog and base unit.');
-        }
-
-        if (! DB::table('stores')
-            ->join('store_types', 'store_types.id', '=', 'stores.store_type_id')
-            ->where('stores.id', $storeId)
-            ->where('store_types.code', 'B2B')->exists()) {
-            throw new RuntimeException('Arkan integration is restricted to wholesale/B2B stores.');
-        }
-
-        if ($domain === 'products') {
-            $validCatalog = DB::table('catalogs')
-                ->where('id', $catalogId)->where('store_id', $storeId)
-                ->whereRaw('LOWER(channel) = ?', ['b2b'])->where('is_active', true)
-                ->where('is_migration_quarantine', false)->exists();
-
-            if (! $validCatalog || ! DB::table('units')->where('id', $unitId)->exists()) {
-                throw new RuntimeException('B2B catalog or base unit is not valid.');
-            }
-        }
-
-        $connection = $this->settings->connection($environment);
-        $adapter = $this->sources->for($connection);
-        $probe = $adapter->probe($connection);
-        if (! ($probe['healthy'] ?? false)
-            || strcasecmp((string) ($probe['database'] ?? ''), 'Foodex') !== 0) {
-            throw new RuntimeException('Arkan source identity must be validated before reading.');
-        }
-
-        $key = 'arkan.sync.'.$environment.'.'.$domain;
-        $lock = Cache::lock($key, 300);
-        if (! $lock->get()) {
-            throw new RuntimeException('Arkan synchronization is already in progress.');
-        }
-
         $id = (string) Str::uuid();
-        // A 300-second lock must never silently expire mid-import and let a
-        // second worker mutate the same identities. Stop at a page boundary
-        // with 60 seconds of headroom; full resume orchestration is a separate
-        // acceptance gate, not an excuse to overrun an expired lease.
-        $budget = new ArkanSyncLeaseBudget(hrtime(true) / 1_000_000_000);
         $summary = ['created' => 0, 'linked' => 0, 'skipped' => 0,
             'conflicts' => 0, 'observations' => 0, 'read' => 0,
             'last_completed_cursor' => 0];
+        $lock = null;
+        $adapter = null;
+        $connection = [];
+        $stage = 'preflight';
+
         try {
+            $table = match ($domain) {
+                'customers', 'assignments' => 'wh_Customers',
+                'products' => 'wh_Items',
+                'representatives' => 'wh_SalesReps',
+                'categories' => 'wh_ItemGroups',
+                default => throw new RuntimeException('Unsupported Arkan sync domain.'),
+            };
+
+            if (! in_array($environment, ['local', 'production'], true)
+                || ! in_array($mode, ['preview', 'apply'], true)) {
+                throw new RuntimeException('Unsupported Arkan sync mode or environment.');
+            }
+
+            if ($scheduleId !== null) {
+                $this->assertScheduleActive($scheduleId, $dispatchToken);
+            }
+
+            // Real-source synchronization requires either explicit env override or Super Admin Production Gate approval.
+            if (! app(ArkanGateService::class)->allowsRealSourceTrials()) {
+                throw new RuntimeException('Arkan source trials require readiness check and Super Admin approval.');
+            }
+
+            $snapshot = $this->settings->snapshot();
+            $flag = match ($domain) {
+                'customers' => 'customers_enabled',
+                'products', 'categories' => 'products_enabled',
+                'representatives' => 'representatives_enabled',
+                'assignments' => 'assignments_enabled',
+            };
+
+            if ($mode === 'apply'
+                && (! $snapshot['enabled'] || ! $snapshot[$flag]
+                    || $environment !== $snapshot['environment']
+                    || (app()->environment('production') && $environment !== 'production'))) {
+                throw new RuntimeException('Arkan import requires the active, approved source environment and domain.');
+            }
+
+            // Products need a stable B2B store catalog and unit, not a user-entered arbitrary ID.
+            if ($domain === 'products' && ($catalogId === null || $unitId === null)) {
+                throw new RuntimeException('Select an existing B2B catalog and base unit.');
+            }
+
+            if (! DB::table('stores')
+                ->join('store_types', 'store_types.id', '=', 'stores.store_type_id')
+                ->where('stores.id', $storeId)
+                ->where('store_types.code', 'B2B')->exists()) {
+                throw new RuntimeException('Arkan integration is restricted to wholesale/B2B stores.');
+            }
+
+            if ($domain === 'products') {
+                $validCatalog = DB::table('catalogs')
+                    ->where('id', $catalogId)->where('store_id', $storeId)
+                    ->whereRaw('LOWER(channel) = ?', ['b2b'])->where('is_active', true)
+                    ->where('is_migration_quarantine', false)->exists();
+
+                if (! $validCatalog || ! DB::table('units')->where('id', $unitId)->exists()) {
+                    throw new RuntimeException('B2B catalog or base unit is not valid.');
+                }
+            }
+
+            $stage = 'source_probe';
+            $connection = $this->settings->connection($environment);
+            $adapter = $this->sources->for($connection);
+            $probe = $adapter->probe($connection);
+            if (! ($probe['healthy'] ?? false)
+                || strcasecmp((string) ($probe['database'] ?? ''), 'Foodex') !== 0) {
+                $probeDetail = (string) ($probe['error'] ?? $probe['message'] ?? $probe['error_code'] ?? 'Arkan source identity must be validated before reading.');
+                throw new RuntimeException($probeDetail);
+            }
+
+            $stage = 'lock';
+            $key = 'arkan.sync.'.$environment.'.'.$domain;
+            $lock = Cache::lock($key, 300);
+            if (! $lock->get()) {
+                throw new RuntimeException('Arkan synchronization is already in progress.');
+            }
+
+            $stage = 'sync';
+            // A 300-second lock must never silently expire mid-import and let a
+            // second worker mutate the same identities. Stop at a page boundary
+            // with 60 seconds of headroom; full resume orchestration is a separate
+            // acceptance gate, not an excuse to overrun an expired lease.
+            $budget = new ArkanSyncLeaseBudget(hrtime(true) / 1_000_000_000);
             DB::table('arkan_sync_runs')->insert([
                 'id' => $id,
                 'environment' => $environment,
@@ -193,34 +202,66 @@ final class ArkanSyncCoordinator
 
             throw new RuntimeException('Arkan import reached its bounded page limit; use resumable processing.');
         } catch (Throwable $exception) {
-            $classified = ArkanConnectionFailureClassifier::classify($exception);
+            $classified = ArkanConnectionFailureClassifier::classify($exception->getMessage());
             $correlationId = (string) Str::uuid();
-            $effectiveDriver = method_exists($adapter, 'lastEffectiveDriver')
+            $effectiveDriver = ($adapter !== null && method_exists($adapter, 'lastEffectiveDriver'))
                 ? $adapter->lastEffectiveDriver()
                 : ($connection['mode'] ?? 'connector_api');
 
+            $errorCode = $classified['category'] !== ArkanConnectionFailureClassifier::UNKNOWN
+                ? $classified['category']
+                : ($stage === 'preflight' ? 'configuration' : ($stage === 'source_probe' ? 'source_probe_failed' : 'unclassified_runtime_error'));
+
             $summary['failure'] = [
                 'correlation_id' => $correlationId,
-                'category' => $classified['category'],
+                'category' => $errorCode,
                 'layer' => $classified['layer'],
+                'stage' => $stage,
                 'sqlstate' => $classified['sqlstate'],
                 'effective_driver' => $effectiveDriver,
+                'exception_class' => $exception::class,
+                'file' => basename($exception->getFile()),
+                'line' => $exception->getLine(),
+                'context' => PHP_SAPI,
+                'retryable' => $stage === 'preflight' ? false : $classified['retryable'],
                 'cursor' => $summary['last_completed_cursor'],
-                'message_en' => $classified['message_en'],
+                'message_en' => $classified['category'] !== ArkanConnectionFailureClassifier::UNKNOWN
+                    ? $classified['message_en']
+                    : ArkanSecretRedactor::redact($exception->getMessage()),
                 'message_ar' => $classified['message_ar'],
                 'remediation_en' => $classified['remediation_en'],
                 'remediation_ar' => $classified['remediation_ar'],
+                'sanitized_detail' => $classified['detail'],
             ];
 
-            DB::table('arkan_sync_runs')->where('id', $id)->update([
-                'summary' => json_encode($summary, JSON_THROW_ON_ERROR),
-                'status' => 'failed',
-                'error_code' => mb_substr($classified['category'], 0, 60),
-                'updated_at' => now(),
-            ]);
-            throw new RuntimeException('Arkan import halted ['.$classified['category'].']: '.$classified['message_en'], 0, $exception);
+            $exists = DB::table('arkan_sync_runs')->where('id', $id)->exists();
+            if ($exists) {
+                DB::table('arkan_sync_runs')->where('id', $id)->update([
+                    'summary' => json_encode($summary, JSON_THROW_ON_ERROR),
+                    'status' => 'failed',
+                    'error_code' => mb_substr($errorCode, 0, 60),
+                    'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('arkan_sync_runs')->insert([
+                    'id' => $id,
+                    'environment' => $environment,
+                    'domain' => $domain,
+                    'mode' => $mode,
+                    'status' => 'failed',
+                    'error_code' => mb_substr($errorCode, 0, 60),
+                    'source_identity' => 'foodex_sqlserver:Foodex',
+                    'actor_id' => $actorId,
+                    'store_id' => $storeId,
+                    'schedule_id' => $scheduleId,
+                    'summary' => json_encode($summary, JSON_THROW_ON_ERROR),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+            throw new RuntimeException('Arkan import halted ['.$errorCode.'/'.$stage.']: '.$summary['failure']['message_en'], 0, $exception);
         } finally {
-            $lock->release();
+            $lock?->release();
         }
     }
 

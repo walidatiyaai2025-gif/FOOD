@@ -1,7 +1,7 @@
 name: foodex_driver_app
 description: FOODEX Driver bootstrap foundation.
 publish_to: "none"
-version: 1.0.140+140
+version: 1.0.141+141
 environment:
   sdk: ">=3.5.0 <4.0.0"
 

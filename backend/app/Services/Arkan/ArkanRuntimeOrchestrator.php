@@ -57,6 +57,7 @@ final class ArkanRuntimeOrchestrator
             $probeResult = $this->processNextQueuedProbe();
             $reconcileResult = app(ArkanReconciliationService::class)->processNextQueued();
             $resyncResult = app(ArkanParityEngineService::class)->processNextQueuedResync();
+            $diagResult = app(ArkanSystemDiagnosticService::class)->processNextQueuedDiagnostic();
             $dispatched = $this->schedules->dispatchDue(true);
         } finally {
             $lock->release();
@@ -73,6 +74,7 @@ final class ArkanRuntimeOrchestrator
             'probe' => $probeResult,
             'reconcile' => $reconcileResult,
             'corrective_resync' => $resyncResult,
+            'diagnostics' => $diagResult,
             'arabic_scan' => $scanResult,
             'arabic_repair' => $repairBatch,
             'dispatched' => $dispatched,
