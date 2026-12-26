@@ -49,6 +49,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Preflight Release Sync authentication
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        env:
+          HAS_APP_ID: ${{ secrets.RELEASE_SYNC_APP_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.RELEASE_SYNC_APP_PRIVATE_KEY != '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_APP_ID" == "true" && "$HAS_APP_KEY" == "true" ]]; then
+            echo "Least-privilege Release Sync GitHub App secrets are configured."
+          else
+            perms="$(gh api "repos/$GITHUB_REPOSITORY/actions/permissions/workflow" --jq '.can_approve_pull_request_reviews // false' 2>/dev/null || echo false)"
+            echo "::warning::RELEASE_SYNC_APP_ID / RELEASE_SYNC_APP_PRIVATE_KEY not configured (actions can_approve_pull_request_reviews=$perms). Release will publish and push the sync branch, and fall back to manual PR creation if GitHub Actions PR creation is blocked."
+          fi
       - name: Reject redacted URL placeholders in release sources
         shell: bash
         run: |
@@ -219,6 +233,15 @@ jobs:
             }
             base_ref="v1.0.128"
             previous_version="1.0.128"
+          fi
+
+          # 145 is a cumulative recovery release supporting direct upgrade from 1.0.141+ without 142/143/144.
+          if [[ "$version" == "1.0.145" ]]; then
+            git merge-base --is-ancestor v1.0.141 HEAD || {
+              echo "::error::v1.0.141 must be an ancestor of release 145."; exit 1;
+            }
+            base_ref="v1.0.141"
+            previous_version="1.0.141"
           fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -456,6 +479,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Preflight Release Sync authentication
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        env:
+          HAS_APP_ID: ${{ secrets.RELEASE_SYNC_APP_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.RELEASE_SYNC_APP_PRIVATE_KEY != '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_APP_ID" == "true" && "$HAS_APP_KEY" == "true" ]]; then
+            echo "Least-privilege Release Sync GitHub App secrets are configured."
+          else
+            perms="$(gh api "repos/$GITHUB_REPOSITORY/actions/permissions/workflow" --jq '.can_approve_pull_request_reviews // false' 2>/dev/null || echo false)"
+            echo "::warning::RELEASE_SYNC_APP_ID / RELEASE_SYNC_APP_PRIVATE_KEY not configured (actions can_approve_pull_request_reviews=$perms). Release will publish and push the sync branch, and fall back to manual PR creation if GitHub Actions PR creation is blocked."
+          fi
       - uses: actions/download-artifact@v5
         with:
           name: release-preview-customer-${{ github.sha }}
@@ -480,7 +517,7 @@ jobs:
           rsync -a --exclude='.git' --exclude='examples' --exclude='tests' --exclude='test' .foodex-thirdparty/tcpdf-source/ backend/app/ThirdParty/tcpdf/
           test -f backend/app/ThirdParty/tcpdf/tcpdf.php
       - name: Set up PHP for dependency runtime and Dashboard ZIP acceptance
-        if: needs.plan.outputs.version == '1.0.127' || needs.plan.outputs.version == '1.0.128' || needs.plan.outputs.version == '1.0.129' || needs.plan.outputs.version == '1.0.130' || needs.plan.outputs.version == '1.0.131' || needs.plan.outputs.version == '1.0.132' || needs.plan.outputs.version == '1.0.133' || needs.plan.outputs.version == '1.0.134' || needs.plan.outputs.version == '1.0.135' || needs.plan.outputs.version == '1.0.136' || needs.plan.outputs.version == '1.0.137' || needs.plan.outputs.version == '1.0.138' || needs.plan.outputs.version == '1.0.139' || needs.plan.outputs.version == '1.0.140' || needs.plan.outputs.version == '1.0.141' || needs.plan.outputs.version == '1.0.142' || needs.plan.outputs.version == '1.0.143' || needs.plan.outputs.version == '1.0.144'
+        if: needs.plan.outputs.version == '1.0.127' || needs.plan.outputs.version == '1.0.128' || needs.plan.outputs.version == '1.0.129' || needs.plan.outputs.version == '1.0.130' || needs.plan.outputs.version == '1.0.131' || needs.plan.outputs.version == '1.0.132' || needs.plan.outputs.version == '1.0.133' || needs.plan.outputs.version == '1.0.134' || needs.plan.outputs.version == '1.0.135' || needs.plan.outputs.version == '1.0.136' || needs.plan.outputs.version == '1.0.137' || needs.plan.outputs.version == '1.0.138' || needs.plan.outputs.version == '1.0.139' || needs.plan.outputs.version == '1.0.140' || needs.plan.outputs.version == '1.0.141' || needs.plan.outputs.version == '1.0.142' || needs.plan.outputs.version == '1.0.143' || needs.plan.outputs.version == '1.0.144' || needs.plan.outputs.version == '1.0.145'
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -651,6 +688,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci-144-upgrade.sh
+      - name: Verify 141 to 145 cumulative Dashboard upgrade from published v1.0.141 setup and v1.0.129 chain
+        if: needs.plan.outputs.version == '1.0.145'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-145-upgrade.sh
       - uses: actions/upload-artifact@v4
         with:
           name: release-dashboard-update-${{ github.sha }}
@@ -945,11 +988,22 @@ jobs:
           git reset --hard "$SOURCE_COMMIT"
           git clean -fdx Release
 
+      - id: release_app_token
+        name: Mint least-privilege Release Sync App token
+        if: ${{ (github.event_name == 'push' || inputs.publish) && secrets.RELEASE_SYNC_APP_ID != '' && secrets.RELEASE_SYNC_APP_PRIVATE_KEY != '' }}
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.RELEASE_SYNC_APP_ID }}
+          private-key: ${{ secrets.RELEASE_SYNC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-actions: write
+
       - name: Synchronize Dashboard update through protected main
         if: ${{ github.event_name == 'push' || inputs.publish }}
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.release_app_token.outputs.token || github.token }}
         run: |
           set -euo pipefail
           sync_branch="release/${CURRENT_VERSION}-dashboard-update-sync"
@@ -1023,11 +1077,14 @@ jobs:
                   raise SystemExit(f"Existing {version} registry SHA differs from published package")
           else:
               if registry.get("current_version") != previous:
-                  # Backfill any intermediate published GitHub Releases (e.g. when a prior sync PR was pending)
+                  # Backfill any intermediate published GitHub Releases (e.g. when a prior sync PR was pending),
+                  # and allow cumulative updates where registry.current_version >= manifest.minimum_current_version.
                   import subprocess
                   cur_parts = [int(x) for x in str(registry.get("current_version", "1.0.0")).split(".")]
                   prev_parts = [int(x) for x in str(previous).split(".")]
-                  if len(cur_parts) == 3 and len(prev_parts) == 3 and cur_parts[:2] == prev_parts[:2] and cur_parts[2] < prev_parts[2]:
+                  if len(cur_parts) == 3 and len(prev_parts) == 3 and cur_parts[:2] == prev_parts[:2] and cur_parts[2] >= prev_parts[2]:
+                      pass
+                  elif len(cur_parts) == 3 and len(prev_parts) == 3 and cur_parts[:2] == prev_parts[:2] and cur_parts[2] < prev_parts[2]:
                       existing_set = {entry.get("version") for entry in registry["releases"]}
                       for patch in range(cur_parts[2] + 1, prev_parts[2] + 1):
                           mid_ver = f"{cur_parts[0]}.{cur_parts[1]}.{patch}"
@@ -1112,11 +1169,14 @@ jobs:
 
           pr_number="$(gh pr list --state open --base main --head "$sync_branch" --json number --jq '.[0].number // empty')"
           if [[ -z "$pr_number" ]]; then
-            gh pr create \
+            if ! gh pr create \
               --base main \
               --head "$sync_branch" \
               --title "release: sync Dashboard update $CURRENT_VERSION" \
-              --body "Register FOODEX $CURRENT_VERSION as published and synchronize the exact Dashboard update artifacts already published in GitHub Release v$CURRENT_VERSION back to protected main."
+              --body "Register FOODEX $CURRENT_VERSION as published and synchronize the exact Dashboard update artifacts already published in GitHub Release v$CURRENT_VERSION back to protected main."; then
+              echo "::notice::Release v$CURRENT_VERSION is published and sync branch $sync_branch ($head_sha) was pushed; GitHub Actions PR creation is disabled by repository settings, so open/merge the sync PR via https://github.com/$GITHUB_REPOSITORY/pull/new/$sync_branch"
+              exit 0
+            fi
             pr_number="$(gh pr list --state open --base main --head "$sync_branch" --json number --jq '.[0].number')"
           fi
 
