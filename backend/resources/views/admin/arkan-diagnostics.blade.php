@@ -24,7 +24,7 @@
 .arkan-table-wrap{overflow-x:auto}
 .arkan-table{width:100%;border-collapse:collapse;font-size:12px}
 .arkan-table th,.arkan-table td{border-bottom:1px solid var(--foodex-border);padding:8px;text-align:start}
-.arkan-pre{background:#f8faf9;border:1px solid var(--foodex-border);border-radius:8px;padding:12px;font-size:12px;overflow:auto;max-height:360px}
+.arkan-pre{background:var(--foodex-background);border:1px solid var(--foodex-border);border-radius:8px;padding:12px;font-size:12px;overflow:auto;max-height:360px}
 </style>
 </head>
 <body>

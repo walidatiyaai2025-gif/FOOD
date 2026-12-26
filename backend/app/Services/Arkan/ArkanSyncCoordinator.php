@@ -210,7 +210,7 @@ final class ArkanSyncCoordinator
 
             $errorCode = $classified['category'] !== ArkanConnectionFailureClassifier::UNKNOWN
                 ? $classified['category']
-                : ($stage === 'preflight' ? 'configuration' : 'sync_failed');
+                : ($stage === 'preflight' ? 'configuration' : ($stage === 'source_probe' ? 'source_probe_failed' : 'unclassified_runtime_error'));
 
             $summary['failure'] = [
                 'correlation_id' => $correlationId,
