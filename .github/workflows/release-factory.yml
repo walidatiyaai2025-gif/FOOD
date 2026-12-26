@@ -1017,10 +1017,54 @@ jobs:
                   raise SystemExit(f"Existing {version} registry SHA differs from published package")
           else:
               if registry.get("current_version") != previous:
-                  raise SystemExit(
-                      f"Registry current_version {registry.get('current_version')} "
-                      f"does not match update minimum_current_version {previous}"
-                  )
+                  # Backfill any intermediate published GitHub Releases (e.g. when a prior sync PR was pending)
+                  import subprocess
+                  cur_parts = [int(x) for x in str(registry.get("current_version", "1.0.0")).split(".")]
+                  prev_parts = [int(x) for x in str(previous).split(".")]
+                  if len(cur_parts) == 3 and len(prev_parts) == 3 and cur_parts[:2] == prev_parts[:2] and cur_parts[2] < prev_parts[2]:
+                      existing_set = {entry.get("version") for entry in registry["releases"]}
+                      for patch in range(cur_parts[2] + 1, prev_parts[2] + 1):
+                          mid_ver = f"{cur_parts[0]}.{cur_parts[1]}.{patch}"
+                          if mid_ver in existing_set:
+                              continue
+                          mid_sha = ""
+                          try:
+                              rel_json = json.loads(subprocess.check_output(
+                                  ["gh", "release", "view", f"v{mid_ver}", "--json", "assets"],
+                                  text=True,
+                              ))
+                              for a in rel_json.get("assets", []):
+                                  if a.get("name") in (f"FOODEX-Update-v{mid_ver}.zip", "FOODEX-Update.zip"):
+                                      digest = str(a.get("digest", ""))
+                                      mid_sha = digest.removeprefix("sha256:")
+                                      break
+                          except Exception:
+                              pass
+                          if not mid_sha:
+                              raise SystemExit(
+                                  f"Registry current_version {registry.get('current_version')} "
+                                  f"does not match update minimum_current_version {previous} (and v{mid_ver} asset digest unavailable)"
+                              )
+                          mid_notes = f"docs/release/UPDATE_NOTES_{mid_ver}.md"
+                          if not Path(mid_notes).is_file():
+                              mid_notes = f"UPDATE_NOTES_{mid_ver}.md"
+                          registry["releases"].append({
+                              "version": mid_ver,
+                              "state": "published",
+                              "registration": "generated-release",
+                              "release_notes": mid_notes,
+                              "dashboard_update_manifest": "Release/Updates/FOODEX-Update.json",
+                              "dashboard_update_package": package_path,
+                              "dashboard_update_checksum": "Release/Updates/FOODEX-Update.sha256.txt",
+                              "dashboard_update_file_list": "Release/Updates/FOODEX-Update.files.txt",
+                              "dashboard_update_sha256": mid_sha,
+                              "note": f"FOODEX {mid_ver} synchronized release backfilled from published GitHub Release v{mid_ver}.",
+                          })
+                  else:
+                      raise SystemExit(
+                          f"Registry current_version {registry.get('current_version')} "
+                          f"does not match update minimum_current_version {previous}"
+                      )
               notes=f"docs/release/UPDATE_NOTES_{version}.md"
               if not Path(notes).is_file():
                   alt_notes=f"UPDATE_NOTES_{version}.md"
