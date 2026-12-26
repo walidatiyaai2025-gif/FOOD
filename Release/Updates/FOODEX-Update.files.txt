@@ -395,6 +395,7 @@ backend/app/Http/Controllers/Admin/AppPreviewConfigurationController.php
 backend/app/Http/Controllers/Admin/AppPreviewController.php
 backend/app/Http/Controllers/Admin/AppPreviewInvalidationController.php
 backend/app/Http/Controllers/Admin/AppVersionController.php
+backend/app/Http/Controllers/Admin/ArkanDiagnosticCenterController.php
 backend/app/Http/Controllers/Admin/ArkanDiscoveryController.php
 backend/app/Http/Controllers/Admin/ArkanIntegrationController.php
 backend/app/Http/Controllers/Admin/ArkanPreviewController.php
@@ -827,6 +828,7 @@ backend/app/Services/Arkan/ArkanStockPreview.php
 backend/app/Services/Arkan/ArkanSyncCoordinator.php
 backend/app/Services/Arkan/ArkanSyncLeaseBudget.php
 backend/app/Services/Arkan/ArkanSyncScheduleService.php
+backend/app/Services/Arkan/ArkanSystemDiagnosticService.php
 backend/app/Services/Arkan/ArkanUnicodeIntegrityService.php
 backend/app/Services/AssistantExternalAiClient.php
 backend/app/Services/AssistantHybridBrain.php
@@ -1880,6 +1882,7 @@ backend/resources/views/admin/administration-hub.blade.php
 backend/resources/views/admin/app-preview.blade.php
 backend/resources/views/admin/app-versions.blade.php
 backend/resources/views/admin/arkan-customer-ledger.blade.php
+backend/resources/views/admin/arkan-diagnostics.blade.php
 backend/resources/views/admin/arkan-integration.blade.php
 backend/resources/views/admin/arkan-preview.blade.php
 backend/resources/views/admin/arkan-reconciliation.blade.php
