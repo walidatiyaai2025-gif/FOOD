@@ -17,9 +17,18 @@ class ArkanDirectSqlSource implements ArkanReadSource
 
     private bool $lastUsedLegacyTls = false;
 
+    private ?ArkanSafeReadQueryExecutor $executor = null;
+
     public function __construct(
-        private readonly ArkanSafeReadQueryExecutor $executor = new ArkanSafeReadQueryExecutor,
-    ) {}
+        ?ArkanSafeReadQueryExecutor $executor = null,
+    ) {
+        $this->executor = $executor ?? new ArkanSafeReadQueryExecutor;
+    }
+
+    private function executor(): ArkanSafeReadQueryExecutor
+    {
+        return $this->executor ??= new ArkanSafeReadQueryExecutor;
+    }
 
     public function lastEffectiveDriver(): ?string
     {
@@ -34,7 +43,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
     public function probe(array $connection): array
     {
         $pdo = $this->connect($connection);
-        $probe = $this->executor->probeQueryCapability($pdo, (string) $this->lastEffectiveDriver);
+        $probe = $this->executor()->probeQueryCapability($pdo, (string) $this->lastEffectiveDriver);
 
         return [
             'healthy' => (bool) ($probe['healthy'] ?? false),
@@ -104,14 +113,14 @@ class ArkanDirectSqlSource implements ArkanReadSource
         // The schema preview is limited to 80 columns for display. Do not use it
         // to select import columns: wide Arkan tables may have price/package fields
         // after that limit. Query metadata on the same read-only connection instead.
-        $columns = $this->executor->fetchTableColumns($pdo, $strategy, $table);
+        $columns = $this->executor()->fetchTableColumns($pdo, $strategy, $table);
 
         $selected = array_values(array_intersect($allowed, $columns));
         if (! in_array($key, $selected, true)) {
             throw new RuntimeException('Arkan source ID column is unavailable.');
         }
 
-        $statement = $this->executor->executeBoundedSelect($pdo, $strategy, $table, $selected, $key, $afterId, $limit + 1);
+        $statement = $this->executor()->executeBoundedSelect($pdo, $strategy, $table, $selected, $key, $afterId, $limit + 1);
         $records = $statement->fetchAll(PDO::FETCH_ASSOC);
         $nextCursor = count($records) > $limit
             ? (int) $records[$limit - 1][$key]
@@ -180,7 +189,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
             throw new RuntimeException('Source identity mismatch');
         }
         $strategy = (string) $this->lastEffectiveDriver;
-        $columnTypes = $this->executor->fetchTableColumnTypes($pdo, $strategy, $table);
+        $columnTypes = $this->executor()->fetchTableColumnTypes($pdo, $strategy, $table);
         $columns = array_values(array_intersect($allowed, array_keys($columnTypes)));
         $key = match ($table) {
             'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryHeader','gl_TempEntryHeader' => 'HeaderID','gl_EntryDetails','wh_PrTransDtls' => 'DetailId','gl_TempEntryDetails' => 'DetailID',default => 'ID'
@@ -192,7 +201,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
         if (! $dates) {
             throw new RuntimeException('No change timestamp');
         }
-        $rows = $this->executor->fetchLiveChanges($pdo, $strategy, $table, $columns, $dates, $key, $since, 10001, $columnTypes);
+        $rows = $this->executor()->fetchLiveChanges($pdo, $strategy, $table, $columns, $dates, $key, $since, 10001, $columnTypes);
         if (count($rows) > 10000) {
             throw new RuntimeException('Change window exceeds cap');
         }
@@ -233,11 +242,11 @@ class ArkanDirectSqlSource implements ArkanReadSource
             'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryHeader','gl_TempEntryHeader' => 'HeaderID','gl_EntryDetails','wh_PrTransDtls' => 'DetailId','gl_TempEntryDetails' => 'DetailID','wh_PrTransTypes' => 'PrTypeId',default => 'ID'
         };
         $strategy = (string) $this->lastEffectiveDriver;
-        $columns = array_values(array_intersect($allowed, $this->executor->fetchTableColumns($pdo, $strategy, $table)));
+        $columns = array_values(array_intersect($allowed, $this->executor()->fetchTableColumns($pdo, $strategy, $table)));
         if (! in_array($key, $columns, true)) {
             throw new RuntimeException('Missing snapshot identity: '.$table);
         }
-        $statement = $this->executor->executeSnapshotQuery($pdo, $strategy, $table, $columns, $key, $afterId);
+        $statement = $this->executor()->executeSnapshotQuery($pdo, $strategy, $table, $columns, $key, $afterId);
         $batch = [];
         $total = 0;
         $stopped = false;
@@ -308,7 +317,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
             }
         }
 
-        $viewCols = $this->executor->fetchViewColumns($pdo, (string) $this->lastEffectiveDriver, $stockViewName);
+        $viewCols = $this->executor()->fetchViewColumns($pdo, (string) $this->lastEffectiveDriver, $stockViewName);
         $missingCols = array_values(array_diff($stockViewColumns, $viewCols));
 
         return [
@@ -439,7 +448,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
             throw new RuntimeException('Source identity mismatch');
         }
 
-        return $this->executor->fetchRecordById($pdo, (string) $this->lastEffectiveDriver, $table, $key, $id, $columns);
+        return $this->executor()->fetchRecordById($pdo, (string) $this->lastEffectiveDriver, $table, $key, $id, $columns);
     }
 
     private function connectOdbcGnutls(array $connection, string $cacheKey, string $fingerprint): PDO
@@ -453,7 +462,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
         $scope = (app()->environment('local') ? 'local-' : 'prod-').substr($fingerprint, 0, 12);
         $pdo = (new ArkanLegacyTlsOdbcConfig)->connect($connection, $scope);
         try {
-            $this->executor->probeQueryCapability($pdo, self::STRATEGY_ODBC_GNUTLS);
+            $this->executor()->probeQueryCapability($pdo, self::STRATEGY_ODBC_GNUTLS);
         } catch (Throwable $e) {
             Cache::forget($cacheKey);
             Cache::put($circuitKey, (int) Cache::get($circuitKey, 0) + 1, now()->addMinutes(5));

@@ -21,7 +21,7 @@ use Throwable;
  */
 final class ArkanSystemDiagnosticService
 {
-    public const SCHEMA_VERSION = '1.0.146';
+    public const SCHEMA_VERSION = '1.0.142';
 
     public const QUEUE_KEY = 'arkan:diagnostics:queued_jobs';
 
@@ -522,14 +522,15 @@ final class ArkanSystemDiagnosticService
         $healthy = is_string($heartbeat) && strtotime($heartbeat) >= (time() - 300);
         $cronInspection = app(SchedulerRuntime::class)->inspectCronPaths();
         $rootVersion = trim((string) @file_get_contents(base_path('../VERSION')));
-        $versionDrift = $rootVersion !== '' && version_compare($rootVersion, self::SCHEMA_VERSION, '<');
+        $expectedVersion = '1.0.146';
+        $versionDrift = $rootVersion !== '' && version_compare($rootVersion, $expectedVersion, '<');
 
         return [
             'last_heartbeat_at' => $heartbeat,
             'healthy' => $healthy,
             'deployment_path' => base_path(),
             'root_version' => $rootVersion !== '' ? $rootVersion : null,
-            'expected_version' => self::SCHEMA_VERSION,
+            'expected_version' => $expectedVersion,
             'version_drift' => $versionDrift,
             'stale_cron_detected' => $cronInspection['stale_cron_detected'],
             'cron_entries' => $cronInspection['entries'],

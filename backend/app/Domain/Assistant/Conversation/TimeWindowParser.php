@@ -3,6 +3,7 @@
 namespace App\Domain\Assistant\Conversation;
 
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 
 final class TimeWindowParser
 {
@@ -45,8 +46,8 @@ final class TimeWindowParser
         return match ($key) {
             'today' => [$now->startOfDay(), $now->startOfDay()->addDay()],
             'yesterday' => [$now->startOfDay()->subDay(), $now->startOfDay()],
-            'this_week' => [$now->startOfWeek(), $now->startOfWeek()->addWeek()],
-            'last_week' => [$now->startOfWeek()->subWeek(), $now->startOfWeek()],
+            'this_week' => [$now->startOfWeek(CarbonInterface::MONDAY), $now->startOfWeek(CarbonInterface::MONDAY)->addWeek()],
+            'last_week' => [$now->startOfWeek(CarbonInterface::MONDAY)->subWeek(), $now->startOfWeek(CarbonInterface::MONDAY)],
             'this_month' => [$now->startOfMonth(), $now->startOfMonth()->addMonth()],
             'last_month' => [$now->startOfMonth()->subMonth(), $now->startOfMonth()],
             default => [$now->startOfDay(), $now->startOfDay()->addDay()],
