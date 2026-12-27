@@ -785,6 +785,29 @@ final class ArkanFinalParityV149Test extends TestCase
 
         $b2bCustomer = B2bCustomer::query()->findOrFail($b2bCustomerId);
         $summary = app(B2bAccountLedgerService::class)->summary($b2bCustomer);
-        $this->assertEquals(-108319.501, $summary['balance']);
+        // Never sum EGP and USD directly; separate balances per currency are maintained.
+        $this->assertSame('EGP', $summary['currency']);
+        $this->assertEquals(-100.001, $summary['balance']);
+        $this->assertEquals(-100.001, $summary['balances_by_currency']['EGP']['balance']);
+        $this->assertEquals(-108219.500, $summary['balances_by_currency']['USD']['balance']);
+
+        // Unexpected EUR (CurrencyId=8) transaction must remain quarantined as currency_not_confirmed
+        DB::table('arkan_preview_rows')->insert([
+            'environment' => 'production',
+            'source_table' => 'wh_TransHeader',
+            'source_id' => 1032248,
+            'payload' => json_encode([
+                'HeaderId' => 1032248, 'CustomerId' => 3564, 'StoreId' => 1, 'TransType' => 3, 'Status' => 1,
+                'TransDate' => '20261221', 'CurrencyId' => 8, 'CurrencyRate' => 50, 'TotalCurrency' => 0,
+                'Total' => 500, 'NetTotal' => 500, 'Paid' => 0, 'Balance' => 500,
+                'HdrDiscount' => 0, 'HdrTax' => 0, 'HdrAddition' => 0, 'PaidCash' => 0, 'PaidByVisa' => 0, 'Periodterm' => 0, 'PayType' => 1, 'PriceType' => 5,
+            ]),
+            'observed_at' => now(),
+        ]);
+        $ops->enqueue('wh_TransHeader', [['HeaderId' => 1032248, 'TransType' => 3]]);
+        $ops->run(50);
+        $eurJob = DB::table('arkan_operational_jobs')->where('domain', 'document')->where('source_id', 1032248)->first();
+        $this->assertNotNull($eurJob);
+        $this->assertSame('currency_not_confirmed', $eurJob->reason);
     }
 }

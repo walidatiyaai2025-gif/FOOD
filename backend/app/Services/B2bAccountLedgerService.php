@@ -43,11 +43,11 @@ final class B2bAccountLedgerService
             ->filter(fn (mixed $currency): bool => is_string($currency) && $currency !== '')
             ->unique()
             ->values();
-        $allBaseEgpBacked = $transactionCurrencies->count() > 1
-            && $transactions->every(fn (array $row): bool => $this->normalizeCurrency($row['currency'] ?? '') === 'EGP'
-                || ($row['base_currency'] ?? null) === 'EGP');
+        $onlyApprovedDualCurrency = $transactionCurrencies->every(
+            fn (string $c): bool => in_array($this->normalizeCurrency($c), ['EGP', 'USD'], true),
+        );
         abort_if(
-            $transactionCurrencies->count() > 1 && ! $allBaseEgpBacked,
+            $transactionCurrencies->count() > 1 && ! $onlyApprovedDualCurrency,
             409,
             'Account financial history contains mixed currencies and cannot be combined safely.',
         );
@@ -56,28 +56,51 @@ final class B2bAccountLedgerService
         $add3 = static fn (string $a, string $b): string => function_exists('bcadd') ? bcadd($a, $b, 3) : number_format((float) $a + (float) $b, 3, '.', '');
         $sub3 = static fn (string $a, string $b): string => function_exists('bcsub') ? bcsub($a, $b, 3) : number_format((float) $a - (float) $b, 3, '.', '');
 
-        $debitsStr = '0.000';
-        $creditsStr = '0.000';
-        $purchasesStr = '0.000';
+        $byCurrency = [];
         foreach ($transactions as $row) {
-            $debitsStr = $add3($debitsStr, $dec($row['debit']));
-            $creditsStr = $add3($creditsStr, $dec($row['credit']));
+            $cur = $this->normalizeCurrency($row['currency'] ?? 'EGP');
+            $byCurrency[$cur] ??= ['debits' => '0.000', 'credits' => '0.000', 'purchases' => '0.000'];
+            $byCurrency[$cur]['debits'] = $add3($byCurrency[$cur]['debits'], $dec($row['debit']));
+            $byCurrency[$cur]['credits'] = $add3($byCurrency[$cur]['credits'], $dec($row['credit']));
             if ($row['type'] === 'invoice') {
-                $purchasesStr = $add3($purchasesStr, $dec($row['debit']));
+                $byCurrency[$cur]['purchases'] = $add3($byCurrency[$cur]['purchases'], $dec($row['debit']));
             }
         }
 
-        $totalDebits = (float) $debitsStr;
-        $totalCredits = (float) $creditsStr;
-        $totalPurchases = (float) $purchasesStr;
+        $balancesByCurrency = [];
+        foreach ($byCurrency as $cur => $totals) {
+            $curBal = (float) $sub3($totals['credits'], $totals['debits']);
+            $balancesByCurrency[$cur] = [
+                'currency' => $cur,
+                'total_debits' => (float) $totals['debits'],
+                'total_credits' => (float) $totals['credits'],
+                'total_purchases' => (float) $totals['purchases'],
+                'balance' => $curBal,
+                'balance_direction' => $curBal > 0 ? 'company_owes_customer' : ($curBal < 0 ? 'customer_owes_company' : 'settled'),
+                'outstanding_receivable' => round(max(0 - $curBal, 0), 3),
+                'customer_credit_balance' => round(max($curBal, 0), 3),
+            ];
+        }
+
+        $currency = $transactionCurrencies->count() === 1
+            ? (string) $transactionCurrencies->first()
+            : ($byCurrency !== [] && isset($byCurrency['EGP']) ? 'EGP' : ($transactionCurrencies->first() ?? $this->currencyFor($customer, $storeId)));
+        $primary = $balancesByCurrency[$currency] ?? [
+            'total_debits' => 0.0,
+            'total_credits' => 0.0,
+            'total_purchases' => 0.0,
+            'balance' => 0.0,
+        ];
+        $totalDebits = (float) $primary['total_debits'];
+        $totalCredits = (float) $primary['total_credits'];
+        $totalPurchases = (float) $primary['total_purchases'];
         // Business-facing convention (#893): positive means customer credit;
-        // negative means the customer owes the company.
-        $balance = (float) $sub3($creditsStr, $debitsStr);
+        // negative means the customer owes the company. Never sum EGP and USD directly.
+        $balance = (float) $primary['balance'];
         $creditLimit = (float) $dec($account->credit_limit);
         $outstandingReceivable = round(max(0 - $balance, 0), 3);
         $customerCreditBalance = round(max($balance, 0), 3);
         $availableCreditLine = round(max($creditLimit - $outstandingReceivable, 0), 3);
-        $currency = $allBaseEgpBacked ? 'EGP' : ($transactionCurrencies->first() ?? $this->currencyFor($customer, $storeId));
         [$openAmount, $overdueAmount] = $this->invoiceExposure($customer, $storeId);
 
         $lastPayment = $transactions
@@ -100,6 +123,7 @@ final class B2bAccountLedgerService
             'credit_limit' => $creditLimit,
             'available_credit_line' => $availableCreditLine,
             'purchasing_power' => round($availableCreditLine + $customerCreditBalance, 3),
+            'balances_by_currency' => $balancesByCurrency,
             'open_amount' => $openAmount,
             'overdue_amount' => $overdueAmount,
             'last_payment' => $lastPayment,

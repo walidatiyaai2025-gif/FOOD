@@ -257,7 +257,7 @@ final class ArkanReconciliationService
                     }
                 }
 
-                if ($customerId > 0 && $status === 1) {
+                if ($customerId > 0 && $status === 1 && in_array((int) ($data['CurrencyId'] ?? 1), [0, 1], true)) {
                     $customerSources[$customerId] ??= [
                         'invoices_net' => '0.000',
                         'invoices_paid' => '0.000',
@@ -333,7 +333,7 @@ final class ArkanReconciliationService
                 $grp->records++;
                 $grp->TransVal = round($grp->TransVal + $val, 6);
 
-                if ($customerId > 0 && $status === 1 && $val > 0.0005) {
+                if ($customerId > 0 && $status === 1 && $val > 0.0005 && in_array((int) ($data['CurrencyId'] ?? 1), [0, 1], true)) {
                     $customerSources[$customerId] ??= [
                         'invoices_net' => '0.000',
                         'invoices_paid' => '0.000',

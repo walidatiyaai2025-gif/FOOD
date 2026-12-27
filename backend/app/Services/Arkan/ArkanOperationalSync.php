@@ -84,8 +84,6 @@ final class ArkanOperationalSync
         return match ((int) ($r['CurrencyId'] ?? -1)) {
             0, 1 => 'EGP',
             2 => 'USD',
-            8 => 'EUR',
-            9 => 'SAR',
             default => throw new DomainException('currency_not_confirmed'),
         };
     }
