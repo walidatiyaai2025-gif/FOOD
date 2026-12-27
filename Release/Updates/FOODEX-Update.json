@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.145",
+  "target_version": "1.0.146",
   "minimum_current_version": "1.0.141",
   "source_base": "d0874456a9ac9d576f53b7c4fe21a32796983481",
-  "source_commit": "61b9496b6960e8e4b6f81dbdc4f4b5871d1f2e16",
-  "sha256": "9ad0df6b3c5b8cbbddae1fddec491641d363decbabc897b8a850fa6f5469a8c6",
+  "source_commit": "bc31f624fd97ca9de99c4dcddb928b1f87df1a4f",
+  "sha256": "0fff83fcdd4de14ebe7bcf167f7664737535f7d6144cc61c2685d17756c83ea7",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -247,20 +247,20 @@
     "backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php"
   ],
   "delta": {
-    "file_count": 2102,
-    "source_file_count": 1984,
+    "file_count": 2103,
+    "source_file_count": 1985,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Build `1.0.145` cumulatively against `v1.0.141` (`minimum_current_version: 1.0.141`) so production `v1.0.141` upgrades directly to `v1.0.145` without installing `142`, `143`, or `144`. Register `1.0.144` in `RELEASE_REGISTRY.json` (`RECOVERY_139_144`) and fix `release-factory.yml` cumulative/bot-PR-permission handling. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.145+145` with `deps-1.0.129` runtime carry-forward.",
+  "release_notes": "Introduce centralized driver-aware `ArkanSafeReadQueryExecutor` routing `pdo_odbc_gnutls` (FreeTDS) through strictly allowlisted direct SELECTs with typed integer bounds and canonical datetime literals while retaining parameterized prepared statements on `pdo_sqlsrv`, plus `probeQueryCapability()` and a 3-failure circuit breaker. Enhance `ArkanConnectionFailureClassifier` to accept `Throwable` directly and accurately classify `HY090` (`driver_query_compatibility`) vs `08001` (`tls`). Add live `wh_Items` / source fallback and `dryRun()` diff preview to `ArkanArabicRepairService` (covering product `37686` and all 54 corrupted candidates). Add stale cron path inspection (`vanfoodex.50sols.com` vs `foodex.50sols.com`), safe repair preview/apply to `SchedulerRuntime`, and root `VERSION` drift detection to `ArkanSystemDiagnosticService`. Build `1.0.146` cumulatively from `v1.0.141` (`minimum_current_version: 1.0.141`) supporting direct `1.0.141 → 1.0.146` and `1.0.145 → 1.0.146` upgrades.",
   "dashboard_fields": {
-    "target_version": "1.0.145",
+    "target_version": "1.0.146",
     "minimum_current_version": "1.0.141",
-    "source_commit": "61b9496b6960e8e4b6f81dbdc4f4b5871d1f2e16",
-    "sha256": "9ad0df6b3c5b8cbbddae1fddec491641d363decbabc897b8a850fa6f5469a8c6",
+    "source_commit": "bc31f624fd97ca9de99c4dcddb928b1f87df1a4f",
+    "sha256": "0fff83fcdd4de14ebe7bcf167f7664737535f7d6144cc61c2685d17756c83ea7",
     "contains_migrations": true,
-    "release_notes": "Build `1.0.145` cumulatively against `v1.0.141` (`minimum_current_version: 1.0.141`) so production `v1.0.141` upgrades directly to `v1.0.145` without installing `142`, `143`, or `144`. Register `1.0.144` in `RELEASE_REGISTRY.json` (`RECOVERY_139_144`) and fix `release-factory.yml` cumulative/bot-PR-permission handling. Synchronize `VERSION` and Customer/Driver/Van apps to `1.0.145+145` with `deps-1.0.129` runtime carry-forward."
+    "release_notes": "Introduce centralized driver-aware `ArkanSafeReadQueryExecutor` routing `pdo_odbc_gnutls` (FreeTDS) through strictly allowlisted direct SELECTs with typed integer bounds and canonical datetime literals while retaining parameterized prepared statements on `pdo_sqlsrv`, plus `probeQueryCapability()` and a 3-failure circuit breaker. Enhance `ArkanConnectionFailureClassifier` to accept `Throwable` directly and accurately classify `HY090` (`driver_query_compatibility`) vs `08001` (`tls`). Add live `wh_Items` / source fallback and `dryRun()` diff preview to `ArkanArabicRepairService` (covering product `37686` and all 54 corrupted candidates). Add stale cron path inspection (`vanfoodex.50sols.com` vs `foodex.50sols.com`), safe repair preview/apply to `SchedulerRuntime`, and root `VERSION` drift detection to `ArkanSystemDiagnosticService`. Build `1.0.146` cumulatively from `v1.0.141` (`minimum_current_version: 1.0.141`) supporting direct `1.0.141 → 1.0.146` and `1.0.145 → 1.0.146` upgrades."
   }
 }

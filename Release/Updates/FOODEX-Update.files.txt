@@ -816,6 +816,7 @@ backend/app/Services/Arkan/ArkanReportRegistry.php
 backend/app/Services/Arkan/ArkanRepresentativeDriverProjection.php
 backend/app/Services/Arkan/ArkanRepresentativeScopeService.php
 backend/app/Services/Arkan/ArkanRuntimeOrchestrator.php
+backend/app/Services/Arkan/ArkanSafeReadQueryExecutor.php
 backend/app/Services/Arkan/ArkanScheduledSyncJob.php
 backend/app/Services/Arkan/ArkanSecretRedactor.php
 backend/app/Services/Arkan/ArkanSourceCatalog.php
