@@ -11,12 +11,14 @@ use App\Services\Arkan\ArkanDiagnosticReportService;
 use App\Services\Arkan\ArkanDirectSqlSource;
 use App\Services\Arkan\ArkanGateService;
 use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanOperationalSync;
 use App\Services\Arkan\ArkanParityEngineService;
 use App\Services\Arkan\ArkanPostUpdateConvergenceService;
 use App\Services\Arkan\ArkanReconciliationService;
 use App\Services\Arkan\ArkanRuntimeOrchestrator;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -419,7 +421,29 @@ final class ArkanFinalParityV149Test extends TestCase
             'username' => 'read_only',
             'password' => 'secret-pw',
         ]);
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'production',
+            'enabled' => true,
+            'products_enabled' => true,
+            'mode' => 'direct_sql',
+            'host' => '127.0.0.1',
+            'port' => 1433,
+            'database' => 'Foodex',
+            'username' => 'read_only',
+            'password' => 'secret-pw',
+        ]);
         app(ArkanConvergence::class)->save('operational.control', ['enabled' => true, 'paused' => false]);
+        config()->set('arkan.allow_real_source_trials', true);
+        config()->set('arkan.allow_operational_reads', true);
+        config()->set('arkan.allow_native_materialization', true);
+        app(ArkanConvergence::class)->save(ArkanGateService::SCOPE, [
+            'real_source_trials' => true,
+            'operational_reads' => true,
+            'scheduled_apply' => true,
+            'native_materialization' => true,
+            'approved_by' => (int) $admin->getKey(),
+            'approved_at' => now('UTC')->toIso8601String(),
+        ]);
         config()->set('arkan.allow_real_source_trials', true);
         config()->set('arkan.allow_operational_reads', true);
         config()->set('arkan.allow_scheduled_apply', true);
@@ -491,5 +515,100 @@ final class ArkanFinalParityV149Test extends TestCase
         $this->assertSame($json['active_discrepancies_count'], $diag['active_discrepancies_count']);
         $this->assertStringContainsString('run_id='.$json['run_id'], $csv);
         $this->assertStringContainsString('active_discrepancies='.$json['active_discrepancies_count'], $csv);
+    }
+
+    public function test_mapping_metadata_streaming_and_stale_resync_recovery_stay_within_512mb(): void
+    {
+        $admin = $this->makeSuperAdmin();
+        // Seed 2,500 legacy_import_mappings with bulky metadata JSON blobs
+        $rows = [];
+        $now = now();
+        $pad = str_repeat('X', 2048);
+        for ($i = 1; $i <= 2500; $i++) {
+            $rows[] = [
+                'source_system' => ArkanAdditiveMaterializer::SOURCE_SYSTEM,
+                'source_table' => 'wh_TransHeader',
+                'source_key' => (string) (50000 + $i),
+                'target_table' => 'invoices',
+                'target_id' => $i,
+                'source_hash' => hash('sha256', (string) $i),
+                'metadata' => json_encode(['source' => ['Status' => 1, 'NetTotal' => 100.5, 'Paid' => 50, 'Notes' => $pad]]),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+        foreach (array_chunk($rows, 500) as $chunk) {
+            DB::table('legacy_import_mappings')->insert($chunk);
+        }
+
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'production',
+            'enabled' => true,
+            'products_enabled' => true,
+            'mode' => 'direct_sql',
+            'host' => '127.0.0.1',
+            'port' => 1433,
+            'database' => 'Foodex',
+            'username' => 'read_only',
+            'password' => 'secret-pw',
+        ]);
+        app(ArkanConvergence::class)->save('operational.control', ['enabled' => true, 'paused' => false]);
+        config()->set('arkan.allow_real_source_trials', true);
+        config()->set('arkan.allow_operational_reads', true);
+        config()->set('arkan.allow_native_materialization', true);
+        app(ArkanConvergence::class)->save(ArkanGateService::SCOPE, [
+            'real_source_trials' => true,
+            'operational_reads' => true,
+            'scheduled_apply' => true,
+            'native_materialization' => true,
+            'approved_by' => (int) $admin->getKey(),
+            'approved_at' => now('UTC')->toIso8601String(),
+        ]);
+        app(ArkanConvergence::class)->save('operational.snapshot.wh_TransHeader', ['complete_at' => $now->toIso8601String()]);
+        app(ArkanConvergence::class)->save('operational.snapshot.wh_TransDetails', ['complete_at' => $now->toIso8601String()]);
+        app(ArkanConvergence::class)->save('operational.snapshot.wh_PrTrans', ['complete_at' => $now->toIso8601String()]);
+
+        $beforeMem = memory_get_usage(true);
+        $health = app(ArkanOperationalSync::class)->seed();
+        $deltaMb = (memory_get_usage(true) - $beforeMem) / (1024 * 1024);
+
+        $this->assertIsArray($health);
+        $this->assertLessThan(64, $deltaMb);
+
+        // Mark convergence completed for current version (as in installed v149 prior to OOM tick)
+        app(ArkanConvergence::class)->save('post_update.convergence', [
+            'version' => trim((string) @file_get_contents(base_path('../VERSION'))) ?: '1.0.149',
+            'status' => 'completed',
+        ]);
+
+        // Simulate a stale `running` corrective resync job after fatal OOM termination
+        $staleId = 'b52beff6-9ab8-4576-bacf-af355d8b3db4';
+        $stalePayload = [
+            'id' => $staleId,
+            'environment' => 'production',
+            'action' => 'execute',
+            'scope' => 'full',
+            'attempt' => 1,
+            'actor_id' => (int) $admin->getKey(),
+            'status' => 'running',
+            'queued_at' => now('UTC')->subMinutes(10)->toIso8601String(),
+            'started_at' => now('UTC')->subMinutes(8)->toIso8601String(),
+            'completed_at' => null,
+            'result' => null,
+            'error' => null,
+        ];
+        Cache::put("arkan.resync_job.{$staleId}", $stalePayload, now()->addHours(6));
+        Cache::put('arkan.resync_latest.production', $stalePayload, now()->addHours(6));
+
+        $tick = app(ArkanRuntimeOrchestrator::class)->tick();
+        $this->assertSame('ok', $tick['status']);
+
+        $recovered = app(ArkanParityEngineService::class)->resyncJobStatus($staleId);
+        $this->assertSame('failed', $recovered['status']);
+        $this->assertSame('stale_process_terminated_recovered', $recovered['error']);
+        $this->assertNotEmpty($recovered['retried_as']);
+
+        $retried = app(ArkanParityEngineService::class)->resyncJobStatus($recovered['retried_as']);
+        $this->assertSame('completed', $retried['status']);
     }
 }

@@ -394,6 +394,9 @@ final class ArkanOperationalSync
                 return ['waiting' => true, 'remaining' => $remaining];
             }
             foreach ($jobs as $job) {
+                if (memory_get_usage(true) > 340 * 1024 * 1024) {
+                    break;
+                }
                 try {
                     DB::transaction(function () use ($job) {
                         $current = DB::table('arkan_operational_jobs')->where('id', $job->id)->lockForUpdate()->first();
@@ -578,35 +581,51 @@ final class ArkanOperationalSync
             $query = DB::table($table)
                 ->where('source_system', self::SOURCE)
                 ->where('source_table', $sourceTable)
-                ->where('target_table', $targetTable);
+                ->where('target_table', $targetTable)
+                ->orderBy('id');
             if ($table === 'arkan_import_links') {
                 $query->where('scope_key', 'global');
             }
-            foreach ($query->pluck('source_key') as $key) {
-                $keys[(string) $key] = true;
-            }
+            $query->chunkById(1000, static function ($rows) use (&$keys): void {
+                foreach ($rows as $row) {
+                    $keys[(string) $row->source_key] = true;
+                }
+            });
         }
 
         return $keys;
     }
 
     /**
+     * Stream mapping metadata in bounded chunks and retain only scalar baseline fields
+     * needed for delta comparison (never hold full decoded JSON blobs in memory).
+     *
      * @param  list<string>  $targetTables
      * @return array<string,array<string,array<string,mixed>>>
      */
     private function mappingMetadataByKey(string $sourceTable, array $targetTables): array
     {
         $result = [];
-        foreach (DB::table('legacy_import_mappings')
+        DB::table('legacy_import_mappings')
             ->where('source_system', self::SOURCE)
             ->where('source_table', $sourceTable)
             ->whereIn('target_table', $targetTables)
-            ->get(['source_key', 'target_table', 'metadata']) as $row) {
-            $decoded = json_decode((string) ($row->metadata ?? '{}'), true);
-            $result[(string) $row->target_table][(string) $row->source_key] = is_array($decoded['source'] ?? null)
-                ? $decoded['source']
-                : [];
-        }
+            ->orderBy('id')
+            ->select(['id', 'source_key', 'target_table', 'metadata'])
+            ->chunkById(500, static function ($rows) use (&$result): void {
+                foreach ($rows as $row) {
+                    $decoded = json_decode((string) ($row->metadata ?? '{}'), true);
+                    $src = is_array($decoded['source'] ?? null) ? $decoded['source'] : [];
+                    $compact = [];
+                    foreach (['Status', 'NetTotal', 'Paid', 'CloseStatus', 'TransVal'] as $field) {
+                        if (array_key_exists($field, $src)) {
+                            $compact[$field] = $src[$field];
+                        }
+                    }
+                    $result[(string) $row->target_table][(string) $row->source_key] = $compact;
+                    unset($decoded, $src, $compact);
+                }
+            });
 
         return $result;
     }
