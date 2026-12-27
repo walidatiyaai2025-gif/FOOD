@@ -1,3 +1,9 @@
+# FOODEX 1.0.152 Release Notes
+
+- Currency-aware Arkan reconciliation keeps EGP and USD balances separate and exposes per-currency evidence.
+- Pending payments remain excluded from collected credits; no balancing entries are manufactured.
+- Includes the merged Arkan reconciliation fix and the required release identity synchronization.
+
 # FOODEX 1.0.151 — Final Arkan Convergence — Release Notes
 
 ## Production release
