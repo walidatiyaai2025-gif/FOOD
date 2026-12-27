@@ -44,6 +44,15 @@ final class ArkanReconciliationService
         return function_exists('bccomp') ? bccomp(ltrim($a, '-'), '0.000', 3) > 0 : abs((float) $a) > 0.0005;
     }
 
+    private function sourceCurrency(mixed $currencyId): ?string
+    {
+        return match ((int) $currencyId) {
+            0, 1 => 'EGP',
+            2 => 'USD',
+            default => null,
+        };
+    }
+
     /** @return array<string,mixed> */
     public function buildReport(string $environment = 'production'): array
     {
@@ -257,7 +266,8 @@ final class ArkanReconciliationService
                     }
                 }
 
-                if ($customerId > 0 && $status === 1 && in_array((int) ($data['CurrencyId'] ?? 1), [0, 1], true)) {
+                $currency = $this->sourceCurrency($data['CurrencyId'] ?? 1);
+                if ($customerId > 0 && $status === 1 && $currency !== null) {
                     $customerSources[$customerId] ??= [
                         'invoices_net' => '0.000',
                         'invoices_paid' => '0.000',
@@ -265,16 +275,27 @@ final class ArkanReconciliationService
                         'receipts_credit' => '0.000',
                         'refunds_debit' => '0.000',
                         'type50_orders' => 0,
+                        'by_currency' => [],
                     ];
+                    $customerSources[$customerId]['by_currency'][$currency] ??= [
+                        'invoices_net' => '0.000',
+                        'invoices_paid' => '0.000',
+                        'returns_credit' => '0.000',
+                        'receipts_credit' => '0.000',
+                        'refunds_debit' => '0.000',
+                        'type50_orders' => 0,
+                    ];
+                    $bucket =& $customerSources[$customerId]['by_currency'][$currency];
                     if (in_array($transType, [3, 19], true)) {
-                        $customerSources[$customerId]['invoices_net'] = $this->bcAdd3($customerSources[$customerId]['invoices_net'], $this->dec($netTotal));
-                        $customerSources[$customerId]['invoices_paid'] = $this->bcAdd3($customerSources[$customerId]['invoices_paid'], $this->dec($paid));
+                        $bucket['invoices_net'] = $this->bcAdd3($bucket['invoices_net'], $this->dec($netTotal));
+                        $bucket['invoices_paid'] = $this->bcAdd3($bucket['invoices_paid'], $this->dec($paid));
                     } elseif (in_array($transType, [4, 20], true)) {
                         $amt = abs($netTotal) > 0.0005 ? abs($netTotal) : abs($total);
-                        $customerSources[$customerId]['returns_credit'] = $this->bcAdd3($customerSources[$customerId]['returns_credit'], $this->dec($amt));
+                        $bucket['returns_credit'] = $this->bcAdd3($bucket['returns_credit'], $this->dec($amt));
                     } elseif ($transType === 50) {
-                        $customerSources[$customerId]['type50_orders']++;
+                        $bucket['type50_orders']++;
                     }
+                    unset($bucket);
                 }
 
                 if (in_array($transType, [3, 4, 19, 20, 31, 39, 50], true)) {
@@ -333,7 +354,8 @@ final class ArkanReconciliationService
                 $grp->records++;
                 $grp->TransVal = round($grp->TransVal + $val, 6);
 
-                if ($customerId > 0 && $status === 1 && $val > 0.0005 && in_array((int) ($data['CurrencyId'] ?? 1), [0, 1], true)) {
+                $currency = $this->sourceCurrency($data['CurrencyId'] ?? 1);
+                if ($customerId > 0 && $status === 1 && $val > 0.0005 && $currency !== null) {
                     $customerSources[$customerId] ??= [
                         'invoices_net' => '0.000',
                         'invoices_paid' => '0.000',
@@ -341,12 +363,23 @@ final class ArkanReconciliationService
                         'receipts_credit' => '0.000',
                         'refunds_debit' => '0.000',
                         'type50_orders' => 0,
+                        'by_currency' => [],
                     ];
+                    $customerSources[$customerId]['by_currency'][$currency] ??= [
+                        'invoices_net' => '0.000',
+                        'invoices_paid' => '0.000',
+                        'returns_credit' => '0.000',
+                        'receipts_credit' => '0.000',
+                        'refunds_debit' => '0.000',
+                        'type50_orders' => 0,
+                    ];
+                    $bucket =& $customerSources[$customerId]['by_currency'][$currency];
                     if (in_array($prType, [1, 6], true) && $invHeader === 0) {
-                        $customerSources[$customerId]['receipts_credit'] = $this->bcAdd3($customerSources[$customerId]['receipts_credit'], $this->dec($val));
+                        $bucket['receipts_credit'] = $this->bcAdd3($bucket['receipts_credit'], $this->dec($val));
                     } elseif ($prType === 2) {
-                        $customerSources[$customerId]['refunds_debit'] = $this->bcAdd3($customerSources[$customerId]['refunds_debit'], $this->dec($val));
+                        $bucket['refunds_debit'] = $this->bcAdd3($bucket['refunds_debit'], $this->dec($val));
                     }
+                    unset($bucket);
                 }
 
                 if (in_array($prType, [1, 2, 3, 4, 6, 7], true)) {
@@ -765,18 +798,15 @@ final class ArkanReconciliationService
             }
 
             $srcPayload = $sourceCustomerPayloads[$sourceId] ?? [];
-            $src = $customerSources[$sourceId] ?? [
-                'invoices_net' => 0.0,
-                'invoices_paid' => 0.0,
-                'returns_credit' => 0.0,
-                'receipts_credit' => 0.0,
-                'refunds_debit' => 0.0,
-                'type50_orders' => 0,
-            ];
-            $srcCredits = $this->bcAdd3($this->bcAdd3($this->dec($src['returns_credit']), $this->dec($src['invoices_paid'])), $this->dec($src['receipts_credit']));
-            $srcDebits = $this->bcAdd3($this->dec($src['invoices_net']), $this->dec($src['refunds_debit']));
-            $srcBalanceStr = $this->bcSub3($srcCredits, $srcDebits);
-            $srcBalance = (float) $srcBalanceStr;
+            $src = $customerSources[$sourceId] ?? ['by_currency' => []];
+            $srcBuckets = is_array($src['by_currency'] ?? null) ? $src['by_currency'] : [];
+            $sourceBalances = [];
+            foreach ($srcBuckets as $currency => $bucket) {
+                $srcCredits = $this->bcAdd3($this->bcAdd3($this->dec($bucket['returns_credit'] ?? 0), $this->dec($bucket['invoices_paid'] ?? 0)), $this->dec($bucket['receipts_credit'] ?? 0));
+                $srcDebits = $this->bcAdd3($this->dec($bucket['invoices_net'] ?? 0), $this->dec($bucket['refunds_debit'] ?? 0));
+                $sourceBalances[$currency] = $this->bcSub3($srcCredits, $srcDebits);
+            }
+
             $srcCreditLimitStr = is_numeric($srcPayload['CreditLimit'] ?? null)
                 ? $this->dec($srcPayload['CreditLimit'])
                 : null;
@@ -790,13 +820,33 @@ final class ArkanReconciliationService
                 $nativeError = class_basename($e);
             }
 
-            $nativeBalanceStr = $nativeSummary !== null ? $this->dec($nativeSummary['balance']) : null;
-            $nativeBalance = $nativeBalanceStr !== null ? (float) $nativeBalanceStr : null;
-            $nativeCreditLimitStr = $this->dec($account->credit_limit);
-            $nativeCreditLimit = (float) $nativeCreditLimitStr;
-            $balanceDiffStr = $nativeBalanceStr !== null ? $this->bcSub3($nativeBalanceStr, $srcBalanceStr) : null;
-            $balanceDiff = $balanceDiffStr !== null ? (float) $balanceDiffStr : null;
-            $creditDiffStr = $srcCreditLimitStr !== null ? $this->bcSub3($nativeCreditLimitStr, $srcCreditLimitStr) : '0.000';
+            $nativeByCurrency = is_array($nativeSummary['balances_by_currency'] ?? null)
+                ? $nativeSummary['balances_by_currency']
+                : [];
+            $currencyBalances = [];
+            $isBalanceMismatch = $nativeError !== null;
+            foreach (array_unique(array_merge(array_keys($sourceBalances), array_keys($nativeByCurrency))) as $currency) {
+                $sourceBalanceStr = $sourceBalances[$currency] ?? '0.000';
+                $nativeBalanceStrForCurrency = isset($nativeByCurrency[$currency]['balance'])
+                    ? $this->dec($nativeByCurrency[$currency]['balance'])
+                    : '0.000';
+                $diffStr = $this->bcSub3($nativeBalanceStrForCurrency, $sourceBalanceStr);
+                $currencyBalances[$currency] = [
+                    'source_balance' => (float) $sourceBalanceStr,
+                    'native_balance' => (float) $nativeBalanceStrForCurrency,
+                    'difference' => (float) $diffStr,
+                ];
+                if ($this->isNonZero($diffStr)) {
+                    $isBalanceMismatch = true;
+                }
+            }
+            $primaryCurrency = array_key_exists('EGP', $currencyBalances) ? 'EGP' : (string) (array_key_first($currencyBalances) ?? 'EGP');
+            $srcBalance = (float) ($sourceBalances[$primaryCurrency] ?? '0.000');
+            $nativeBalance = isset($currencyBalances[$primaryCurrency]) ? (float) $currencyBalances[$primaryCurrency]['native_balance'] : 0.0;
+            $balanceDiff = isset($currencyBalances[$primaryCurrency]) ? (float) ($currencyBalances[$primaryCurrency]['difference']) : 0.0;
+            $nativeBalanceStr = $this->dec($nativeBalance);
+            $balanceDiffStr = $this->dec($balanceDiff);
+            $creditDiffStr = $srcCreditLimitStr !== null ? $this->bcSub3($this->dec($account->credit_limit), $srcCreditLimitStr) : '0.000';
             $creditDiff = (float) $creditDiffStr;
 
             $isCreditMismatch = $srcCreditLimitStr !== null && $this->isNonZero($creditDiffStr);
@@ -831,7 +881,8 @@ final class ArkanReconciliationService
                 'source_balance' => $srcBalance,
                 'native_balance' => $nativeBalance,
                 'balance_diff' => $balanceDiff,
-                'type50_orders' => (int) $src['type50_orders'],
+                'currency_balances' => $currencyBalances,
+                'type50_orders' => (int) ($src['type50_orders'] ?? 0),
                 'reasons' => $reasons,
                 'native_error' => $nativeError,
                 'status' => ($isBalanceMismatch || $isCreditMismatch || $hasDoubleCountRisk) ? 'discrepancy' : 'matched',
