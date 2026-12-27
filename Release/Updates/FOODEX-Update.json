@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.148",
+  "target_version": "1.0.149",
   "minimum_current_version": "1.0.141",
   "source_base": "d0874456a9ac9d576f53b7c4fe21a32796983481",
-  "source_commit": "e427f47cde5fe2fed00e3a9384d58566be22c56a",
-  "sha256": "059fc2d6e59c742d95281c17ec8a3a497ebf7db859fbe520427c3ca9282c1804",
+  "source_commit": "d5620c3e8dbfbf4ea006361a8a3fdec0812ae719",
+  "sha256": "028c430e215e92f0dffb3b6e6c552a931dd905877cc09bd65fc4db1287e64b04",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -254,13 +254,13 @@
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Invoke `ArkanPostUpdateConvergenceService::ensureConvergedForCurrentVersion()` automatically inside `ArkanRuntimeOrchestrator::tick()` (fresh CLI Cron process), bypassing the web updater's in-memory old `LaravelUpdateRuntime` class. Add `'post_update_convergence'` to `ArkanSystemDiagnosticService::SAFE_REPAIR_ALLOWLIST` for one-click Admin UI recovery without SSH or terminal. Preserve explicit owner approval (never fabricate approval by picking an arbitrary `SUPER_ADMIN`, respect manual pause and revocation) and record `status` (`completed`/`failed`) with 2-minute bounded retry backoff. Build `1.0.148` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 / 1.0.145 / 1.0.146 / 1.0.147 → 1.0.148`.",
+  "release_notes": "Resolve pricing mismatches in `ArkanParityEngineService::applyAuthoritativeArkanSnapshots()` and `ArkanAdditiveMaterializer::product()` (including zero-priced SSOT items blocked by `ArkanPriceAuthority` at checkout and missing `store_products` rows). Sync physical stock (`inventories.quantity`) from `arkan_current_stock_preview` while preserving `inventories.reserved_quantity`, and run periodic current-stock & bounded operational materialization inside `ArkanRuntimeOrchestrator::tick()`. Perform document-level accounting reconciliation (`ArkanOperationalSync` drain, duplicate legacy ledger reference cleanup, opening-balance double-count deduplication, and `b2b_accounts.credit_limit` sync) with backup snapshots and automatic post-repair reconciliation. Automatically queue a backed-up full corrective resync inside `ArkanPostUpdateConvergenceService::converge()` for execution by the Cron orchestrator. Build `1.0.149` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 / 1.0.145 / 1.0.146 / 1.0.147 / 1.0.148 → 1.0.149`.",
   "dashboard_fields": {
-    "target_version": "1.0.148",
+    "target_version": "1.0.149",
     "minimum_current_version": "1.0.141",
-    "source_commit": "e427f47cde5fe2fed00e3a9384d58566be22c56a",
-    "sha256": "059fc2d6e59c742d95281c17ec8a3a497ebf7db859fbe520427c3ca9282c1804",
+    "source_commit": "d5620c3e8dbfbf4ea006361a8a3fdec0812ae719",
+    "sha256": "028c430e215e92f0dffb3b6e6c552a931dd905877cc09bd65fc4db1287e64b04",
     "contains_migrations": true,
-    "release_notes": "Invoke `ArkanPostUpdateConvergenceService::ensureConvergedForCurrentVersion()` automatically inside `ArkanRuntimeOrchestrator::tick()` (fresh CLI Cron process), bypassing the web updater's in-memory old `LaravelUpdateRuntime` class. Add `'post_update_convergence'` to `ArkanSystemDiagnosticService::SAFE_REPAIR_ALLOWLIST` for one-click Admin UI recovery without SSH or terminal. Preserve explicit owner approval (never fabricate approval by picking an arbitrary `SUPER_ADMIN`, respect manual pause and revocation) and record `status` (`completed`/`failed`) with 2-minute bounded retry backoff. Build `1.0.148` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 / 1.0.145 / 1.0.146 / 1.0.147 → 1.0.148`."
+    "release_notes": "Resolve pricing mismatches in `ArkanParityEngineService::applyAuthoritativeArkanSnapshots()` and `ArkanAdditiveMaterializer::product()` (including zero-priced SSOT items blocked by `ArkanPriceAuthority` at checkout and missing `store_products` rows). Sync physical stock (`inventories.quantity`) from `arkan_current_stock_preview` while preserving `inventories.reserved_quantity`, and run periodic current-stock & bounded operational materialization inside `ArkanRuntimeOrchestrator::tick()`. Perform document-level accounting reconciliation (`ArkanOperationalSync` drain, duplicate legacy ledger reference cleanup, opening-balance double-count deduplication, and `b2b_accounts.credit_limit` sync) with backup snapshots and automatic post-repair reconciliation. Automatically queue a backed-up full corrective resync inside `ArkanPostUpdateConvergenceService::converge()` for execution by the Cron orchestrator. Build `1.0.149` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 / 1.0.145 / 1.0.146 / 1.0.147 / 1.0.148 → 1.0.149`."
   }
 }
