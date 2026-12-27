@@ -4,3 +4,4 @@
 - **No false balancing**: Pending payments remain excluded from collected credits; the release does not manufacture accounting entries to hide variances.
 - **Evidence preserved**: Each customer row includes per-currency source/native/difference evidence; unsupported currencies remain outside certified parity.
 - **Delivery**: Dashboard-only cumulative update over v1.0.141; mobile versions are carried forward unchanged.
+
