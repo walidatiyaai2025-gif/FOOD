@@ -140,7 +140,8 @@ final class ArkanIntegrationController extends Controller
             $previewCounts = $this->wizard->computePreviewCounts($env);
         }
 
-        $reconciliationReport = $this->reconciler->cachedReport($env) ?? $this->reconciler->buildReport($env);
+        $reconciliationReport = $this->reconciler->cachedReport($env);
+        $reconciliationStale = $reconciliationReport === null || ! empty($reconciliationReport['stale']);
 
         $arabicRepair = app(ArkanArabicRepairService::class);
         $arabicRepairRun = $arabicRepair->latestRun($env);
@@ -174,6 +175,7 @@ final class ArkanIntegrationController extends Controller
             'wizardSteps' => ArkanImportWizardService::STEPS,
             'previewCounts' => $previewCounts,
             'reconciliationReport' => $reconciliationReport,
+            'reconciliationStale' => $reconciliationStale,
             'parityActiveDiscrepancyCount' => $parityActiveDiscrepancyCount,
             'b2bStores' => DB::table('stores')
                 ->join('store_types', 'store_types.id', '=', 'stores.store_type_id')

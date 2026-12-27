@@ -4,6 +4,7 @@ namespace App\Services\Arkan;
 
 use App\Models\B2bCustomer;
 use App\Services\B2bAccountLedgerService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -149,10 +150,40 @@ final class ArkanReconciliationService
         Cache::forget("arkan.reconciliation_report.{$environment}");
         Cache::forget("arkan:diagnostics:snapshot:{$environment}");
         if (Schema::hasTable('arkan_convergence_state')) {
-            DB::table('arkan_convergence_state')
+            $raw = DB::table('arkan_convergence_state')
                 ->where('scope', "reconciliation.snapshot.{$environment}")
-                ->delete();
+                ->value('state');
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            if (is_array($decoded) && $decoded !== []) {
+                $decoded['stale'] = true;
+                $decoded['invalidated_at'] = now('UTC')->toIso8601String();
+                app(ArkanConvergence::class)->save("reconciliation.snapshot.{$environment}", $decoded);
+            }
         }
+    }
+
+    /**
+     * Deterministic indexed keyset traversal over `arkan_preview_rows` (avoids OFFSET scans).
+     *
+     * @param  callable(Collection<int,\stdClass>):void  $callback
+     */
+    private function keysetPreviewChunk(string $environment, string $sourceTable, callable $callback, int $batchSize = 500): void
+    {
+        $lastSourceId = 0;
+        do {
+            $rows = DB::table('arkan_preview_rows')
+                ->where('environment', $environment)
+                ->where('source_table', $sourceTable)
+                ->where('source_id', '>', $lastSourceId)
+                ->orderBy('source_id')
+                ->limit($batchSize)
+                ->get();
+            if ($rows->isEmpty()) {
+                break;
+            }
+            $callback($rows);
+            $lastSourceId = (int) $rows->last()->source_id;
+        } while ($rows->count() === $batchSize);
     }
 
     /** @return array<string,mixed> */
@@ -167,176 +198,172 @@ final class ArkanReconciliationService
         $paymentSamples = [];
         $type50Stats = ['staged_active' => 0, 'staged_inactive' => 0, 'net_total' => 0.0];
 
-        (clone $base)->where('source_table', 'wh_TransHeader')
-            ->orderBy('source_id')
-            ->chunk(500, function ($rows) use (
-                &$headerGroupMap,
-                &$customerSources,
-                &$headerSamples,
-                &$type50Stats,
-            ): void {
-                foreach ($rows as $row) {
-                    $data = json_decode((string) $row->payload, true);
-                    if (! is_array($data)) {
-                        continue;
-                    }
+        $this->keysetPreviewChunk($environment, 'wh_TransHeader', function ($rows) use (
+            &$headerGroupMap,
+            &$customerSources,
+            &$headerSamples,
+            &$type50Stats,
+        ): void {
+            foreach ($rows as $row) {
+                $data = json_decode((string) $row->payload, true);
+                if (! is_array($data)) {
+                    continue;
+                }
 
-                    $transType = (int) ($data['TransType'] ?? 0);
-                    $status = (int) ($data['Status'] ?? 0);
-                    $customerId = (int) ($data['CustomerId'] ?? 0);
-                    $total = (float) ($data['Total'] ?? 0);
-                    $netTotal = (float) ($data['NetTotal'] ?? 0);
-                    $paid = (float) ($data['Paid'] ?? 0);
-                    $balance = (float) ($data['Balance'] ?? 0);
+                $transType = (int) ($data['TransType'] ?? 0);
+                $status = (int) ($data['Status'] ?? 0);
+                $customerId = (int) ($data['CustomerId'] ?? 0);
+                $total = (float) ($data['Total'] ?? 0);
+                $netTotal = (float) ($data['NetTotal'] ?? 0);
+                $paid = (float) ($data['Paid'] ?? 0);
+                $balance = (float) ($data['Balance'] ?? 0);
 
-                    $groupKey = implode('|', [
-                        $transType,
-                        $data['CurrencyId'] ?? '',
-                        $data['BranchID'] ?? '',
-                        $data['PayType'] ?? '',
-                        $status,
-                        $data['GlPosted'] ?? '',
-                    ]);
-                    if (! isset($headerGroupMap[$groupKey])) {
-                        $headerGroupMap[$groupKey] = (object) [
-                            'TransType' => $data['TransType'] ?? null,
-                            'CurrencyId' => $data['CurrencyId'] ?? null,
-                            'BranchID' => $data['BranchID'] ?? null,
-                            'PayType' => $data['PayType'] ?? null,
-                            'Status' => $data['Status'] ?? null,
-                            'GlPosted' => $data['GlPosted'] ?? null,
-                            'records' => 0,
-                            'Total' => 0.0,
-                            'NetTotal' => 0.0,
-                            'Paid' => 0.0,
-                            'Balance' => 0.0,
-                        ];
-                    }
-                    $grp = $headerGroupMap[$groupKey];
-                    $grp->records++;
-                    $grp->Total = round($grp->Total + $total, 6);
-                    $grp->NetTotal = round($grp->NetTotal + $netTotal, 6);
-                    $grp->Paid = round($grp->Paid + $paid, 6);
-                    $grp->Balance = round($grp->Balance + $balance, 6);
+                $groupKey = implode('|', [
+                    $transType,
+                    $data['CurrencyId'] ?? '',
+                    $data['BranchID'] ?? '',
+                    $data['PayType'] ?? '',
+                    $status,
+                    $data['GlPosted'] ?? '',
+                ]);
+                if (! isset($headerGroupMap[$groupKey])) {
+                    $headerGroupMap[$groupKey] = (object) [
+                        'TransType' => $data['TransType'] ?? null,
+                        'CurrencyId' => $data['CurrencyId'] ?? null,
+                        'BranchID' => $data['BranchID'] ?? null,
+                        'PayType' => $data['PayType'] ?? null,
+                        'Status' => $data['Status'] ?? null,
+                        'GlPosted' => $data['GlPosted'] ?? null,
+                        'records' => 0,
+                        'Total' => 0.0,
+                        'NetTotal' => 0.0,
+                        'Paid' => 0.0,
+                        'Balance' => 0.0,
+                    ];
+                }
+                $grp = $headerGroupMap[$groupKey];
+                $grp->records++;
+                $grp->Total = round($grp->Total + $total, 6);
+                $grp->NetTotal = round($grp->NetTotal + $netTotal, 6);
+                $grp->Paid = round($grp->Paid + $paid, 6);
+                $grp->Balance = round($grp->Balance + $balance, 6);
 
-                    if ($transType === 50) {
-                        if ($status === 1) {
-                            $type50Stats['staged_active']++;
-                            $type50Stats['net_total'] = round($type50Stats['net_total'] + $netTotal, 3);
-                        } else {
-                            $type50Stats['staged_inactive']++;
-                        }
-                    }
-
-                    if ($customerId > 0 && $status === 1) {
-                        $customerSources[$customerId] ??= [
-                            'invoices_net' => 0.0,
-                            'invoices_paid' => 0.0,
-                            'returns_credit' => 0.0,
-                            'receipts_credit' => 0.0,
-                            'refunds_debit' => 0.0,
-                            'type50_orders' => 0,
-                        ];
-                        if (in_array($transType, [3, 19], true)) {
-                            $customerSources[$customerId]['invoices_net'] += $netTotal;
-                            $customerSources[$customerId]['invoices_paid'] += $paid;
-                        } elseif (in_array($transType, [4, 20], true)) {
-                            $amt = abs($netTotal) > 0.0005 ? abs($netTotal) : abs($total);
-                            $customerSources[$customerId]['returns_credit'] += $amt;
-                        } elseif ($transType === 50) {
-                            $customerSources[$customerId]['type50_orders']++;
-                        }
-                    }
-
-                    if (in_array($transType, [3, 4, 19, 20, 31, 39, 50], true)) {
-                        $headerSamples[$transType] ??= [];
-                        if (count($headerSamples[$transType]) < 3) {
-                            $headerSamples[$transType][] = array_intersect_key(
-                                $data,
-                                array_flip([
-                                    'TransType', 'CurrencyId', 'BranchID', 'PayType', 'Status', 'GlPosted',
-                                    'Total', 'NetTotal', 'Paid', 'Balance',
-                                    'HeaderId', 'ID', 'Code', 'ReceiptNo', 'TransDate',
-                                    'CustomerId', 'StoreId', 'SalesRepId', 'InvHeaderID',
-                                ]),
-                            );
-                        }
+                if ($transType === 50) {
+                    if ($status === 1) {
+                        $type50Stats['staged_active']++;
+                        $type50Stats['net_total'] = round($type50Stats['net_total'] + $netTotal, 3);
+                    } else {
+                        $type50Stats['staged_inactive']++;
                     }
                 }
-            });
 
-        (clone $base)->where('source_table', 'wh_PrTrans')
-            ->orderBy('source_id')
-            ->chunk(500, function ($rows) use (
-                &$paymentGroupMap,
-                &$customerSources,
-                &$paymentSamples,
-            ): void {
-                foreach ($rows as $row) {
-                    $data = json_decode((string) $row->payload, true);
-                    if (! is_array($data)) {
-                        continue;
-                    }
-
-                    $prType = (int) ($data['PrTransType'] ?? 0);
-                    $status = (int) ($data['Status'] ?? 0);
-                    $customerId = (int) ($data['CustomerId'] ?? 0);
-                    $val = (float) ($data['TransVal'] ?? 0);
-                    $invHeader = (int) ($data['InvHeaderID'] ?? 0);
-
-                    $groupKey = implode('|', [
-                        $prType,
-                        $data['CurrencyId'] ?? '',
-                        $data['BranchID'] ?? '',
-                        $status,
-                        $data['GlPosted'] ?? '',
-                    ]);
-                    if (! isset($paymentGroupMap[$groupKey])) {
-                        $paymentGroupMap[$groupKey] = (object) [
-                            'PrTransType' => $data['PrTransType'] ?? null,
-                            'CurrencyId' => $data['CurrencyId'] ?? null,
-                            'BranchID' => $data['BranchID'] ?? null,
-                            'Status' => $data['Status'] ?? null,
-                            'GlPosted' => $data['GlPosted'] ?? null,
-                            'records' => 0,
-                            'TransVal' => 0.0,
-                        ];
-                    }
-                    $grp = $paymentGroupMap[$groupKey];
-                    $grp->records++;
-                    $grp->TransVal = round($grp->TransVal + $val, 6);
-
-                    if ($customerId > 0 && $status === 1 && $val > 0.0005) {
-                        $customerSources[$customerId] ??= [
-                            'invoices_net' => 0.0,
-                            'invoices_paid' => 0.0,
-                            'returns_credit' => 0.0,
-                            'receipts_credit' => 0.0,
-                            'refunds_debit' => 0.0,
-                            'type50_orders' => 0,
-                        ];
-                        if (in_array($prType, [1, 6], true) && $invHeader === 0) {
-                            $customerSources[$customerId]['receipts_credit'] += $val;
-                        } elseif ($prType === 2) {
-                            $customerSources[$customerId]['refunds_debit'] += $val;
-                        }
-                    }
-
-                    if (in_array($prType, [1, 2, 3, 4, 6, 7], true)) {
-                        $paymentSamples[$prType] ??= [];
-                        if (count($paymentSamples[$prType]) < 3) {
-                            $paymentSamples[$prType][] = array_intersect_key(
-                                $data,
-                                array_flip([
-                                    'PrTransType', 'CurrencyId', 'BranchID', 'Status', 'GlPosted',
-                                    'TransVal', 'ID', 'ReceiptNo', 'TransDate',
-                                    'CustomerId', 'StoreId', 'SalesRepId', 'InvHeaderID',
-                                ]),
-                            );
-                        }
+                if ($customerId > 0 && $status === 1) {
+                    $customerSources[$customerId] ??= [
+                        'invoices_net' => '0.000',
+                        'invoices_paid' => '0.000',
+                        'returns_credit' => '0.000',
+                        'receipts_credit' => '0.000',
+                        'refunds_debit' => '0.000',
+                        'type50_orders' => 0,
+                    ];
+                    if (in_array($transType, [3, 19], true)) {
+                        $customerSources[$customerId]['invoices_net'] = $this->bcAdd3($customerSources[$customerId]['invoices_net'], $this->dec($netTotal));
+                        $customerSources[$customerId]['invoices_paid'] = $this->bcAdd3($customerSources[$customerId]['invoices_paid'], $this->dec($paid));
+                    } elseif (in_array($transType, [4, 20], true)) {
+                        $amt = abs($netTotal) > 0.0005 ? abs($netTotal) : abs($total);
+                        $customerSources[$customerId]['returns_credit'] = $this->bcAdd3($customerSources[$customerId]['returns_credit'], $this->dec($amt));
+                    } elseif ($transType === 50) {
+                        $customerSources[$customerId]['type50_orders']++;
                     }
                 }
-            });
+
+                if (in_array($transType, [3, 4, 19, 20, 31, 39, 50], true)) {
+                    $headerSamples[$transType] ??= [];
+                    if (count($headerSamples[$transType]) < 3) {
+                        $headerSamples[$transType][] = array_intersect_key(
+                            $data,
+                            array_flip([
+                                'TransType', 'CurrencyId', 'BranchID', 'PayType', 'Status', 'GlPosted',
+                                'Total', 'NetTotal', 'Paid', 'Balance',
+                                'HeaderId', 'ID', 'Code', 'ReceiptNo', 'TransDate',
+                                'CustomerId', 'StoreId', 'SalesRepId', 'InvHeaderID',
+                            ]),
+                        );
+                    }
+                }
+            }
+        });
+
+        $this->keysetPreviewChunk($environment, 'wh_PrTrans', function ($rows) use (
+            &$paymentGroupMap,
+            &$customerSources,
+            &$paymentSamples,
+        ): void {
+            foreach ($rows as $row) {
+                $data = json_decode((string) $row->payload, true);
+                if (! is_array($data)) {
+                    continue;
+                }
+
+                $prType = (int) ($data['PrTransType'] ?? 0);
+                $status = (int) ($data['Status'] ?? 0);
+                $customerId = (int) ($data['CustomerId'] ?? 0);
+                $val = (float) ($data['TransVal'] ?? 0);
+                $invHeader = (int) ($data['InvHeaderID'] ?? 0);
+
+                $groupKey = implode('|', [
+                    $prType,
+                    $data['CurrencyId'] ?? '',
+                    $data['BranchID'] ?? '',
+                    $status,
+                    $data['GlPosted'] ?? '',
+                ]);
+                if (! isset($paymentGroupMap[$groupKey])) {
+                    $paymentGroupMap[$groupKey] = (object) [
+                        'PrTransType' => $data['PrTransType'] ?? null,
+                        'CurrencyId' => $data['CurrencyId'] ?? null,
+                        'BranchID' => $data['BranchID'] ?? null,
+                        'Status' => $data['Status'] ?? null,
+                        'GlPosted' => $data['GlPosted'] ?? null,
+                        'records' => 0,
+                        'TransVal' => 0.0,
+                    ];
+                }
+                $grp = $paymentGroupMap[$groupKey];
+                $grp->records++;
+                $grp->TransVal = round($grp->TransVal + $val, 6);
+
+                if ($customerId > 0 && $status === 1 && $val > 0.0005) {
+                    $customerSources[$customerId] ??= [
+                        'invoices_net' => '0.000',
+                        'invoices_paid' => '0.000',
+                        'returns_credit' => '0.000',
+                        'receipts_credit' => '0.000',
+                        'refunds_debit' => '0.000',
+                        'type50_orders' => 0,
+                    ];
+                    if (in_array($prType, [1, 6], true) && $invHeader === 0) {
+                        $customerSources[$customerId]['receipts_credit'] = $this->bcAdd3($customerSources[$customerId]['receipts_credit'], $this->dec($val));
+                    } elseif ($prType === 2) {
+                        $customerSources[$customerId]['refunds_debit'] = $this->bcAdd3($customerSources[$customerId]['refunds_debit'], $this->dec($val));
+                    }
+                }
+
+                if (in_array($prType, [1, 2, 3, 4, 6, 7], true)) {
+                    $paymentSamples[$prType] ??= [];
+                    if (count($paymentSamples[$prType]) < 3) {
+                        $paymentSamples[$prType][] = array_intersect_key(
+                            $data,
+                            array_flip([
+                                'PrTransType', 'CurrencyId', 'BranchID', 'Status', 'GlPosted',
+                                'TransVal', 'ID', 'ReceiptNo', 'TransDate',
+                                'CustomerId', 'StoreId', 'SalesRepId', 'InvHeaderID',
+                            ]),
+                        );
+                    }
+                }
+            }
+        });
 
         $groups = [
             'wh_TransHeader' => collect(array_values($headerGroupMap)),
@@ -383,20 +410,18 @@ final class ArkanReconciliationService
         )));
         $invoiceLines = [];
         if ($headerIds !== []) {
-            (clone $base)->where('source_table', 'wh_TransDetails')
-                ->orderBy('source_id')
-                ->chunk(500, function ($rows) use ($headerIds, &$invoiceLines): void {
-                    foreach ($rows as $row) {
-                        $decoded = json_decode((string) $row->payload, true);
-                        if (! is_array($decoded)) {
-                            continue;
-                        }
-                        $hid = $decoded['HeaderId'] ?? null;
-                        if ($hid !== null && in_array($hid, $headerIds, true) && count($invoiceLines[$hid] ?? []) < 30) {
-                            $invoiceLines[$hid][] = $decoded;
-                        }
+            $this->keysetPreviewChunk($environment, 'wh_TransDetails', function ($rows) use ($headerIds, &$invoiceLines): void {
+                foreach ($rows as $row) {
+                    $decoded = json_decode((string) $row->payload, true);
+                    if (! is_array($decoded)) {
+                        continue;
                     }
-                });
+                    $hid = $decoded['HeaderId'] ?? null;
+                    if ($hid !== null && in_array($hid, $headerIds, true) && count($invoiceLines[$hid] ?? []) < 30) {
+                        $invoiceLines[$hid][] = $decoded;
+                    }
+                }
+            });
         }
 
         $products = (clone $base)->where('source_table', 'wh_Items')->orderBy('source_id')->limit(15)->pluck('payload')->map(fn ($p) => json_decode((string) $p, true));
@@ -593,15 +618,36 @@ final class ArkanReconciliationService
         $rows = [];
         $matched = 0;
         $differences = 0;
+        $unpricedEquivalent = 0;
 
         DB::table('arkan_price_observations as o')
             ->join('products as p', 'p.id', '=', 'o.product_id')
-            ->leftJoin('store_products as sp', 'sp.product_id', '=', 'o.product_id')
+            ->leftJoin('catalogs as cat', 'cat.id', '=', 'p.catalog_id')
+            ->leftJoin('store_products as sp', function ($join): void {
+                $join->on('sp.product_id', '=', 'o.product_id')
+                    ->where(function ($q): void {
+                        $q->whereNull('cat.store_id')
+                            ->orWhereColumn('sp.store_id', 'cat.store_id');
+                    });
+            })
+            ->leftJoin('stores as st', 'st.id', '=', 'sp.store_id')
+            ->leftJoin('store_types as stt', 'stt.id', '=', 'st.store_type_id')
+            ->where(function ($q): void {
+                $q->whereNull('cat.id')
+                    ->orWhere(function ($b2b): void {
+                        $b2b->whereRaw('LOWER(cat.channel) = ?', ['b2b'])
+                            ->where('cat.is_migration_quarantine', false);
+                    });
+            })
+            ->where(function ($q): void {
+                $q->whereNull('sp.id')
+                    ->orWhere('stt.code', 'B2B');
+            })
             ->where('o.package_number', 1)
             ->where('o.tier_number', 5)
             ->orderByDesc('o.id')
             ->select(['o.id', 'o.product_id', 'o.source_item_key', 'o.source_price', 'p.name', 'p.sku', 'sp.price as native_price'])
-            ->chunk(500, function ($obs) use (&$seen, &$rows, &$matched, &$differences): void {
+            ->chunk(500, function ($obs) use (&$seen, &$rows, &$matched, &$differences, &$unpricedEquivalent): void {
                 foreach ($obs as $o) {
                     if (isset($seen[$o->product_id])) {
                         continue;
@@ -609,6 +655,22 @@ final class ArkanReconciliationService
                     $seen[$o->product_id] = true;
                     $src = $this->dec($o->source_price);
                     $nat = $o->native_price !== null ? $this->dec($o->native_price) : null;
+                    if (! $this->isNonZero($src) && $nat === null) {
+                        $unpricedEquivalent++;
+                        $matched++;
+                        $rows[] = [
+                            'product_id' => (int) $o->product_id,
+                            'sku' => (string) $o->sku,
+                            'name' => (string) $o->name,
+                            'source_item_id' => (int) $o->source_item_key,
+                            'source_price' => 0.0,
+                            'native_price' => null,
+                            'diff' => 0.0,
+                            'status' => 'unpriced_equivalent',
+                        ];
+
+                        continue;
+                    }
                     $diff = $nat !== null ? $this->bcSub3($nat, $src) : null;
                     $isDiff = $diff === null || $this->isNonZero($diff);
                     $isDiff ? $differences++ : $matched++;
@@ -627,12 +689,17 @@ final class ArkanReconciliationService
 
         return [
             'rows' => $rows,
-            'summary' => ['checked' => count($rows), 'matched' => $matched, 'differences' => $differences],
+            'summary' => [
+                'checked' => count($rows),
+                'matched' => $matched,
+                'differences' => $differences,
+                'unpriced_equivalent' => $unpricedEquivalent,
+            ],
         ];
     }
 
     /**
-     * @param  array<int,array<string,float|int>>  $customerSources
+     * @param  array<int,array<string,float|int|string>>  $customerSources
      * @return array{rows:list<array<string,mixed>>,summary:array<string,int>}
      */
     private function compareCustomers(string $environment, array $customerSources): array

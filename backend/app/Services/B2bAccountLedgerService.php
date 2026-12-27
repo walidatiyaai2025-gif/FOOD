@@ -43,25 +43,41 @@ final class B2bAccountLedgerService
             ->filter(fn (mixed $currency): bool => is_string($currency) && $currency !== '')
             ->unique()
             ->values();
+        $allBaseEgpBacked = $transactionCurrencies->count() > 1
+            && $transactions->every(fn (array $row): bool => $this->normalizeCurrency($row['currency'] ?? '') === 'EGP'
+                || ($row['base_currency'] ?? null) === 'EGP');
         abort_if(
-            $transactionCurrencies->count() > 1,
+            $transactionCurrencies->count() > 1 && ! $allBaseEgpBacked,
             409,
             'Account financial history contains mixed currencies and cannot be combined safely.',
         );
 
-        $totalDebits = round((float) $transactions->sum('debit'), 3);
-        $totalCredits = round((float) $transactions->sum('credit'), 3);
-        $totalPurchases = round((float) $transactions
-            ->filter(fn (array $row): bool => $row['type'] === 'invoice')
-            ->sum('debit'), 3);
+        $dec = static fn (mixed $v): string => number_format((float) $v, 3, '.', '');
+        $add3 = static fn (string $a, string $b): string => function_exists('bcadd') ? bcadd($a, $b, 3) : number_format((float) $a + (float) $b, 3, '.', '');
+        $sub3 = static fn (string $a, string $b): string => function_exists('bcsub') ? bcsub($a, $b, 3) : number_format((float) $a - (float) $b, 3, '.', '');
+
+        $debitsStr = '0.000';
+        $creditsStr = '0.000';
+        $purchasesStr = '0.000';
+        foreach ($transactions as $row) {
+            $debitsStr = $add3($debitsStr, $dec($row['debit']));
+            $creditsStr = $add3($creditsStr, $dec($row['credit']));
+            if ($row['type'] === 'invoice') {
+                $purchasesStr = $add3($purchasesStr, $dec($row['debit']));
+            }
+        }
+
+        $totalDebits = (float) $debitsStr;
+        $totalCredits = (float) $creditsStr;
+        $totalPurchases = (float) $purchasesStr;
         // Business-facing convention (#893): positive means customer credit;
         // negative means the customer owes the company.
-        $balance = round($totalCredits - $totalDebits, 3);
-        $creditLimit = round((float) $account->credit_limit, 3);
+        $balance = (float) $sub3($creditsStr, $debitsStr);
+        $creditLimit = (float) $dec($account->credit_limit);
         $outstandingReceivable = round(max(0 - $balance, 0), 3);
         $customerCreditBalance = round(max($balance, 0), 3);
         $availableCreditLine = round(max($creditLimit - $outstandingReceivable, 0), 3);
-        $currency = $transactionCurrencies->first() ?? $this->currencyFor($customer, $storeId);
+        $currency = $allBaseEgpBacked ? 'EGP' : ($transactionCurrencies->first() ?? $this->currencyFor($customer, $storeId));
         [$openAmount, $overdueAmount] = $this->invoiceExposure($customer, $storeId);
 
         $lastPayment = $transactions
@@ -644,9 +660,10 @@ final class B2bAccountLedgerService
             ->whereNotIn('status', ['cancelled', 'void', 'voided'])
             ->orderBy('issued_at')
             ->orderBy('id')
-            ->get(['id', 'store_id', 'order_id', 'invoice_number', 'currency', 'total', 'issued_at', 'created_at']);
+            ->get(['id', 'store_id', 'order_id', 'invoice_number', 'currency', 'total', 'commercial_snapshot', 'issued_at', 'created_at']);
 
         foreach ($invoices as $invoice) {
+            $snap = is_string($invoice->commercial_snapshot ?? null) ? json_decode($invoice->commercial_snapshot, true) : null;
             $rows->push([
                 'id' => 'invoice:'.$invoice->id,
                 'type' => 'invoice',
@@ -655,6 +672,7 @@ final class B2bAccountLedgerService
                 'debit' => round((float) $invoice->total, 3),
                 'credit' => 0.0,
                 'currency' => $this->normalizeCurrency($invoice->currency),
+                'base_currency' => is_array($snap) ? ($snap['base_currency'] ?? null) : null,
                 'invoice_id' => (int) $invoice->id,
                 'order_id' => $invoice->order_id === null ? null : (int) $invoice->order_id,
                 'store_id' => $invoice->store_id === null ? null : (int) $invoice->store_id,
@@ -672,9 +690,10 @@ final class B2bAccountLedgerService
                 ->whereIn('status', ['paid', 'captured'])
                 ->orderBy('created_at')
                 ->orderBy('id')
-                ->get(['id', 'invoice_id', 'order_id', 'provider', 'provider_reference', 'currency', 'amount', 'created_at']);
+                ->get(['id', 'invoice_id', 'order_id', 'provider', 'provider_reference', 'currency', 'amount', 'metadata', 'created_at']);
 
             foreach ($payments as $payment) {
+                $pMeta = is_string($payment->metadata ?? null) ? json_decode($payment->metadata, true) : null;
                 $rows->push([
                     'id' => 'payment:'.$payment->id,
                     'type' => 'payment',
@@ -683,6 +702,7 @@ final class B2bAccountLedgerService
                     'debit' => 0.0,
                     'credit' => round((float) $payment->amount, 3),
                     'currency' => $this->normalizeCurrency($payment->currency),
+                    'base_currency' => is_array($pMeta) ? ($pMeta['base_currency'] ?? null) : null,
                     'invoice_id' => $payment->invoice_id === null ? null : (int) $payment->invoice_id,
                     'order_id' => $payment->order_id === null ? null : (int) $payment->order_id,
                     'store_id' => null,
@@ -704,6 +724,7 @@ final class B2bAccountLedgerService
             ->get();
 
         foreach ($manual as $entry) {
+            $eMeta = is_string($entry->metadata ?? null) ? json_decode($entry->metadata, true) : null;
             $rows->push([
                 'id' => 'ledger:'.$entry->id,
                 'type' => (string) $entry->entry_type,
@@ -712,6 +733,7 @@ final class B2bAccountLedgerService
                 'debit' => round((float) $entry->debit, 3),
                 'credit' => round((float) $entry->credit, 3),
                 'currency' => $this->normalizeCurrency($entry->currency),
+                'base_currency' => is_array($eMeta) ? ($eMeta['base_currency'] ?? null) : null,
                 'invoice_id' => $entry->invoice_id === null ? null : (int) $entry->invoice_id,
                 'order_id' => $entry->order_id === null ? null : (int) $entry->order_id,
                 'store_id' => $entry->store_id === null ? null : (int) $entry->store_id,
