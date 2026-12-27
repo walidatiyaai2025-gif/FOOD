@@ -41,6 +41,7 @@ final class ArkanRuntimeOrchestrator
             app(ArkanConvergence::class)->save('scheduler.cron.heartbeat', [
                 'last_run_at' => now('UTC')->toIso8601String(),
             ]);
+            app(ArkanPostUpdateConvergenceService::class)->ensureConvergedForCurrentVersion();
         }
 
         if ($this->gate->isPaused()) {

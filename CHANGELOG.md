@@ -1,3 +1,10 @@
+## 1.0.148 - Self-Healing Post-Update Convergence & Admin Safe Repair (#4470)
+
+- Invoke `ArkanPostUpdateConvergenceService::ensureConvergedForCurrentVersion()` automatically inside `ArkanRuntimeOrchestrator::tick()` (fresh CLI Cron process), bypassing the web updater's in-memory old `LaravelUpdateRuntime` class.
+- Add `'post_update_convergence'` to `ArkanSystemDiagnosticService::SAFE_REPAIR_ALLOWLIST` for one-click Admin UI recovery without SSH or terminal.
+- Preserve explicit owner approval (never fabricate approval by picking an arbitrary `SUPER_ADMIN`, respect manual pause and revocation) and record `status` (`completed`/`failed`) with 2-minute bounded retry backoff.
+- Build `1.0.148` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 / 1.0.145 / 1.0.146 / 1.0.147 → 1.0.148`.
+
 ## 1.0.147 - Live Arkan Sync & Final Production Convergence (#4470)
 
 - Close and unset all `PDOStatement` cursors after fetches in `ArkanSafeReadQueryExecutor` and `ArkanDirectSqlSource` to prevent FreeTDS `SQLSTATE[24000]` invalid cursor state errors.
