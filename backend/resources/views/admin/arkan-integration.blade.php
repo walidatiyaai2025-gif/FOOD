@@ -92,7 +92,8 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
     $diffSummary = $reconciliationReport['nativeComparison']['summary'] ?? [];
     $stockDiffSummary = $reconciliationReport['stockComparison']['summary'] ?? [];
     $priceDiffSummary = $reconciliationReport['priceComparison']['summary'] ?? [];
-    $totalDiffs = (int)($diffSummary['discrepancy_customers'] ?? 0) + (int)($stockDiffSummary['differences'] ?? 0) + (int)($priceDiffSummary['differences'] ?? 0);
+    $computedTotalDiffs = (int)($diffSummary['discrepancy_customers'] ?? 0) + (int)($stockDiffSummary['differences'] ?? 0) + (int)($stockDiffSummary['unmapped'] ?? 0) + (int)($priceDiffSummary['differences'] ?? 0);
+    $totalDiffs = isset($parityActiveDiscrepancyCount) ? (int) $parityActiveDiscrepancyCount : $computedTotalDiffs;
     $tabList = [
         'overview' => 'arkan_integration.tab_overview',
         'connection' => 'arkan_integration.tab_connection',

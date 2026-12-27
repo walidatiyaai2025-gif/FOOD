@@ -482,7 +482,7 @@ final class ArkanAdditiveMaterializer
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
-        } elseif ($pkg1Price5 !== null && $pkg1Price5 > 0 && app(ArkanIntegrationSettings::class)->snapshot()['price_authority_enabled']) {
+        } elseif ($pkg1Price5 !== null && $pkg1Price5 >= 0 && app(ArkanIntegrationSettings::class)->snapshot()['price_authority_enabled']) {
             DB::table('store_products')
                 ->where('store_id', $storeId)
                 ->where('product_id', $id)

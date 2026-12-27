@@ -105,6 +105,21 @@ final class ArkanPostUpdateConvergenceService
                 }
             }
 
+            $resyncJobId = null;
+            if (Schema::hasTable('arkan_reconciliation_discrepancies')) {
+                try {
+                    $env = (string) (app(ArkanIntegrationSettings::class)->snapshot()['environment'] ?? 'production');
+                    $resyncJobId = app(ArkanParityEngineService::class)->enqueueCorrectiveResync(
+                        $env,
+                        'execute',
+                        0,
+                        'full',
+                    );
+                } catch (Throwable) {
+                    $resyncJobId = null;
+                }
+            }
+            $summary['corrective_resync_job_id'] = $resyncJobId;
             $summary['status'] = 'completed';
             if (Schema::hasTable('arkan_convergence_state')) {
                 app(ArkanConvergence::class)->save('post_update.convergence', $summary);

@@ -28,6 +28,9 @@ final class ArkanCurrentStockSync
                 $location = filter_var($r['StoreId'] ?? null, FILTER_VALIDATE_INT);
                 $car = (int) ($r['IsCarTrans'] ?? -1);
                 $qty = $r['CurrentStock'] ?? null;
+                if ($car === -1) {
+                    throw new \RuntimeException('Ambiguous or unknown stock location mapping');
+                }
                 if (! $item || ! $location || ! in_array($car, [0, 1], true) || ! is_numeric($qty) || ! is_finite((float) $qty)) {
                     throw new \RuntimeException('Invalid canonical stock row');
                 }
@@ -111,8 +114,35 @@ final class ArkanCurrentStockSync
                 return $observation->appendSnapshot($observations, $now);
             }, 3);
 
-            $state = ['namespace_fallback_count' => $namespaceFallback, 'mapped_count' => $mapped, 'observations_written' => $written, 'unmapped_count' => $unmapped, 'source_count' => count($batch), 'staged_count' => count($batch), 'last_success' => $now->toIso8601String(), 'native_stock_authority' => false];
+            $settings = app(ArkanIntegrationSettings::class)->snapshot();
+            $gate = app(ArkanGateService::class);
+            $nativeStockApplied = 0;
+            if ($namespaceFallback === 0
+                && ($settings['enabled'] ?? false)
+                && ($settings['products_enabled'] ?? false)
+                && $gate->allowsScheduledApply()) {
+                $nativeStockApplied = app(ArkanParityEngineService::class)
+                    ->applyAuthoritativeArkanSnapshots('production', 'stock')['stock_corrected'];
+            }
+
+            $nativeStockAuthority = $gate->allowsRuntimeAuthority()
+                && ($settings['enabled'] ?? false)
+                && ($settings['products_enabled'] ?? false)
+                && ($settings['stock_authority_enabled'] ?? false);
+
+            $state = [
+                'namespace_fallback_count' => $namespaceFallback,
+                'mapped_count' => $mapped,
+                'observations_written' => $written,
+                'unmapped_count' => $unmapped,
+                'source_count' => count($batch),
+                'staged_count' => count($batch),
+                'native_stock_applied' => $nativeStockApplied,
+                'last_success' => $now->toIso8601String(),
+                'native_stock_authority' => $nativeStockAuthority,
+            ];
             app(ArkanConvergence::class)->save('current.stock', $state);
+            app(ArkanReconciliationService::class)->invalidateCache('production');
 
             return $state;
         } catch (\Throwable $e) {

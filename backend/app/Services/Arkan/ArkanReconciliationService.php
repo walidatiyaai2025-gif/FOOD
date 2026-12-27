@@ -147,6 +147,12 @@ final class ArkanReconciliationService
     public function invalidateCache(string $environment = 'production'): void
     {
         Cache::forget("arkan.reconciliation_report.{$environment}");
+        Cache::forget("arkan:diagnostics:snapshot:{$environment}");
+        if (Schema::hasTable('arkan_convergence_state')) {
+            DB::table('arkan_convergence_state')
+                ->where('scope', "reconciliation.snapshot.{$environment}")
+                ->delete();
+        }
     }
 
     /** @return array<string,mixed> */
