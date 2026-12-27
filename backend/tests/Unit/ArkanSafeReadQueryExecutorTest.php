@@ -313,4 +313,29 @@ final class ArkanSafeReadQueryExecutorTest extends TestCase
         $this->expectException(ValidationException::class);
         $guard->assertFieldEditable('products', $b2bProductId, 'price');
     }
+
+    public function test_managed_product_guard_blocks_arkan_linked_b2b_customer_credit_limit(): void
+    {
+        $now = now();
+        $b2bCustomerId = (int) DB::table('b2b_customers')->insertGetId([
+            'name' => 'Arkan B2B Customer',
+            'phone' => '01000009999',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver',
+            'source_table' => 'wh_Customers',
+            'source_key' => '19643',
+            'target_table' => 'b2b_customers',
+            'target_id' => $b2bCustomerId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $guard = app(ArkanManagedProductGuard::class);
+        $this->expectException(ValidationException::class);
+        $guard->assertFieldEditable('b2b_customers', $b2bCustomerId, 'credit_limit');
+    }
 }

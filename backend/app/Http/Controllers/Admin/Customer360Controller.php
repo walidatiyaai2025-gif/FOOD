@@ -12,6 +12,7 @@ use App\Models\Invoice;
 use App\Models\PlatformCustomer;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\AuditLogger;
 use App\Services\B2bAccountLedgerService;
 use App\Services\CustomerDomainResolver;
@@ -731,6 +732,8 @@ final class Customer360Controller extends Controller
 
         $domain = $this->wholesaleDomain($customer, $access);
         abort_unless($domain instanceof B2bCustomer, 404);
+
+        app(ArkanManagedProductGuard::class)->assertFieldEditable('b2b_customers', (int) $domain->getKey(), 'credit_limit');
 
         $validated = $request->validate([
             'credit_limit' => ['required', 'numeric', 'min:0', 'max:99999999999.999'],
