@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\B2bCustomer;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Arkan\ArkanAdditiveMaterializer;
@@ -16,6 +17,7 @@ use App\Services\Arkan\ArkanParityEngineService;
 use App\Services\Arkan\ArkanPostUpdateConvergenceService;
 use App\Services\Arkan\ArkanReconciliationService;
 use App\Services\Arkan\ArkanRuntimeOrchestrator;
+use App\Services\B2bAccountLedgerService;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -502,9 +504,11 @@ final class ArkanFinalParityV149Test extends TestCase
         $reconciler->buildReport('production');
         $this->assertNotNull($reconciler->cachedReport('production'));
 
-        // Invalidate must clear both cache and arkan_convergence_state snapshot
+        // Invalidate preserves last completed snapshot marked stale (never false zero / sync rebuild)
         $reconciler->invalidateCache('production');
-        $this->assertNull($reconciler->cachedReport('production'));
+        $staleSnapshot = $reconciler->cachedReport('production');
+        $this->assertNotNull($staleSnapshot);
+        $this->assertTrue((bool) ($staleSnapshot['stale'] ?? false));
 
         // Completed run stores consistent run_id and active discrepancy counts across JSON & CSV
         $json = $parity->runReconciliation('production', 'full');
@@ -610,5 +614,200 @@ final class ArkanFinalParityV149Test extends TestCase
 
         $retried = app(ArkanParityEngineService::class)->resyncJobStatus($recovered['retried_as']);
         $this->assertSame('completed', $retried['status']);
+    }
+
+    public function test_usd_invoice_materialization_mixed_currency_ledger_and_decimal_precision(): void
+    {
+        $admin = $this->makeSuperAdmin();
+        $b2bTypeId = (int) DB::table('store_types')->where('code', 'B2B')->value('id');
+        $storeId = (int) DB::table('stores')->insertGetId([
+            'store_type_id' => $b2bTypeId,
+            'name' => 'B2B USD Store',
+            'code' => 'B2B-USD-151',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId,
+            'code' => 'CAT-USD-151',
+            'name' => 'B2B USD',
+            'channel' => 'b2b',
+            'is_active' => true,
+            'is_migration_quarantine' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->value('id');
+        $warehouseId = (int) DB::table('warehouses')->insertGetId([
+            'store_id' => $storeId,
+            'code' => 'WH-USD-1',
+            'name' => 'WH USD 1',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $productId = (int) DB::table('products')->insertGetId([
+            'catalog_id' => $catalogId,
+            'unit_id' => $unitId,
+            'sku' => 'FDX-USD-ITEM',
+            'name' => 'USD Item',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $legacyCustomerId = (int) DB::table('customers')->insertGetId([
+            'name' => 'Customer 3564',
+            'type' => 'b2b',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $b2bCustomerId = (int) DB::table('b2b_customers')->insertGetId([
+            'legacy_customer_id' => $legacyCustomerId,
+            'name' => 'Customer 3564',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $platformCustId = (int) DB::table('platform_customers')->insertGetId([
+            'legacy_customer_id' => $legacyCustomerId,
+            'name' => 'Customer 3564',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('b2b_accounts')->insert([
+            'customer_id' => $legacyCustomerId,
+            'b2b_customer_id' => $b2bCustomerId,
+            'company_name' => 'Customer 3564',
+            'credit_limit' => 200000,
+            'status' => 'active',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        foreach ([
+            ['wh_Customers', '3564', 'customers', $legacyCustomerId],
+            ['wh_Customers', '3564', 'b2b_customers', $b2bCustomerId],
+            ['wh_Customers', '3564', 'platform_customers', $platformCustId],
+            ['wh_Stores', '1', 'warehouses', $warehouseId],
+            ['wh_Items', '901', 'products', $productId],
+        ] as [$st, $sk, $tt, $tid]) {
+            DB::table('arkan_import_links')->insert([
+                'source_system' => ArkanAdditiveMaterializer::SOURCE_SYSTEM,
+                'source_table' => $st,
+                'source_key' => $sk,
+                'target_table' => $tt,
+                'target_id' => $tid,
+                'scope_key' => 'global',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        // One EGP invoice (100.001) + one USD invoice (CurrencyId=2, CurrencyRate=47, TotalCurrency=0, NetTotal=108219.500)
+        DB::table('arkan_preview_rows')->insert([
+            [
+                'environment' => 'production',
+                'source_table' => 'wh_TransHeader',
+                'source_id' => 1032246,
+                'payload' => json_encode([
+                    'HeaderId' => 1032246, 'CustomerId' => 3564, 'StoreId' => 1, 'TransType' => 3, 'Status' => 1,
+                    'TransDate' => '20261220', 'CurrencyId' => 1, 'CurrencyRate' => 1, 'TotalCurrency' => 0,
+                    'Total' => 100.001, 'NetTotal' => 100.001, 'Paid' => 0, 'Balance' => 100.001,
+                    'HdrDiscount' => 0, 'HdrTax' => 0, 'HdrAddition' => 0, 'PaidCash' => 0, 'PaidByVisa' => 0, 'Periodterm' => 0, 'PayType' => 1, 'PriceType' => 5,
+                ]),
+                'observed_at' => now(),
+            ],
+            [
+                'environment' => 'production',
+                'source_table' => 'wh_TransHeader',
+                'source_id' => 1032247,
+                'payload' => json_encode([
+                    'HeaderId' => 1032247, 'CustomerId' => 3564, 'StoreId' => 1, 'TransType' => 3, 'Status' => 1,
+                    'TransDate' => '20261221', 'CurrencyId' => 2, 'CurrencyRate' => 47, 'TotalCurrency' => 0,
+                    'Total' => 108219.500, 'NetTotal' => 108219.500, 'Paid' => 0, 'Balance' => 108219.500,
+                    'HdrDiscount' => 0, 'HdrTax' => 0, 'HdrAddition' => 0, 'PaidCash' => 0, 'PaidByVisa' => 0, 'Periodterm' => 0, 'PayType' => 1, 'PriceType' => 5,
+                ]),
+                'observed_at' => now(),
+            ],
+            [
+                'environment' => 'production',
+                'source_table' => 'wh_TransDetails',
+                'source_id' => 900001,
+                'payload' => json_encode([
+                    'DetailId' => 900001, 'HeaderId' => 1032246, 'ItemID' => 901, 'Package' => 1, 'Status' => 1,
+                    'Qty' => 1, 'TransPkgQty1' => 1, 'Price' => 100.001, 'TransPkgPrice1' => 100.001, 'Value' => 100.001,
+                    'DetailDiscount1' => 0, 'DetailDiscount2' => 0, 'DetailDiscount3' => 0, 'DetailTax' => 0,
+                ]),
+                'observed_at' => now(),
+            ],
+            [
+                'environment' => 'production',
+                'source_table' => 'wh_TransDetails',
+                'source_id' => 900002,
+                'payload' => json_encode([
+                    'DetailId' => 900002, 'HeaderId' => 1032247, 'ItemID' => 901, 'Package' => 1, 'Status' => 1,
+                    'Qty' => 1, 'TransPkgQty1' => 1, 'Price' => 108219.500, 'TransPkgPrice1' => 108219.500, 'Value' => 108219.500,
+                    'DetailDiscount1' => 0, 'DetailDiscount2' => 0, 'DetailDiscount3' => 0, 'DetailTax' => 0,
+                ]),
+                'observed_at' => now(),
+            ],
+        ]);
+
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'production',
+            'enabled' => true,
+            'products_enabled' => true,
+            'mode' => 'direct_sql',
+            'host' => '127.0.0.1',
+            'port' => 1433,
+            'database' => 'Foodex',
+            'username' => 'read_only',
+            'password' => 'secret-pw',
+        ]);
+        app(ArkanConvergence::class)->save('operational.control', ['enabled' => true, 'paused' => false]);
+        app(ArkanConvergence::class)->save('operational.snapshot.wh_TransHeader', ['complete_at' => now()->toIso8601String()]);
+        app(ArkanConvergence::class)->save('operational.snapshot.wh_TransDetails', ['complete_at' => now()->toIso8601String()]);
+        app(ArkanConvergence::class)->save('operational.snapshot.wh_PrTrans', ['complete_at' => now()->toIso8601String()]);
+        config()->set('arkan.allow_real_source_trials', true);
+        config()->set('arkan.allow_operational_reads', true);
+        config()->set('arkan.allow_native_materialization', true);
+
+        $ops = app(ArkanOperationalSync::class);
+        $ops->seed();
+        $run = $ops->run(50);
+        $this->assertSame(2, $run['processed'] ?? 0);
+
+        $usdInv = DB::table('invoices')->where('invoice_number', 'FDX-INVOICE-3-1032247')->first();
+        $this->assertNotNull($usdInv);
+        $this->assertSame('USD', $usdInv->currency);
+        $snap = json_decode((string) $usdInv->commercial_snapshot, true);
+        $this->assertSame(47, (int) $snap['source_currency_rate']);
+
+        $b2bCustomer = B2bCustomer::query()->findOrFail($b2bCustomerId);
+        $summary = app(B2bAccountLedgerService::class)->summary($b2bCustomer);
+        // Never sum EGP and USD directly; separate balances per currency are maintained.
+        $this->assertSame('EGP', $summary['currency']);
+        $this->assertEquals(-100.001, $summary['balance']);
+        $this->assertEquals(-100.001, $summary['balances_by_currency']['EGP']['balance']);
+        $this->assertEquals(-108219.500, $summary['balances_by_currency']['USD']['balance']);
+
+        // Unexpected EUR (CurrencyId=8) transaction must remain quarantined as currency_not_confirmed
+        DB::table('arkan_preview_rows')->insert([
+            'environment' => 'production',
+            'source_table' => 'wh_TransHeader',
+            'source_id' => 1032248,
+            'payload' => json_encode([
+                'HeaderId' => 1032248, 'CustomerId' => 3564, 'StoreId' => 1, 'TransType' => 3, 'Status' => 1,
+                'TransDate' => '20261221', 'CurrencyId' => 8, 'CurrencyRate' => 50, 'TotalCurrency' => 0,
+                'Total' => 500, 'NetTotal' => 500, 'Paid' => 0, 'Balance' => 500,
+                'HdrDiscount' => 0, 'HdrTax' => 0, 'HdrAddition' => 0, 'PaidCash' => 0, 'PaidByVisa' => 0, 'Periodterm' => 0, 'PayType' => 1, 'PriceType' => 5,
+            ]),
+            'observed_at' => now(),
+        ]);
+        $ops->enqueue('wh_TransHeader', [['HeaderId' => 1032248, 'TransType' => 3]]);
+        $ops->run(50);
+        $eurJob = DB::table('arkan_operational_jobs')->where('domain', 'document')->where('source_id', 1032248)->first();
+        $this->assertNotNull($eurJob);
+        $this->assertSame('currency_not_confirmed', $eurJob->reason);
     }
 }

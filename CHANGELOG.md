@@ -1,3 +1,11 @@
+## 1.0.151 - Final Arkan Convergence (#4470)
+
+- Support Arkan currency registry (`0/1=EGP, 2=USD, 8=EUR, 9=SAR`) in `ArkanOperationalSync` with historical `CurrencyRate`/`TotalCurrency` provenance, retry `currency_not_confirmed` jobs idempotently, and aggregate `base_currency=EGP`-backed multi-currency ledgers safely in `B2bAccountLedgerService`.
+- Replace float accumulation with deterministic 3-decimal `bcadd`/`bcsub` arithmetic in `ArkanReconciliationService` and `B2bAccountLedgerService`.
+- Scope `ArkanReconciliationService::comparePrices()` to B2B `catalogs.store_id` and classify `source_price=0` + `native_price=NULL` as `unpriced_equivalent` while preserving checkout blocks.
+- Replace `OFFSET` `chunk(500)` scans in `ArkanReconciliationService` with indexed keyset pagination, preserve last completed snapshots marked `stale` during invalidation, and remove synchronous `buildReport()` fallback from `ArkanIntegrationController::index()`.
+- Build `1.0.151` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 .. 1.0.150 → 1.0.151`.
+
 ## 1.0.150 - Arkan memory and stale job recovery (#4470)
 
 - Bound mapping metadata processing and recover stale corrective resync jobs (#4497).

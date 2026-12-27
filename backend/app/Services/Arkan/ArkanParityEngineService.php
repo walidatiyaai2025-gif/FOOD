@@ -543,6 +543,11 @@ final class ArkanParityEngineService
                 if ($snapshotsReady && ! DB::table('arkan_operational_jobs')->where('status', 'pending')->exists()) {
                     $ops->seed();
                 }
+                DB::table('arkan_operational_jobs')
+                    ->whereIn('status', ['error', 'review'])
+                    ->where('reason', 'currency_not_confirmed')
+                    ->where('attempts', '<', 5)
+                    ->update(['status' => 'pending', 'reason' => null, 'updated_at' => now()]);
                 for ($i = 0; $i < 4; $i++) {
                     if (memory_get_usage(true) > 340 * 1024 * 1024) {
                         break;
@@ -913,7 +918,7 @@ final class ArkanParityEngineService
 
         if ($scope === 'full' || $scope === 'pricing' || $scope === 'post_resync') {
             foreach (($report['priceComparison']['rows'] ?? []) as $row) {
-                if (($row['status'] ?? '') === 'matched') {
+                if (in_array($row['status'] ?? '', ['matched', 'unpriced_equivalent'], true)) {
                     continue;
                 }
                 $itemKey = (string) ($row['source_item_id'] ?? '');

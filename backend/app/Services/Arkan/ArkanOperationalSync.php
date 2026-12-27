@@ -79,9 +79,29 @@ final class ArkanOperationalSync
         return round((float) $v, 3);
     }
 
-    private function currency(array $r): void
+    private function currency(array $r): string
     {
-        $this->require(in_array((int) ($r['CurrencyId'] ?? -1), [0, 1], true), 'currency_not_confirmed');
+        return match ((int) ($r['CurrencyId'] ?? -1)) {
+            0, 1 => 'EGP',
+            2 => 'USD',
+            default => throw new DomainException('currency_not_confirmed'),
+        };
+    }
+
+    /** @return array<string,mixed> */
+    private function currencyProvenance(array $r, string $currency): array
+    {
+        return [
+            'document_currency' => $currency,
+            'source_currency_id' => (int) ($r['CurrencyId'] ?? 1),
+            'source_currency_rate' => isset($r['CurrencyRate']) && is_numeric($r['CurrencyRate'])
+                ? (float) $r['CurrencyRate']
+                : 1.0,
+            'source_total_currency' => isset($r['TotalCurrency']) && is_numeric($r['TotalCurrency'])
+                ? round((float) $r['TotalCurrency'], 3)
+                : 0.0,
+            'base_currency' => 'EGP',
+        ];
     }
 
     private function customer(int $key): array
@@ -344,6 +364,7 @@ final class ArkanOperationalSync
         }
         // Retry transient transport/database failures and dependencies, but never re-post an ambiguous financial record.
         DB::table('arkan_operational_jobs')->where('status', 'error')->where('attempts', '<', 3)->where('updated_at', '<=', now()->subMinutes(2))->update(['status' => 'pending', 'reason' => null, 'updated_at' => now()]);
+        DB::table('arkan_operational_jobs')->whereIn('status', ['error', 'review'])->where('reason', 'currency_not_confirmed')->where('attempts', '<', 5)->update(['status' => 'pending', 'reason' => null, 'updated_at' => now()]);
         DB::table('arkan_operational_jobs')->where('status', 'review')->whereIn('reason', ['customer_identity_missing', 'invoice_product_unmapped', 'history_product_unmapped', 'history_supplier_unmapped', 'receipt_invoice_owner_unresolved', 'refund_return_unresolved', 'return_invoice_unresolved', 'receipt_settlement_missing', 'history_warehouse_missing', 'sales_order_product_unmapped', 'sales_order_warehouse_missing', 'unresolved_barcode_product'])->where('attempts', '<', 3)->where('updated_at', '<=', now()->subMinutes(5))->update(['status' => 'pending', 'reason' => null, 'updated_at' => now()]);
 
         $this->require($partitions >= 1 && $partitions <= 8 && $partition >= 0 && $partition < $partitions, 'invalid_worker_partition');
@@ -791,12 +812,12 @@ final class ArkanOperationalSync
         }
         $base = ['source_system' => self::SOURCE, 'source_header_id' => $id, 'source_trans_type' => $type, 'document_date' => substr($date, 0, 10), 'source_location_id' => $location ?: null, 'warehouse_id' => $w?->id, 'store_id' => $w?->store_id, 'gross_total' => $this->money($h['Total'] ?? 0), 'net_total' => $this->money($h['NetTotal'] ?? 0), 'document_number' => $h['DocTransNo'] ?? null, 'source_code' => $h['Code'] ?? null, 'reference_number' => $h['ReferenceNo'] ?? null, 'notes' => $h['Notes'] ?? null, 'source_payload' => $this->json($h), 'created_at' => $date, 'updated_at' => $date];
         if ($procurement) {
-            $this->currency($h);
+            $currency = $this->currency($h);
             $supplierSource = (int) $h['SupplierId'];
             $supplier = $this->map('wh_Suppliers', $supplierSource, 'enterprise_suppliers');
             $this->require($supplierSource <= 0 || $supplier !== null, 'history_supplier_unmapped');
             $base['gross_total'] = $lines ? round($sum, 3) : $base['gross_total'];
-            $base += ['document_kind' => $type === 1 ? 'purchase' : 'purchase_return', 'source_supplier_id' => max(0, $supplierSource), 'supplier_id' => $supplier, 'currency_code' => 'EGP', 'paid_amount' => $this->money($h['Paid'] ?? 0), 'legacy_balance' => $this->money($h['Balance'] ?? 0), 'legacy_price_type' => $h['PriceType'] ?? null, 'legacy_pay_type' => $h['PayType'] ?? null];
+            $base += ['document_kind' => $type === 1 ? 'purchase' : 'purchase_return', 'source_supplier_id' => max(0, $supplierSource), 'supplier_id' => $supplier, 'currency_code' => $currency, 'paid_amount' => $this->money($h['Paid'] ?? 0), 'legacy_balance' => $this->money($h['Balance'] ?? 0), 'legacy_price_type' => $h['PriceType'] ?? null, 'legacy_pay_type' => $h['PayType'] ?? null];
         } else {
             [$kind,$sign,$family,$role] = $rule;
             $pairKey = match ($family) {
@@ -1056,7 +1077,8 @@ final class ArkanOperationalSync
         if ((int) $h['Status'] !== 1) {
             return 'excluded';
         }
-        $this->currency($h);
+        $currency = $this->currency($h);
+        $currencyProv = $this->currencyProvenance($h, $currency);
         $date = $this->date($h['TransDate']);
         [$c,$bid,$pid,$account] = $this->customer((int) $h['CustomerId']);
         $w = $this->warehouse((int) $h['StoreId'], $type);
@@ -1077,7 +1099,7 @@ final class ArkanOperationalSync
             }
             $ref = 'FDX-RETURN-'.$type.'-'.$id;
             $this->require(! DB::table('customer_account_ledger_entries')->where('reference', $ref)->exists(), 'return_reference_exists');
-            $entry = DB::table('customer_account_ledger_entries')->insertGetId(['b2b_customer_id' => $bid, 'store_id' => $storeId, 'invoice_id' => $invoice, 'order_id' => $order, 'entry_type' => 'return', 'reference' => $ref, 'description' => 'Legacy Foodex return / source header '.$id, 'debit' => 0, 'credit' => $amount, 'currency' => 'EGP', 'source' => 'legacy_foodex_import', 'metadata' => $this->json(['source_system' => self::SOURCE, 'source_header_id' => $id]), 'occurred_at' => $date, 'created_at' => $date]);
+            $entry = DB::table('customer_account_ledger_entries')->insertGetId(['b2b_customer_id' => $bid, 'store_id' => $storeId, 'invoice_id' => $invoice, 'order_id' => $order, 'entry_type' => 'return', 'reference' => $ref, 'description' => 'Legacy Foodex return / source header '.$id, 'debit' => 0, 'credit' => $amount, 'currency' => $currency, 'source' => 'legacy_foodex_import', 'metadata' => $this->json(['source_system' => self::SOURCE, 'source_header_id' => $id, ...$currencyProv]), 'occurred_at' => $date, 'created_at' => $date]);
             $this->bind('wh_TransHeader', $id, $target, $entry, $h);
 
             return 'applied';
@@ -1121,13 +1143,13 @@ final class ArkanOperationalSync
         $tier = $this->map('wh_PriceTypes', (int) $h['PriceType'], 'b2b_price_tiers');
         $tierCode = $tier ? DB::table('b2b_price_tiers')->where('id', $tier)->value('code') : null;
         $payMethod = (float) $h['PaidByVisa'] > 0 ? ((float) $h['PaidCash'] > 0 ? 'legacy_mixed' : 'card') : ((float) $h['PaidCash'] > 0 ? 'cash' : 'legacy_pay_type_'.(int) $h['PayType']);
-        $snapshot = $this->json(['source_system' => self::SOURCE, 'source_table' => 'wh_TransHeader', 'source_header_id' => $id, 'source_trans_type' => $type, 'legacy_total' => $h['Total'], 'legacy_net_total' => $net, 'legacy_paid' => $paid, 'legacy_balance' => $h['Balance'], 'reconciliation_pending' => true]);
-        $shared = ['store_id' => $storeId, 'customer_id' => $c->id, 'b2b_customer_id' => $bid, 'channel' => 'b2b', 'currency' => 'EGP', 'subtotal' => round($subtotal, 3), 'discount_total' => $discount, 'delivery_total' => 0, 'tax_total' => $tax, 'b2b_account_id_snapshot' => $account, 'price_tier_id_snapshot' => $tier, 'price_tier_code_snapshot' => $tierCode, 'created_at' => $date, 'updated_at' => $date];
+        $snapshot = $this->json(['source_system' => self::SOURCE, 'source_table' => 'wh_TransHeader', 'source_header_id' => $id, 'source_trans_type' => $type, 'legacy_total' => $h['Total'], 'legacy_net_total' => $net, 'legacy_paid' => $paid, 'legacy_balance' => $h['Balance'], 'reconciliation_pending' => true, ...$currencyProv]);
+        $shared = ['store_id' => $storeId, 'customer_id' => $c->id, 'b2b_customer_id' => $bid, 'channel' => 'b2b', 'currency' => $currency, 'subtotal' => round($subtotal, 3), 'discount_total' => $discount, 'delivery_total' => 0, 'tax_total' => $tax, 'b2b_account_id_snapshot' => $account, 'price_tier_id_snapshot' => $tier, 'price_tier_code_snapshot' => $tierCode, 'created_at' => $date, 'updated_at' => $date];
         $orderId = DB::table('orders')->insertGetId($shared + ['warehouse_id' => $w->id, 'order_number' => $orderNo, 'status' => 'completed', 'grand_total' => $net, 'payment_method' => $payMethod, 'pricing_snapshot' => $snapshot, 'commercial_locked_at' => $date]);
         $due = (int) $h['Periodterm'] > 0 ? (new \DateTimeImmutable($date))->modify('+'.min((int) $h['Periodterm'], 36500).' days')->format('Y-m-d H:i:s') : null;
         $invoiceId = DB::table('invoices')->insertGetId($shared + ['order_id' => $orderId, 'platform_customer_id' => $pid, 'invoice_number' => $invoiceNo, 'status' => 'issued', 'total' => $net, 'issued_at' => $date, 'due_at' => $due, 'order_number_snapshot' => $orderNo, 'store_name_snapshot' => DB::table('stores')->where('id', $storeId)->value('name'), 'customer_name_snapshot' => $c->name, 'customer_email_snapshot' => $c->email, 'customer_phone_snapshot' => $c->phone, 'payment_method_snapshot' => $payMethod, 'payment_status_snapshot' => $paid <= 0.0005 ? 'unpaid' : ($paid >= $net - 0.0005 ? 'paid' : 'partial'), 'commercial_snapshot' => $snapshot, 'revision' => 1]);
         foreach ($prepared as [$l,$p,$qty,$price,$total,$lineDiscount,$conversion]) {
-            $common = ['product_id' => $p->id, 'sku_snapshot' => $p->sku, 'quantity' => $qty, 'unit_price' => $price, 'line_total' => $total, 'base_unit_price_snapshot' => $this->money($l['TransPkgPrice1'] ?? 0), 'line_discount_total' => $lineDiscount, 'line_tax_total' => $this->money($l['DetailTax'] ?? 0), 'currency' => 'EGP', 'quantity_conversion_factor' => $conversion, 'b2b_account_id_snapshot' => $account, 'price_tier_id_snapshot' => $tier, 'price_tier_code_snapshot' => $tierCode, 'created_at' => $date, 'updated_at' => $date];
+            $common = ['product_id' => $p->id, 'sku_snapshot' => $p->sku, 'quantity' => $qty, 'unit_price' => $price, 'line_total' => $total, 'base_unit_price_snapshot' => $this->money($l['TransPkgPrice1'] ?? 0), 'line_discount_total' => $lineDiscount, 'line_tax_total' => $this->money($l['DetailTax'] ?? 0), 'currency' => $currency, 'quantity_conversion_factor' => $conversion, 'b2b_account_id_snapshot' => $account, 'price_tier_id_snapshot' => $tier, 'price_tier_code_snapshot' => $tierCode, 'created_at' => $date, 'updated_at' => $date];
             $orderLine = DB::table('order_items')->insertGetId($common + ['order_id' => $orderId, 'name_snapshot' => $p->name, 'selling_unit_code_snapshot' => 'LEGACY-PKG-'.(int) $l['Package']]);
             $invoiceLine = DB::table('invoice_items')->insertGetId($common + ['invoice_id' => $invoiceId, 'description' => $p->name, 'line_snapshot' => $this->json(['source_system' => self::SOURCE, 'source_table' => 'wh_TransDetails', 'source_detail_id' => $l['DetailId'], 'source_header_id' => $id, 'source_item_id' => $l['ItemID'], 'package' => $l['Package'], 'legacy_value' => $total, 'raw_qty' => $l['Qty'], 'base_qty' => $l['TransPkgQty1']])]);
             $this->bind('wh_TransDetails', (int) $l['DetailId'], 'invoice_items', $invoiceLine, $l);
@@ -1135,7 +1157,7 @@ final class ArkanOperationalSync
         }
         DB::table('order_status_history')->insert(['order_id' => $orderId, 'store_id' => $storeId, 'from_status' => null, 'to_status' => 'completed', 'note' => 'legacy_foodex_import', 'created_at' => $date, 'updated_at' => $date]);
         if ($paid > 0.0005) {
-            DB::table('payments')->insert(['order_id' => $orderId, 'invoice_id' => $invoiceId, 'provider' => 'legacy_foodex', 'provider_reference' => 'FDX-PAY-'.$id, 'status' => 'paid', 'amount' => $paid, 'currency' => 'EGP', 'metadata' => $snapshot, 'created_at' => $date, 'updated_at' => $date]);
+            DB::table('payments')->insert(['order_id' => $orderId, 'invoice_id' => $invoiceId, 'provider' => 'legacy_foodex', 'provider_reference' => 'FDX-PAY-'.$id, 'status' => 'paid', 'amount' => $paid, 'currency' => $currency, 'metadata' => $snapshot, 'created_at' => $date, 'updated_at' => $date]);
         }
         $this->bind('wh_TransHeader', $id, 'orders', $orderId, $h);
         $this->bind('wh_TransHeader', $id, 'invoices', $invoiceId, $h);
@@ -1157,7 +1179,8 @@ final class ArkanOperationalSync
         if ((int) $r['Status'] !== 1) {
             return 'excluded';
         }
-        $this->currency($r);
+        $currency = $this->currency($r);
+        $currencyProv = $this->currencyProvenance($r, $currency);
         $date = $this->date($r['TransDate']);
         $amount = $this->money($r['TransVal']);
         $this->require($amount >= 0, 'negative_finance_amount');
@@ -1206,7 +1229,7 @@ final class ArkanOperationalSync
             $effect = $class === 'customer_refund' ? 'debit' : 'credit';
             $ref = 'FDX-PR-'.$id;
             $this->require(! DB::table('customer_account_ledger_entries')->where('reference', $ref)->exists(), 'finance_reference_exists');
-            $entry = DB::table('customer_account_ledger_entries')->insertGetId(['b2b_customer_id' => $bid, 'store_id' => $storeId, 'invoice_id' => $invoice, 'order_id' => $order, 'entry_type' => $effect === 'debit' ? 'refund' : 'payment', 'reference' => $ref, 'description' => 'Legacy Foodex '.$class.' / PrTrans '.$id, 'debit' => $effect === 'debit' ? $amount : 0, 'credit' => $effect === 'credit' ? $amount : 0, 'currency' => 'EGP', 'source' => 'legacy_foodex_finance', 'metadata' => $this->json(['source_system' => self::SOURCE, 'source_id' => $id, 'classification' => $class]), 'occurred_at' => $date, 'created_at' => $date]);
+            $entry = DB::table('customer_account_ledger_entries')->insertGetId(['b2b_customer_id' => $bid, 'store_id' => $storeId, 'invoice_id' => $invoice, 'order_id' => $order, 'entry_type' => $effect === 'debit' ? 'refund' : 'payment', 'reference' => $ref, 'description' => 'Legacy Foodex '.$class.' / PrTrans '.$id, 'debit' => $effect === 'debit' ? $amount : 0, 'credit' => $effect === 'credit' ? $amount : 0, 'currency' => $currency, 'source' => 'legacy_foodex_finance', 'metadata' => $this->json(['source_system' => self::SOURCE, 'source_id' => $id, 'classification' => $class, ...$currencyProv]), 'occurred_at' => $date, 'created_at' => $date]);
             $this->bind('wh_PrTrans', $id, 'customer_account_ledger_entries', $entry, $r);
         }
         $supplier = $sid > 0 ? $this->map('wh_Suppliers', $sid, 'enterprise_suppliers') : null;
