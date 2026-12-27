@@ -173,8 +173,49 @@ final class ArkanSafeReadQueryExecutor
     }
 
     /**
+     * @return array<string,string> map of column name => lowercase SQL Server type name
+     */
+    public function fetchTableColumnTypes(PDO $pdo, string $strategy, string $table): array
+    {
+        $this->allowedColumns($table);
+
+        if ($strategy === self::STRATEGY_ODBC_GNUTLS) {
+            $stmt = $pdo->query(
+                "SELECT c.name AS column_name, ty.name AS column_type
+                 FROM sys.columns c
+                 JOIN sys.tables t ON c.object_id = t.object_id
+                 JOIN sys.types ty ON ty.user_type_id = c.user_type_id
+                 WHERE t.name = '{$table}' AND SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY c.column_id",
+            );
+            if ($stmt === false) {
+                throw new RuntimeException('Arkan source metadata query failed.');
+            }
+        } else {
+            $stmt = $pdo->prepare(
+                "SELECT c.name AS column_name, ty.name AS column_type
+                 FROM sys.columns c
+                 JOIN sys.tables t ON c.object_id = t.object_id
+                 JOIN sys.types ty ON ty.user_type_id = c.user_type_id
+                 WHERE t.name = ? AND SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY c.column_id",
+            );
+            $stmt->execute([$table]);
+        }
+
+        $types = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $name = (string) ($row['column_name'] ?? '');
+            if ($name !== '') {
+                $types[$name] = strtolower((string) ($row['column_type'] ?? ''));
+            }
+        }
+
+        return $types;
+    }
+
+    /**
      * @param  list<string>  $columns
      * @param  list<string>  $dateColumns
+     * @param  array<string,string>  $columnTypes
      * @return list<array<string,mixed>>
      */
     public function fetchLiveChanges(
@@ -186,6 +227,7 @@ final class ArkanSafeReadQueryExecutor
         string $key,
         string $since,
         int $limit = 10001,
+        array $columnTypes = [],
     ): array {
         $allowed = $this->allowedColumns($table);
         $selected = array_values(array_intersect($allowed, $columns));
@@ -197,22 +239,61 @@ final class ArkanSafeReadQueryExecutor
             throw new RuntimeException('Invalid Arkan liveChanges boundary.');
         }
 
-        $sinceCanonical = CarbonImmutable::parse($since)->format('Y-m-d H:i:s');
+        $parsed = $this->parseTimestampCutoff($since);
+        $bigintCutoff = $parsed->format('YmdHis');
+        $datetimeCutoff = $parsed->format('Y-m-d H:i:s');
         $fields = implode(',', array_map(static fn (string $c): string => '['.$c.']', $selected));
 
+        $predicates = [];
+        $bindings = [];
+        foreach ($dates as $col) {
+            $type = strtolower((string) ($columnTypes[$col] ?? 'bigint'));
+            $isDatetime = in_array($type, ['datetime', 'datetime2', 'smalldatetime', 'datetimeoffset', 'date'], true);
+            if ($strategy === self::STRATEGY_ODBC_GNUTLS) {
+                $predicates[] = $isDatetime
+                    ? "[{$col}] >= '{$datetimeCutoff}'"
+                    : "[{$col}] >= {$bigintCutoff}";
+            } else {
+                $predicates[] = "[{$col}] >= ?";
+                $bindings[] = $isDatetime ? $datetimeCutoff : $bigintCutoff;
+            }
+        }
+        $where = implode(' OR ', $predicates);
+
         if ($strategy === self::STRATEGY_ODBC_GNUTLS) {
-            $where = implode(' OR ', array_map(static fn (string $c): string => "[{$c}] >= '{$sinceCanonical}'", $dates));
             $stmt = $pdo->query("SELECT TOP {$limit} {$fields} FROM [dbo].[{$table}] WHERE {$where} ORDER BY [{$key}]");
             if ($stmt === false) {
                 throw new RuntimeException('Arkan source changes query failed.');
             }
         } else {
-            $where = implode(' OR ', array_map(static fn (string $c): string => '['.$c.'] >= ?', $dates));
             $stmt = $pdo->prepare("SELECT TOP {$limit} {$fields} FROM [dbo].[{$table}] WHERE {$where} ORDER BY [{$key}]");
-            $stmt->execute(array_fill(0, count($dates), $sinceCanonical));
+            $stmt->execute($bindings);
         }
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function parseTimestampCutoff(string $since): CarbonImmutable
+    {
+        $trimmed = trim($since);
+        if ($trimmed === '') {
+            throw new RuntimeException('Invalid Arkan timestamp cutoff.');
+        }
+
+        if (preg_match('/^\d{14}$/D', $trimmed) === 1) {
+            $dt = CarbonImmutable::createFromFormat('YmdHis', $trimmed, 'UTC');
+            if ($dt === false || $dt->format('YmdHis') !== $trimmed) {
+                throw new RuntimeException('Invalid 14-digit Arkan timestamp cutoff.');
+            }
+
+            return $dt;
+        }
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/D', $trimmed) !== 1) {
+            throw new RuntimeException('Malformed Arkan timestamp cutoff.');
+        }
+
+        return CarbonImmutable::parse($trimmed, 'UTC');
     }
 
     /**

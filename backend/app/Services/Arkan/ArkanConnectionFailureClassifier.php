@@ -198,7 +198,7 @@ final class ArkanConnectionFailureClassifier
             return self::PHP_DRIVER_MISSING;
         }
 
-        if ($state === 'HY090' || str_contains($text, 'invalid string or buffer length')) {
+        if ($state === 'HY090' || $state === 'HY019' || str_contains($text, 'invalid string or buffer length') || str_contains($text, 'arithmetic overflow error converting')) {
             return self::DRIVER_QUERY_COMPATIBILITY;
         }
 

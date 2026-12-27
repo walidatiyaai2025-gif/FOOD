@@ -76,6 +76,63 @@ final class ArkanSafeReadQueryExecutorTest extends TestCase
         $this->assertSame(0, $pdo->prepareCalls, 'FreeTDS strategy must never call PDO::prepare()');
     }
 
+    public function test_live_changes_uses_bigint_14_digit_literal_and_rejects_malformed_timestamps(): void
+    {
+        $pdo = new class('sqlite::memory:') extends PDO
+        {
+            public array $queries = [];
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+            {
+                $this->queries[] = $query;
+
+                if (str_contains($query, 'FROM [dbo].[wh_Customers]')) {
+                    return parent::query('SELECT 19643 AS ID, 20261226154227 AS InsertDateTime, 0 AS UpdateDateTime');
+                }
+
+                return parent::query('SELECT 1 AS ok');
+            }
+        };
+
+        $executor = new ArkanSafeReadQueryExecutor;
+        $rows = $executor->fetchLiveChanges(
+            $pdo,
+            ArkanSafeReadQueryExecutor::STRATEGY_ODBC_GNUTLS,
+            'wh_Customers',
+            ['ID', 'InsertDateTime', 'UpdateDateTime'],
+            ['InsertDateTime', 'UpdateDateTime'],
+            'ID',
+            '20261226080953',
+            100,
+            ['InsertDateTime' => 'bigint', 'UpdateDateTime' => 'bigint'],
+        );
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('19643', (string) $rows[0]['ID']);
+        $this->assertStringContainsString('[InsertDateTime] >= 20261226080953 OR [UpdateDateTime] >= 20261226080953', $pdo->queries[0]);
+        $this->assertStringNotContainsString('2026-12-26', $pdo->queries[0]);
+
+        $this->expectException(RuntimeException::class);
+        $executor->fetchLiveChanges(
+            $pdo,
+            ArkanSafeReadQueryExecutor::STRATEGY_ODBC_GNUTLS,
+            'wh_Customers',
+            ['ID', 'InsertDateTime'],
+            ['InsertDateTime'],
+            'ID',
+            '20261226080953; DROP TABLE wh_Customers;--',
+        );
+    }
+
+    public function test_classifier_classifies_hy019_8115_arithmetic_overflow(): void
+    {
+        $hy019 = new PDOException('SQLSTATE[HY019]: [FreeTDS][SQL Server]Arithmetic overflow error converting expression to data type datetime (8115)');
+        $hy019->errorInfo = ['HY019', 8115, 'Arithmetic overflow error converting expression to data type datetime'];
+        $classified = ArkanConnectionFailureClassifier::classify($hy019);
+        $this->assertSame(ArkanConnectionFailureClassifier::DRIVER_QUERY_COMPATIBILITY, $classified['category']);
+        $this->assertFalse($classified['retryable']);
+    }
+
     public function test_executor_rejects_unallowlisted_tables_and_malicious_inputs(): void
     {
         $executor = new ArkanSafeReadQueryExecutor;

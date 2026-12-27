@@ -180,7 +180,8 @@ class ArkanDirectSqlSource implements ArkanReadSource
             throw new RuntimeException('Source identity mismatch');
         }
         $strategy = (string) $this->lastEffectiveDriver;
-        $columns = array_values(array_intersect($allowed, $this->executor->fetchTableColumns($pdo, $strategy, $table)));
+        $columnTypes = $this->executor->fetchTableColumnTypes($pdo, $strategy, $table);
+        $columns = array_values(array_intersect($allowed, array_keys($columnTypes)));
         $key = match ($table) {
             'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryHeader','gl_TempEntryHeader' => 'HeaderID','gl_EntryDetails','wh_PrTransDtls' => 'DetailId','gl_TempEntryDetails' => 'DetailID',default => 'ID'
         };
@@ -191,7 +192,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
         if (! $dates) {
             throw new RuntimeException('No change timestamp');
         }
-        $rows = $this->executor->fetchLiveChanges($pdo, $strategy, $table, $columns, $dates, $key, $since, 10001);
+        $rows = $this->executor->fetchLiveChanges($pdo, $strategy, $table, $columns, $dates, $key, $since, 10001, $columnTypes);
         if (count($rows) > 10000) {
             throw new RuntimeException('Change window exceeds cap');
         }
