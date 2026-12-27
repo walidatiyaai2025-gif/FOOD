@@ -285,7 +285,7 @@ final class ArkanReconciliationService
                         'refunds_debit' => '0.000',
                         'type50_orders' => 0,
                     ];
-                    $bucket =& $customerSources[$customerId]['by_currency'][$currency];
+                    $bucket = &$customerSources[$customerId]['by_currency'][$currency];
                     if (in_array($transType, [3, 19], true)) {
                         $bucket['invoices_net'] = $this->bcAdd3($bucket['invoices_net'], $this->dec($netTotal));
                         $bucket['invoices_paid'] = $this->bcAdd3($bucket['invoices_paid'], $this->dec($paid));
@@ -373,7 +373,7 @@ final class ArkanReconciliationService
                         'refunds_debit' => '0.000',
                         'type50_orders' => 0,
                     ];
-                    $bucket =& $customerSources[$customerId]['by_currency'][$currency];
+                    $bucket = &$customerSources[$customerId]['by_currency'][$currency];
                     if (in_array($prType, [1, 6], true) && $invHeader === 0) {
                         $bucket['receipts_credit'] = $this->bcAdd3($bucket['receipts_credit'], $this->dec($val));
                     } elseif ($prType === 2) {
