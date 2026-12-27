@@ -99,10 +99,13 @@ final class ArkanOperationalSync
 
     private function warehouse(int $key, ?int $type = null): object
     {
-        $prefer = $type !== null && in_array($type, LegacyStockLocationResolver::CAR_PREFERRED_TYPES, true);
-        $id = $this->map($prefer ? 'wh_Cars' : 'wh_Stores', $key, 'warehouses');
-        if (! $id) {
-            $id = $this->map($prefer ? 'wh_Stores' : 'wh_Cars', $key, 'warehouses');
+        if ($type === null) {
+            $id = $this->map('wh_Stores', $key, 'warehouses');
+        } else {
+            $table = in_array($type, LegacyStockLocationResolver::CAR_PREFERRED_TYPES, true)
+                ? 'wh_Cars'
+                : 'wh_Stores';
+            $id = $this->map($table, $key, 'warehouses');
         }
         $w = $id ? DB::table('warehouses')->where('id', $id)->first() : null;
         $this->require($w !== null && DB::table('stores')->join('store_types', 'store_types.id', '=', 'stores.store_type_id')->where('stores.id', $w->store_id)->where('store_types.code', 'B2B')->exists(), 'warehouse_scope_missing');

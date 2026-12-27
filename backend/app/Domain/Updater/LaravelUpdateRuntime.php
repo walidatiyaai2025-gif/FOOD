@@ -2,6 +2,7 @@
 
 namespace App\Domain\Updater;
 
+use App\Services\Arkan\ArkanPostUpdateConvergenceService;
 use App\Services\SchedulerRuntime;
 use App\Support\Runtime\DependencyRuntime;
 use Illuminate\Support\Facades\Artisan;
@@ -282,6 +283,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
 
         $this->ensurePublicStorageLink();
         $this->scheduler->provisionCron();
+        app(ArkanPostUpdateConvergenceService::class)->converge();
     }
 
     public function healthCheck(): void

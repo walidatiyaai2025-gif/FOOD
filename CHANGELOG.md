@@ -1,3 +1,10 @@
+## 1.0.147 - Live Arkan Sync & Final Production Convergence (#4470)
+
+- Close and unset all `PDOStatement` cursors after fetches in `ArkanSafeReadQueryExecutor` and `ArkanDirectSqlSource` to prevent FreeTDS `SQLSTATE[24000]` invalid cursor state errors.
+- Enforce exclusive `wh_Cars` (`IsCarTrans = 1`) vs `wh_Stores` (`IsCarTrans = 0`) identity in `ArkanCurrentStockSync` and `ArkanOperationalSync::warehouse()` and reject ambiguous or missing locations.
+- Add `ArkanPostUpdateConvergenceService` invoked automatically in `LaravelUpdateRuntime::rebuildCaches()` to preserve credentials/mappings, record cPanel `queue=sync` / PHP CLI / root path state, clear stale driver caches, and align enabled `customers`/`products` schedules to 1-minute delta polling.
+- Build `1.0.147` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting direct `1.0.141 / 1.0.145 / 1.0.146 → 1.0.147` upgrades.
+
 ## 1.0.146 - Arkan Production Recovery & Parity (#4470)
 
 - Introduce centralized driver-aware `ArkanSafeReadQueryExecutor` routing `pdo_odbc_gnutls` (FreeTDS) through strictly allowlisted direct SELECTs with typed integer bounds and canonical datetime literals while retaining parameterized prepared statements on `pdo_sqlsrv`, plus `probeQueryCapability()` and a 3-failure circuit breaker.

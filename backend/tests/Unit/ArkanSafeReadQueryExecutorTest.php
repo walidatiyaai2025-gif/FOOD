@@ -6,11 +6,14 @@ use App\Services\Arkan\ArkanArabicRepairService;
 use App\Services\Arkan\ArkanConnectionFailureClassifier;
 use App\Services\Arkan\ArkanDirectSqlSource;
 use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanManagedProductGuard;
+use App\Services\Arkan\ArkanPostUpdateConvergenceService;
 use App\Services\Arkan\ArkanSafeReadQueryExecutor;
 use App\Services\Arkan\ArkanUnicodeIntegrityService;
 use App\Services\SchedulerRuntime;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use PDO;
 use PDOException;
 use RuntimeException;
@@ -216,5 +219,98 @@ final class ArkanSafeReadQueryExecutorTest extends TestCase
         $this->assertTrue($result['stale_cron_detected']);
         $this->assertCount(1, $result['entries']);
         $this->assertTrue($result['entries'][0]['stale_path']);
+    }
+
+    public function test_post_update_convergence_preserves_settings_and_sets_one_minute_delta_polling(): void
+    {
+        $now = now();
+        app(ArkanIntegrationSettings::class)->save([
+            'enabled' => true,
+            'environment' => 'production',
+            'mode' => 'direct_sql',
+            'host' => 'arkancloud.com',
+            'port' => 1433,
+            'database' => 'Foodex',
+        ]);
+
+        $storeId = (int) (DB::table('stores')->value('id') ?? 1);
+        DB::table('arkan_sync_schedules')->insert([
+            [
+                'environment' => 'production',
+                'store_id' => $storeId,
+                'domain' => 'customers',
+                'mode' => 'apply',
+                'interval_minutes' => 5,
+                'enabled' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'environment' => 'production',
+                'store_id' => $storeId,
+                'domain' => 'products',
+                'mode' => 'preview',
+                'interval_minutes' => 5,
+                'enabled' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
+
+        $summary = app(ArkanPostUpdateConvergenceService::class)->converge();
+
+        $this->assertSame(2, $summary['schedules_updated']);
+        $this->assertSame(1, (int) DB::table('arkan_sync_schedules')->where('domain', 'customers')->value('interval_minutes'));
+        $this->assertSame(1, (int) DB::table('arkan_sync_schedules')->where('domain', 'products')->value('interval_minutes'));
+        $this->assertSame('arkancloud.com', app(ArkanIntegrationSettings::class)->connection('production')['host']);
+    }
+
+    public function test_managed_product_guard_enforces_field_level_arkan_ownership_and_b2c_isolation(): void
+    {
+        $now = now();
+        $unitId = (int) (DB::table('units')->value('id') ?? DB::table('units')->insertGetId(['name' => 'Piece', 'code' => 'pc', 'created_at' => $now, 'updated_at' => $now]));
+        $b2bProductId = DB::table('products')->insertGetId([
+            'unit_id' => $unitId,
+            'name' => 'Arkan Linked Product',
+            'sku' => 'ARK-100',
+            'is_active' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $b2cProductId = DB::table('products')->insertGetId([
+            'unit_id' => $unitId,
+            'name' => 'Native B2C Product',
+            'sku' => 'B2C-100',
+            'is_active' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver',
+            'source_table' => 'wh_Items',
+            'source_key' => '100',
+            'target_table' => 'products',
+            'target_id' => $b2bProductId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $guard = app(ArkanManagedProductGuard::class);
+
+        $b2bSummary = $guard->ownershipSummary('products', $b2bProductId);
+        $this->assertTrue($b2bSummary['managed_by_arkan']);
+        $this->assertSame('100', $b2bSummary['source_key']);
+
+        // FOODEX-owned marketing field remains editable on linked B2B product
+        $guard->assertFieldEditable('products', $b2bProductId, 'description');
+
+        // Native B2C product remains completely editable
+        $this->assertFalse($guard->ownershipSummary('products', $b2cProductId)['managed_by_arkan']);
+        $guard->assertFieldEditable('products', $b2cProductId, 'price');
+
+        // ARKAN-owned field is blocked on linked B2B product even during paused sync
+        $this->expectException(ValidationException::class);
+        $guard->assertFieldEditable('products', $b2bProductId, 'price');
     }
 }

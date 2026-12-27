@@ -121,7 +121,12 @@ class ArkanDirectSqlSource implements ArkanReadSource
         }
 
         $statement = $this->executor()->executeBoundedSelect($pdo, $strategy, $table, $selected, $key, $afterId, $limit + 1);
-        $records = $statement->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            $records = $statement->fetchAll(PDO::FETCH_ASSOC);
+        } finally {
+            $statement->closeCursor();
+            unset($statement);
+        }
         $nextCursor = count($records) > $limit
             ? (int) $records[$limit - 1][$key]
             : null;
@@ -250,17 +255,22 @@ class ArkanDirectSqlSource implements ArkanReadSource
         $batch = [];
         $total = 0;
         $stopped = false;
-        while ($row = $statement->fetch(PDO::FETCH_ASSOC)) {
-            $batch[] = $row;
-            $total++;
-            if (count($batch) >= 500) {
-                if ($consume($batch, $key) === false) {
-                    $stopped = true;
+        try {
+            while ($row = $statement->fetch(PDO::FETCH_ASSOC)) {
+                $batch[] = $row;
+                $total++;
+                if (count($batch) >= 500) {
+                    if ($consume($batch, $key) === false) {
+                        $stopped = true;
+                        $batch = [];
+                        break;
+                    }
                     $batch = [];
-                    break;
                 }
-                $batch = [];
             }
+        } finally {
+            $statement->closeCursor();
+            unset($statement);
         }
         if (! $stopped && $batch !== []) {
             $consume($batch, $key);

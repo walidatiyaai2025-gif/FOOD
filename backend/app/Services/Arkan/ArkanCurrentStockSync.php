@@ -82,7 +82,7 @@ final class ArkanCurrentStockSync
             foreach ($batch as $r) {
                 $item = $r['source_item_id'];
                 $loc = $r['source_location_id'];
-                $table = $r['is_car'] ? 'wh_Cars' : 'wh_Stores';
+                $table = $r['is_car'] === 1 ? 'wh_Cars' : 'wh_Stores';
                 $p = $products[$item] ?? $legacy[$item] ?? null;
                 $alternate = $table === 'wh_Cars' ? 'wh_Stores' : 'wh_Cars';
                 if (! isset($locations[$table.':'.$loc]) && isset($locations[$alternate.':'.$loc])) {
