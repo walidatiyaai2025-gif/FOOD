@@ -34,6 +34,7 @@ final class ArkanSystemDiagnosticService
         'stalled_sync_schedules',
         'stale_dashboard_cache',
         'stale_reconciliation_cache',
+        'post_update_convergence',
     ];
 
     public const TABS = [
@@ -396,6 +397,14 @@ final class ArkanSystemDiagnosticService
             } elseif ($target === 'stale_reconciliation_cache') {
                 app(ArkanReconciliationService::class)->invalidateCache($environment);
                 $applied[] = ['issue_id' => $target, 'status' => 'repaired'];
+            } elseif ($target === 'post_update_convergence') {
+                $conv = app(ArkanPostUpdateConvergenceService::class)->converge($actorId);
+                $applied[] = [
+                    'issue_id' => $target,
+                    'status' => 'repaired',
+                    'scheduled_apply_promoted' => (bool) ($conv['scheduled_apply_promoted'] ?? false),
+                    'schedules_updated' => (int) ($conv['schedules_updated'] ?? 0),
+                ];
             }
         }
 
@@ -522,7 +531,7 @@ final class ArkanSystemDiagnosticService
         $healthy = is_string($heartbeat) && strtotime($heartbeat) >= (time() - 300);
         $cronInspection = app(SchedulerRuntime::class)->inspectCronPaths();
         $rootVersion = trim((string) @file_get_contents(base_path('../VERSION')));
-        $expectedVersion = '1.0.147';
+        $expectedVersion = '1.0.148';
         $versionDrift = $rootVersion !== '' && version_compare($rootVersion, $expectedVersion, '<');
 
         return [

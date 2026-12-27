@@ -2,13 +2,18 @@
 
 namespace Tests\Unit;
 
+use App\Models\Role;
+use App\Models\User;
 use App\Services\Arkan\ArkanArabicRepairService;
 use App\Services\Arkan\ArkanConnectionFailureClassifier;
+use App\Services\Arkan\ArkanConvergence;
 use App\Services\Arkan\ArkanDirectSqlSource;
+use App\Services\Arkan\ArkanGateService;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\Arkan\ArkanPostUpdateConvergenceService;
 use App\Services\Arkan\ArkanSafeReadQueryExecutor;
+use App\Services\Arkan\ArkanSystemDiagnosticService;
 use App\Services\Arkan\ArkanUnicodeIntegrityService;
 use App\Services\SchedulerRuntime;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -337,5 +342,102 @@ final class ArkanSafeReadQueryExecutorTest extends TestCase
         $guard = app(ArkanManagedProductGuard::class);
         $this->expectException(ValidationException::class);
         $guard->assertFieldEditable('b2b_customers', $b2bCustomerId, 'credit_limit');
+    }
+
+    public function test_safe_repair_converges_gates_and_pulls_future_schedule_when_real_source_trials_enabled(): void
+    {
+        $now = now();
+        $storeId = (int) (DB::table('stores')->value('id') ?? 1);
+        $admin = User::factory()->create(['is_active' => true, 'locale' => 'en']);
+        $role = Role::query()->firstOrCreate(['code' => 'SUPER_ADMIN'], ['name' => 'Super Admin']);
+        $admin->roles()->attach($role);
+        $this->assertTrue($admin->fresh()->hasRole('SUPER_ADMIN'), 'admin should have SUPER_ADMIN role');
+        $adminId = (int) $admin->getKey();
+
+        app(ArkanIntegrationSettings::class)->save([
+            'enabled' => true,
+            'environment' => 'production',
+            'mode' => 'direct_sql',
+            'host' => 'arkancloud.com',
+            'port' => 1433,
+            'database' => 'Foodex',
+        ]);
+
+        app(ArkanConvergence::class)->save(ArkanGateService::SCOPE, [
+            'real_source_trials_approved' => true,
+            'operational_reads_approved' => true,
+            'scheduled_apply_approved' => false,
+            'native_materialization_approved' => false,
+            'runtime_authority_approved' => false,
+            'shared_hosting_cron_approved' => true,
+            'approved_by_id' => $adminId,
+        ]);
+
+        DB::table('arkan_sync_schedules')->insert([
+            'environment' => 'production',
+            'store_id' => $storeId,
+            'domain' => 'products',
+            'mode' => 'preview',
+            'interval_minutes' => 5,
+            'enabled' => true,
+            'next_due_at' => $now->copy()->addMinutes(11),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        config([
+            'arkan.env_overrides.allow_real_source_trials' => null,
+            'arkan.env_overrides.allow_scheduled_apply' => null,
+            'arkan.env_overrides.allow_native_materialization' => null,
+        ]);
+        $this->assertTrue(app(ArkanGateService::class)->allowsRealSourceTrials(), 'allowsRealSourceTrials should be true');
+        $res = app(ArkanSystemDiagnosticService::class)->runSafeRepair('production', $adminId, 'post_update_convergence');
+
+        $this->assertTrue($res['applied'][0]['scheduled_apply_promoted']);
+        $gate = app(ArkanGateService::class)->state();
+        $this->assertTrue($gate['scheduled_apply_approved']);
+        $this->assertTrue($gate['native_materialization_approved']);
+        $this->assertFalse($gate['runtime_authority_approved']);
+        $this->assertSame('apply', DB::table('arkan_sync_schedules')->where('domain', 'products')->value('mode'));
+        $this->assertSame(1, (int) DB::table('arkan_sync_schedules')->where('domain', 'products')->value('interval_minutes'));
+    }
+
+    public function test_convergence_never_fabricates_approval_or_overrides_revocation(): void
+    {
+        $now = now();
+        $storeId = (int) (DB::table('stores')->value('id') ?? 1);
+        app(ArkanIntegrationSettings::class)->save([
+            'enabled' => true,
+            'environment' => 'production',
+            'mode' => 'direct_sql',
+            'host' => 'arkancloud.com',
+            'port' => 1433,
+            'database' => 'Foodex',
+        ]);
+
+        app(ArkanConvergence::class)->save(ArkanGateService::SCOPE, [
+            'real_source_trials_approved' => true,
+            'scheduled_apply_approved' => false,
+            'revoked_at' => $now->toIso8601String(),
+            'approved_by_id' => 0,
+        ]);
+
+        DB::table('arkan_sync_schedules')->insert([
+            'environment' => 'production',
+            'store_id' => $storeId,
+            'domain' => 'products',
+            'mode' => 'preview',
+            'interval_minutes' => 5,
+            'enabled' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $summary = app(ArkanPostUpdateConvergenceService::class)->converge();
+        $this->assertSame('completed', $summary['status']);
+        $this->assertFalse($summary['scheduled_apply_promoted']);
+        $gate = app(ArkanGateService::class)->state();
+        $this->assertFalse($gate['scheduled_apply_approved']);
+        $this->assertSame('preview', DB::table('arkan_sync_schedules')->where('domain', 'products')->value('mode'));
     }
 }
