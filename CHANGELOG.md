@@ -1,3 +1,8 @@
+## 1.0.150 - Arkan memory and stale job recovery (#4470)
+
+- Bound mapping metadata processing and recover stale corrective resync jobs (#4497).
+- Production reconciliation and upgrade acceptance remain pending.
+
 ## 1.0.149 - Final Arkan Parity & Corrective Resync (#4470)
 
 - Resolve pricing mismatches in `ArkanParityEngineService::applyAuthoritativeArkanSnapshots()` and `ArkanAdditiveMaterializer::product()` (including zero-priced SSOT items blocked by `ArkanPriceAuthority` at checkout and missing `store_products` rows).
