@@ -64,6 +64,17 @@ final class ArkanParityEngineService
         $missingCount = count(array_filter($detected, static fn (array $d): bool => in_array((string) ($d['actual_value'] ?? ''), ['missing_native_ledger', 'missing_native_price', 'unmapped_native_inventory'], true)));
 
         if (Schema::hasTable('arkan_reconciliation_runs')) {
+            $activeByDomain = [];
+            foreach ($detected as $d) {
+                $dom = (string) ($d['domain'] ?? 'unknown');
+                $activeByDomain[$dom] = ($activeByDomain[$dom] ?? 0) + 1;
+            }
+            $expectedAndActualTotals = [
+                'customers' => $report['nativeComparison']['summary'] ?? [],
+                'stock' => $report['stockComparison']['summary'] ?? [],
+                'prices' => $report['priceComparison']['summary'] ?? [],
+            ];
+
             DB::table('arkan_reconciliation_runs')->insert([
                 'id' => $runId,
                 'environment' => $environment,
@@ -82,6 +93,9 @@ final class ArkanParityEngineService
                 'summary' => json_encode([
                     'coverage' => $coverage,
                     'arabic_corrupted' => (int) ($arabicScan['total_corrupted'] ?? 0),
+                    'active_discrepancies_count' => $mismatched,
+                    'active_by_domain' => $activeByDomain,
+                    'expected_and_actual_totals' => $expectedAndActualTotals,
                 ], JSON_THROW_ON_ERROR),
                 'snapshot_at' => $now,
                 'completed_at' => $now,
@@ -151,7 +165,21 @@ final class ArkanParityEngineService
         $registry = ArkanReportRegistry::all();
         $coverage = ArkanReportRegistry::coverage();
         $blockedReports = array_values(array_filter($registry, static fn (array $r): bool => $r['status'] === 'blocked'));
-        $cachedReport = $this->reconciler->cachedReport($environment) ?? [];
+        $runSummary = $latestRun !== null ? json_decode((string) ($latestRun->summary ?? '{}'), true) : [];
+        $runSummary = is_array($runSummary) ? $runSummary : [];
+        $totalsFromRun = $runSummary['expected_and_actual_totals'] ?? null;
+        if (! is_array($totalsFromRun)) {
+            $cachedReport = $this->reconciler->cachedReport($environment) ?? $this->reconciler->buildReport($environment);
+            $totalsFromRun = [
+                'customers' => $cachedReport['nativeComparison']['summary'] ?? [],
+                'stock' => $cachedReport['stockComparison']['summary'] ?? [],
+                'prices' => $cachedReport['priceComparison']['summary'] ?? [],
+            ];
+        }
+        $activeDiscrepanciesCount = count(array_filter(
+            $discrepancies,
+            static fn (array $d): bool => in_array($d['status'], ['new', 'persistent', 'reopened'], true),
+        ));
 
         return [
             'schema_version' => self::SCHEMA_VERSION,
@@ -176,11 +204,8 @@ final class ArkanParityEngineService
                 : [],
             'coverage_statistics' => $coverage,
             'report_registry_results' => $registry,
-            'expected_and_actual_totals' => [
-                'customers' => $cachedReport['nativeComparison']['summary'] ?? [],
-                'stock' => $cachedReport['stockComparison']['summary'] ?? [],
-                'prices' => $cachedReport['priceComparison']['summary'] ?? [],
-            ],
+            'expected_and_actual_totals' => $totalsFromRun,
+            'active_discrepancies_count' => $activeDiscrepanciesCount,
             'discrepancies' => $discrepancies,
             'performance_diagnostics' => $this->profiler->summary()['runtime'] ?? [],
             'encoding_diagnostics' => $this->arabicRepair->cachedScan($environment) ?? ['total_corrupted' => 0, 'domains' => []],

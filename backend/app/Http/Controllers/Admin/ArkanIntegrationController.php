@@ -140,14 +140,20 @@ final class ArkanIntegrationController extends Controller
             $previewCounts = $this->wizard->computePreviewCounts($env);
         }
 
-        $reconciliationReport = $this->reconciler->cachedReport($env);
+        $reconciliationReport = $this->reconciler->cachedReport($env) ?? $this->reconciler->buildReport($env);
 
         $arabicRepair = app(ArkanArabicRepairService::class);
         $arabicRepairRun = $arabicRepair->latestRun($env);
         $arabicScan = $arabicRepair->cachedScan($env);
-        $parityHistory = $activeTab === 'reconciliation'
+        $parityHistory = in_array($activeTab, ['overview', 'reconciliation'], true)
             ? app(ArkanParityEngineService::class)->historyComparison($env)
             : ['runs' => [], 'previous' => null, 'current' => null, 'discrepancy_delta' => 0];
+        $parityActiveDiscrepancyCount = Schema::hasTable('arkan_reconciliation_discrepancies')
+            ? DB::table('arkan_reconciliation_discrepancies')
+                ->where('environment', $env)
+                ->whereIn('lifecycle_status', ['new', 'persistent', 'reopened'])
+                ->count()
+            : null;
         $reportCoverage = ArkanReportRegistry::coverage();
 
         return view('admin.arkan-integration', [
@@ -168,6 +174,7 @@ final class ArkanIntegrationController extends Controller
             'wizardSteps' => ArkanImportWizardService::STEPS,
             'previewCounts' => $previewCounts,
             'reconciliationReport' => $reconciliationReport,
+            'parityActiveDiscrepancyCount' => $parityActiveDiscrepancyCount,
             'b2bStores' => DB::table('stores')
                 ->join('store_types', 'store_types.id', '=', 'stores.store_type_id')
                 ->where('store_types.code', 'B2B')

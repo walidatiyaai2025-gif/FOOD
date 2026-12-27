@@ -23,7 +23,20 @@ final class ArkanDiagnosticReportService
     {
         $readinessEval = $this->readiness->evaluate($environment, runLiveProbe: false);
         $gateDiag = $this->gate->diagnostics($readinessEval);
-        $reconcile = $this->reconciler->buildReport($environment);
+        $reconcile = $this->reconciler->cachedReport($environment) ?? $this->reconciler->buildReport($environment);
+        $latestParityRun = Schema::hasTable('arkan_reconciliation_runs')
+            ? DB::table('arkan_reconciliation_runs')
+                ->where('environment', $environment)
+                ->where('status', 'completed')
+                ->orderByDesc('created_at')
+                ->first()
+            : null;
+        $activeDiscrepancies = Schema::hasTable('arkan_reconciliation_discrepancies')
+            ? DB::table('arkan_reconciliation_discrepancies')
+                ->where('environment', $environment)
+                ->whereIn('lifecycle_status', ['new', 'persistent', 'reopened'])
+                ->count()
+            : 0;
         $previewCounts = $this->wizard->computePreviewCounts($environment);
 
         $tablesAndColumns = [];
@@ -97,6 +110,9 @@ final class ArkanDiagnosticReportService
         return [
             'format' => 'foodex-arkan-diagnostic-report-v2',
             'generated_at_utc' => now('UTC')->toIso8601String(),
+            'reconciliation_run_id' => $latestParityRun !== null ? (string) $latestParityRun->id : null,
+            'snapshot_at' => $latestParityRun !== null ? ($latestParityRun->snapshot_at ?? null) : null,
+            'active_discrepancies_count' => $activeDiscrepancies,
             'environment' => $environment,
             'sanitized_no_secrets_or_pii' => true,
             'source_schema' => [
@@ -162,6 +178,14 @@ final class ArkanDiagnosticReportService
         try {
             fwrite($handle, "\xEF\xBB\xBF");
             fputcsv($handle, ['Section', 'Entity / Key', 'Source Value', 'Native Value', 'Difference', 'Status / Details']);
+            fputcsv($handle, [
+                'Run Metadata',
+                'run_id='.(string) ($report['reconciliation_run_id'] ?? 'none'),
+                'snapshot_at='.(string) ($report['snapshot_at'] ?? ''),
+                'active_discrepancies='.(int) ($report['active_discrepancies_count'] ?? 0),
+                '',
+                'environment='.$environment,
+            ]);
 
             foreach (($report['entity_mappings'] ?? []) as $entity => $m) {
                 fputcsv($handle, [

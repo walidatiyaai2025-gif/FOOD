@@ -142,6 +142,7 @@ final class ArkanCurrentStockSync
                 'native_stock_authority' => $nativeStockAuthority,
             ];
             app(ArkanConvergence::class)->save('current.stock', $state);
+            app(ArkanReconciliationService::class)->invalidateCache('production');
 
             return $state;
         } catch (\Throwable $e) {

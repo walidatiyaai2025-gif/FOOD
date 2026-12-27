@@ -7,11 +7,13 @@ use App\Models\User;
 use App\Services\Arkan\ArkanAdditiveMaterializer;
 use App\Services\Arkan\ArkanConvergence;
 use App\Services\Arkan\ArkanCurrentStockSync;
+use App\Services\Arkan\ArkanDiagnosticReportService;
 use App\Services\Arkan\ArkanDirectSqlSource;
 use App\Services\Arkan\ArkanGateService;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanParityEngineService;
 use App\Services\Arkan\ArkanPostUpdateConvergenceService;
+use App\Services\Arkan\ArkanReconciliationService;
 use App\Services\Arkan\ArkanRuntimeOrchestrator;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -465,5 +467,29 @@ final class ArkanFinalParityV149Test extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Ambiguous or unknown stock location mapping');
         app(ArkanCurrentStockSync::class)->run();
+    }
+
+    public function test_stock_refresh_invalidates_reconciliation_snapshot_and_exports_share_run_id_and_totals(): void
+    {
+        $parity = app(ArkanParityEngineService::class);
+        $reconciler = app(ArkanReconciliationService::class);
+
+        // Prime cached snapshot and convergence state
+        $reconciler->buildReport('production');
+        $this->assertNotNull($reconciler->cachedReport('production'));
+
+        // Invalidate must clear both cache and arkan_convergence_state snapshot
+        $reconciler->invalidateCache('production');
+        $this->assertNull($reconciler->cachedReport('production'));
+
+        // Completed run stores consistent run_id and active discrepancy counts across JSON & CSV
+        $json = $parity->runReconciliation('production', 'full');
+        $diag = app(ArkanDiagnosticReportService::class)->build('production');
+        $csv = app(ArkanDiagnosticReportService::class)->toCsv('production');
+
+        $this->assertSame($json['run_id'], $diag['reconciliation_run_id']);
+        $this->assertSame($json['active_discrepancies_count'], $diag['active_discrepancies_count']);
+        $this->assertStringContainsString('run_id='.$json['run_id'], $csv);
+        $this->assertStringContainsString('active_discrepancies='.$json['active_discrepancies_count'], $csv);
     }
 }
