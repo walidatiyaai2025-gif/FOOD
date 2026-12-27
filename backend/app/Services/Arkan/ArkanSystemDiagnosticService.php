@@ -522,7 +522,7 @@ final class ArkanSystemDiagnosticService
         $healthy = is_string($heartbeat) && strtotime($heartbeat) >= (time() - 300);
         $cronInspection = app(SchedulerRuntime::class)->inspectCronPaths();
         $rootVersion = trim((string) @file_get_contents(base_path('../VERSION')));
-        $expectedVersion = '1.0.146';
+        $expectedVersion = '1.0.147';
         $versionDrift = $rootVersion !== '' && version_compare($rootVersion, $expectedVersion, '<');
 
         return [

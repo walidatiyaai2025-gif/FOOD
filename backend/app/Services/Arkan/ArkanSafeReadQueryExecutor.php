@@ -35,7 +35,12 @@ final class ArkanSafeReadQueryExecutor
         if ($identityStmt === false) {
             throw new RuntimeException('Arkan query capability probe failed on DB_NAME().');
         }
-        $identity = $identityStmt->fetch(PDO::FETCH_ASSOC);
+        try {
+            $identity = $identityStmt->fetch(PDO::FETCH_ASSOC);
+        } finally {
+            $identityStmt->closeCursor();
+            unset($identityStmt);
+        }
         $dbName = is_array($identity) ? trim((string) ($identity['database_name'] ?? '')) : '';
         if ($dbName === '' || (int) ($identity['query_ok'] ?? 0) !== 1) {
             throw new RuntimeException('Arkan query capability probe returned invalid database identity.');
@@ -47,7 +52,12 @@ final class ArkanSafeReadQueryExecutor
         }
 
         $sampleStmt = $this->executeBoundedSelect($pdo, $strategy, 'wh_Customers', ['ID'], 'ID', 0, 1);
-        $sampleStmt->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            $sampleStmt->fetchAll(PDO::FETCH_ASSOC);
+        } finally {
+            $sampleStmt->closeCursor();
+            unset($sampleStmt);
+        }
 
         return [
             'healthy' => true,
@@ -96,7 +106,12 @@ final class ArkanSafeReadQueryExecutor
             $stmt->execute([$table]);
         }
 
-        return array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        try {
+            return array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        } finally {
+            $stmt->closeCursor();
+            unset($stmt);
+        }
     }
 
     /**
@@ -125,7 +140,12 @@ final class ArkanSafeReadQueryExecutor
             $stmt->execute([$view]);
         }
 
-        return array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        try {
+            return array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        } finally {
+            $stmt->closeCursor();
+            unset($stmt);
+        }
     }
 
     /**
@@ -201,15 +221,20 @@ final class ArkanSafeReadQueryExecutor
             $stmt->execute([$table]);
         }
 
-        $types = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $name = (string) ($row['column_name'] ?? '');
-            if ($name !== '') {
-                $types[$name] = strtolower((string) ($row['column_type'] ?? ''));
+        try {
+            $types = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $name = (string) ($row['column_name'] ?? '');
+                if ($name !== '') {
+                    $types[$name] = strtolower((string) ($row['column_type'] ?? ''));
+                }
             }
-        }
 
-        return $types;
+            return $types;
+        } finally {
+            $stmt->closeCursor();
+            unset($stmt);
+        }
     }
 
     /**
@@ -270,7 +295,12 @@ final class ArkanSafeReadQueryExecutor
             $stmt->execute($bindings);
         }
 
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } finally {
+            $stmt->closeCursor();
+            unset($stmt);
+        }
     }
 
     private function parseTimestampCutoff(string $since): CarbonImmutable
@@ -385,9 +415,14 @@ final class ArkanSafeReadQueryExecutor
             $stmt->execute();
         }
 
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        try {
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        return is_array($row) ? $row : null;
+            return is_array($row) ? $row : null;
+        } finally {
+            $stmt->closeCursor();
+            unset($stmt);
+        }
     }
 
     private function assertSafeIdentifier(string $identifier, string $kind): void
