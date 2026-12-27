@@ -48,13 +48,15 @@ final class ArkanRuntimeOrchestrator
             return ['status' => 'paused', 'dispatched' => 0];
         }
 
-        $lock = Cache::lock(self::HEAVY_LEASE_KEY, 110);
+        $lock = Cache::lock(self::HEAVY_LEASE_KEY, 600);
         if (! $lock->get()) {
             return ['status' => 'lease_held', 'dispatched' => 0];
         }
 
         try {
             $recovered = $this->recoverStaleRuns();
+            $envForRecovery = (string) ($this->settings->snapshot()['environment'] ?? 'production');
+            app(ArkanParityEngineService::class)->recoverStaleResyncJob($envForRecovery);
             $probeResult = $this->processNextQueuedProbe();
             $reconcileResult = app(ArkanReconciliationService::class)->processNextQueued();
             $resyncResult = app(ArkanParityEngineService::class)->processNextQueuedResync();

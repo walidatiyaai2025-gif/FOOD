@@ -281,7 +281,7 @@ final class ArkanParityEngineService
         bool $skipLease = false,
         string $scope = 'full',
     ): array {
-        $lock = $skipLease ? null : Cache::lock(ArkanRuntimeOrchestrator::HEAVY_LEASE_KEY, 110);
+        $lock = $skipLease ? null : Cache::lock(ArkanRuntimeOrchestrator::HEAVY_LEASE_KEY, 600);
         if ($lock !== null && ! $lock->get()) {
             throw new RuntimeException('Another resource-intensive Arkan operation holds the active lease.');
         }
@@ -540,11 +540,14 @@ final class ArkanParityEngineService
                     app(ArkanConvergence::class)->state('operational.snapshot.wh_TransDetails')['complete_at'],
                     app(ArkanConvergence::class)->state('operational.snapshot.wh_PrTrans')['complete_at'],
                 );
-                if ($snapshotsReady) {
+                if ($snapshotsReady && ! DB::table('arkan_operational_jobs')->where('status', 'pending')->exists()) {
                     $ops->seed();
                 }
                 for ($i = 0; $i < 4; $i++) {
-                    $batch = $ops->run(150);
+                    if (memory_get_usage(true) > 340 * 1024 * 1024) {
+                        break;
+                    }
+                    $batch = $ops->run(100);
                     $operationalApplied += (int) ($batch['applied'] ?? 0);
                     if (($batch['remaining'] ?? 0) === 0 || ! empty($batch['disabled']) || ! empty($batch['busy'])) {
                         break;
@@ -630,16 +633,66 @@ final class ArkanParityEngineService
     }
 
     /**
+     * Recover a corrective resync job stuck in `running` after a fatal PHP termination (e.g. OOM),
+     * and automatically re-enqueue up to 2 bounded retries.
+     */
+    public function recoverStaleResyncJob(string $environment = 'production', int $staleMinutes = 5): bool
+    {
+        $latest = Cache::get("arkan.resync_latest.{$environment}");
+        if (! is_array($latest) || ($latest['status'] ?? '') !== 'running') {
+            return false;
+        }
+
+        $startedAt = (string) ($latest['started_at'] ?? '');
+        if ($startedAt === '' || strtotime($startedAt) > time() - ($staleMinutes * 60)) {
+            return false;
+        }
+
+        $jobId = (string) ($latest['id'] ?? '');
+        $latest['status'] = 'failed';
+        $latest['completed_at'] = now('UTC')->toIso8601String();
+        $latest['error'] = 'stale_process_terminated_recovered';
+
+        if ($jobId !== '') {
+            Cache::put("arkan.resync_job.{$jobId}", $latest, now()->addHours(6));
+        }
+        Cache::put("arkan.resync_latest.{$environment}", $latest, now()->addHours(6));
+
+        $attempt = (int) ($latest['attempt'] ?? 1);
+        if ($attempt < 3) {
+            $retryId = $this->enqueueCorrectiveResync(
+                $environment,
+                (string) ($latest['action'] ?? 'execute'),
+                (int) ($latest['actor_id'] ?? 0),
+                (string) ($latest['scope'] ?? 'full'),
+                $attempt + 1,
+            );
+            $latest['retried_as'] = $retryId;
+            if ($jobId !== '') {
+                Cache::put("arkan.resync_job.{$jobId}", $latest, now()->addHours(6));
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Queue a corrective parity action for asynchronous execution via ArkanRuntimeOrchestrator::tick().
      */
-    public function enqueueCorrectiveResync(string $environment, string $action, int $actorId, string $scope = 'full'): string
-    {
+    public function enqueueCorrectiveResync(
+        string $environment,
+        string $action,
+        int $actorId,
+        string $scope = 'full',
+        int $attempt = 1,
+    ): string {
         $jobId = (string) Str::uuid();
         $payload = [
             'id' => $jobId,
             'environment' => $environment,
             'action' => $action,
             'scope' => $scope,
+            'attempt' => $attempt,
             'actor_id' => $actorId,
             'status' => 'queued',
             'queued_at' => now('UTC')->toIso8601String(),
