@@ -2,7 +2,6 @@
 
 namespace App\Services\Arkan;
 
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use PDO;
 use RuntimeException;
@@ -18,6 +17,19 @@ class ArkanDirectSqlSource implements ArkanReadSource
 
     private bool $lastUsedLegacyTls = false;
 
+    private ?ArkanSafeReadQueryExecutor $executor = null;
+
+    public function __construct(
+        ?ArkanSafeReadQueryExecutor $executor = null,
+    ) {
+        $this->executor = $executor ?? new ArkanSafeReadQueryExecutor;
+    }
+
+    private function executor(): ArkanSafeReadQueryExecutor
+    {
+        return $this->executor ??= new ArkanSafeReadQueryExecutor;
+    }
+
     public function lastEffectiveDriver(): ?string
     {
         return $this->lastEffectiveDriver;
@@ -31,22 +43,15 @@ class ArkanDirectSqlSource implements ArkanReadSource
     public function probe(array $connection): array
     {
         $pdo = $this->connect($connection);
-        $result = $pdo->query('SELECT DB_NAME() AS database_name, 1 AS query_ok');
-
-        if ($result === false) {
-            throw new RuntimeException('Arkan database query failed.');
-        }
-
-        $row = $result->fetch(PDO::FETCH_ASSOC);
+        $probe = $this->executor()->probeQueryCapability($pdo, (string) $this->lastEffectiveDriver);
 
         return [
-            'healthy' => is_array($row)
-                && trim((string) ($row['database_name'] ?? '')) !== ''
-                && (int) ($row['query_ok'] ?? 0) === 1,
-            'database' => (string) ($row['database_name'] ?? ''),
+            'healthy' => (bool) ($probe['healthy'] ?? false),
+            'database' => (string) ($probe['database'] ?? ''),
             'mode' => 'direct_sql',
             'effective_driver' => $this->lastEffectiveDriver,
             'legacy_tls' => $this->lastUsedLegacyTls,
+            'query_capability_verified' => (bool) ($probe['query_capability_verified'] ?? false),
         ];
     }
 
@@ -104,55 +109,18 @@ class ArkanDirectSqlSource implements ArkanReadSource
         }
 
         $pdo = $this->connect($connection);
-        if (preg_match('/^[A-Za-z0-9_]+$/D', $table) !== 1) {
-            throw new RuntimeException('Invalid Arkan source table identifier.');
-        }
+        $strategy = (string) $this->lastEffectiveDriver;
         // The schema preview is limited to 80 columns for display. Do not use it
         // to select import columns: wide Arkan tables may have price/package fields
         // after that limit. Query metadata on the same read-only connection instead.
-        if ($this->lastEffectiveDriver === self::STRATEGY_ODBC_GNUTLS) {
-            // FreeTDS pdo_odbc throws SQLSTATE[HY090] on SQLBindParameter/SQLExecute;
-            // use strictly allowlisted identifiers and typed integer cursor literals.
-            $metadata = $pdo->query(
-                "SELECT c.name FROM sys.columns c
-                 JOIN sys.tables t ON c.object_id = t.object_id
-                 WHERE t.name = '{$table}' AND SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY c.column_id",
-            );
-            if ($metadata === false) {
-                throw new RuntimeException('Arkan source metadata query failed.');
-            }
-        } else {
-            $metadata = $pdo->prepare(
-                "SELECT c.name FROM sys.columns c
-                 JOIN sys.tables t ON c.object_id = t.object_id
-                 WHERE t.name = ? AND SCHEMA_NAME(t.schema_id) = 'dbo' ORDER BY c.column_id",
-            );
-            $metadata->execute([$table]);
-        }
-        $columns = $metadata->fetchAll(PDO::FETCH_COLUMN);
+        $columns = $this->executor()->fetchTableColumns($pdo, $strategy, $table);
 
         $selected = array_values(array_intersect($allowed, $columns));
         if (! in_array($key, $selected, true)) {
             throw new RuntimeException('Arkan source ID column is unavailable.');
         }
 
-        $identifiers = implode(', ', array_map(
-            static fn (string $column): string => '['.$column.']',
-            $selected,
-        ));
-        $size = $limit + 1;
-        // Table and column identifiers can only come from the closed allowlist above.
-        if ($this->lastEffectiveDriver === self::STRATEGY_ODBC_GNUTLS) {
-            $cursor = max(0, (int) $afterId);
-            $statement = $pdo->query("SELECT TOP {$size} {$identifiers} FROM [dbo].[{$table}] WHERE [{$key}] > {$cursor} ORDER BY [{$key}]");
-            if ($statement === false) {
-                throw new RuntimeException('Arkan source page query failed.');
-            }
-        } else {
-            $statement = $pdo->prepare("SELECT TOP {$size} {$identifiers} FROM [dbo].[{$table}] WHERE [{$key}] > ? ORDER BY [{$key}]");
-            $statement->bindValue(1, $afterId, PDO::PARAM_INT);
-            $statement->execute();
-        }
+        $statement = $this->executor()->executeBoundedSelect($pdo, $strategy, $table, $selected, $key, $afterId, $limit + 1);
         $records = $statement->fetchAll(PDO::FETCH_ASSOC);
         $nextCursor = count($records) > $limit
             ? (int) $records[$limit - 1][$key]
@@ -220,9 +188,9 @@ class ArkanDirectSqlSource implements ArkanReadSource
         if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
             throw new RuntimeException('Source identity mismatch');
         }
-        $m = $pdo->prepare('SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(?)');
-        $m->execute(['dbo.'.$table]);
-        $columns = array_values(array_intersect($allowed, $m->fetchAll(PDO::FETCH_COLUMN)));
+        $strategy = (string) $this->lastEffectiveDriver;
+        $columnTypes = $this->executor()->fetchTableColumnTypes($pdo, $strategy, $table);
+        $columns = array_values(array_intersect($allowed, array_keys($columnTypes)));
         $key = match ($table) {
             'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryHeader','gl_TempEntryHeader' => 'HeaderID','gl_EntryDetails','wh_PrTransDtls' => 'DetailId','gl_TempEntryDetails' => 'DetailID',default => 'ID'
         };
@@ -233,20 +201,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
         if (! $dates) {
             throw new RuntimeException('No change timestamp');
         }
-        $fields = implode(',', array_map(fn ($c) => '['.$c.']', $columns));
-        if ($this->lastEffectiveDriver === self::STRATEGY_ODBC_GNUTLS) {
-            $sinceTs = CarbonImmutable::parse($since)->format('Y-m-d H:i:s');
-            $where = implode(' OR ', array_map(fn ($c) => "[{$c}] >= '{$sinceTs}'", $dates));
-            $s = $pdo->query("SELECT TOP 10001 {$fields} FROM dbo.[{$table}] WHERE {$where} ORDER BY [{$key}]");
-            if ($s === false) {
-                throw new RuntimeException('Arkan source changes query failed.');
-            }
-        } else {
-            $where = implode(' OR ', array_map(fn ($c) => '['.$c.'] >= ?', $dates));
-            $s = $pdo->prepare("SELECT TOP 10001 {$fields} FROM dbo.[{$table}] WHERE {$where} ORDER BY [{$key}]");
-            $s->execute(array_fill(0, count($dates), $since));
-        }
-        $rows = $s->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $this->executor()->fetchLiveChanges($pdo, $strategy, $table, $columns, $dates, $key, $since, 10001, $columnTypes);
         if (count($rows) > 10000) {
             throw new RuntimeException('Change window exceeds cap');
         }
@@ -286,38 +241,12 @@ class ArkanDirectSqlSource implements ArkanReadSource
         $key = match ($table) {
             'wh_TransHeader' => 'HeaderId','wh_TransDetails' => 'DetailId','gl_EntryHeader','gl_TempEntryHeader' => 'HeaderID','gl_EntryDetails','wh_PrTransDtls' => 'DetailId','gl_TempEntryDetails' => 'DetailID','wh_PrTransTypes' => 'PrTypeId',default => 'ID'
         };
-        if (preg_match('/^[A-Za-z0-9_]+$/D', $table) !== 1) {
-            throw new RuntimeException('Invalid Arkan source table identifier.');
-        }
-        if ($this->lastEffectiveDriver === self::STRATEGY_ODBC_GNUTLS) {
-            $m = $pdo->query("SELECT name FROM sys.columns WHERE object_id=OBJECT_ID('dbo.{$table}')");
-            if ($m === false) {
-                throw new RuntimeException('Missing snapshot metadata: '.$table);
-            }
-        } else {
-            $m = $pdo->prepare('SELECT name FROM sys.columns WHERE object_id=OBJECT_ID(?)');
-            $m->execute(['dbo.'.$table]);
-        }
-        $columns = array_values(array_intersect($allowed, $m->fetchAll(PDO::FETCH_COLUMN)));
+        $strategy = (string) $this->lastEffectiveDriver;
+        $columns = array_values(array_intersect($allowed, $this->executor()->fetchTableColumns($pdo, $strategy, $table)));
         if (! in_array($key, $columns, true)) {
             throw new RuntimeException('Missing snapshot identity: '.$table);
         }
-        $fields = implode(',', array_map(fn ($c) => '['.$c.']', $columns));
-        if ($afterId > 0) {
-            if ($this->lastEffectiveDriver === self::STRATEGY_ODBC_GNUTLS) {
-                $cursor = (int) $afterId;
-                $statement = $pdo->query("SELECT {$fields} FROM dbo.[{$table}] WHERE [{$key}] > {$cursor} ORDER BY [{$key}]");
-                if ($statement === false) {
-                    throw new RuntimeException('Arkan snapshot query failed: '.$table);
-                }
-            } else {
-                $statement = $pdo->prepare("SELECT {$fields} FROM dbo.[{$table}] WHERE [{$key}] > ? ORDER BY [{$key}]");
-                $statement->bindValue(1, $afterId, PDO::PARAM_INT);
-                $statement->execute();
-            }
-        } else {
-            $statement = $pdo->query("SELECT {$fields} FROM dbo.[{$table}] ORDER BY [{$key}]");
-        }
+        $statement = $this->executor()->executeSnapshotQuery($pdo, $strategy, $table, $columns, $key, $afterId);
         $batch = [];
         $total = 0;
         $stopped = false;
@@ -388,19 +317,7 @@ class ArkanDirectSqlSource implements ArkanReadSource
             }
         }
 
-        if (preg_match('/^[A-Za-z0-9_]+$/D', $stockViewName) !== 1) {
-            throw new RuntimeException('Invalid Arkan stock view identifier.');
-        }
-        if ($this->lastEffectiveDriver === self::STRATEGY_ODBC_GNUTLS) {
-            $viewStmt = $pdo->query("SELECT c.name FROM sys.columns c JOIN sys.views v ON v.object_id = c.object_id WHERE SCHEMA_NAME(v.schema_id) = 'dbo' AND v.name = '{$stockViewName}' ORDER BY c.column_id");
-            if ($viewStmt === false) {
-                throw new RuntimeException('Arkan stock view metadata query failed.');
-            }
-        } else {
-            $viewStmt = $pdo->prepare("SELECT c.name FROM sys.columns c JOIN sys.views v ON v.object_id = c.object_id WHERE SCHEMA_NAME(v.schema_id) = 'dbo' AND v.name = ? ORDER BY c.column_id");
-            $viewStmt->execute([$stockViewName]);
-        }
-        $viewCols = array_values(array_map('strval', $viewStmt->fetchAll(PDO::FETCH_COLUMN)));
+        $viewCols = $this->executor()->fetchViewColumns($pdo, (string) $this->lastEffectiveDriver, $stockViewName);
         $missingCols = array_values(array_diff($stockViewColumns, $viewCols));
 
         return [
@@ -518,10 +435,41 @@ class ArkanDirectSqlSource implements ArkanReadSource
         );
     }
 
+    /**
+     * Fetch a single allowlisted record by integer key for authoritative Arabic Unicode recovery.
+     *
+     * @param  list<string>  $columns
+     * @return array<string,mixed>|null
+     */
+    public function fetchRecordById(array $connection, string $table, int $id, array $columns, string $key = 'ID'): ?array
+    {
+        $pdo = $this->connect($connection);
+        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+            throw new RuntimeException('Source identity mismatch');
+        }
+
+        return $this->executor()->fetchRecordById($pdo, (string) $this->lastEffectiveDriver, $table, $key, $id, $columns);
+    }
+
     private function connectOdbcGnutls(array $connection, string $cacheKey, string $fingerprint): PDO
     {
+        $circuitKey = 'arkan.driver.circuit.'.(PHP_SAPI === 'cli' ? 'cli' : 'web').'.'.$fingerprint.'.'.self::STRATEGY_ODBC_GNUTLS;
+        if ((int) Cache::get($circuitKey, 0) >= 3) {
+            Cache::forget($cacheKey);
+            throw new RuntimeException('Arkan FreeTDS driver circuit breaker open after repeated query-compatibility failures.');
+        }
+
         $scope = (app()->environment('local') ? 'local-' : 'prod-').substr($fingerprint, 0, 12);
         $pdo = (new ArkanLegacyTlsOdbcConfig)->connect($connection, $scope);
+        try {
+            $this->executor()->probeQueryCapability($pdo, self::STRATEGY_ODBC_GNUTLS);
+        } catch (Throwable $e) {
+            Cache::forget($cacheKey);
+            Cache::put($circuitKey, (int) Cache::get($circuitKey, 0) + 1, now()->addMinutes(5));
+            throw $e;
+        }
+
+        Cache::forget($circuitKey);
         $this->lastEffectiveDriver = self::STRATEGY_ODBC_GNUTLS;
         $this->lastUsedLegacyTls = true;
         Cache::put($cacheKey, self::STRATEGY_ODBC_GNUTLS, now()->addHours(12));

@@ -4,6 +4,7 @@ namespace App\Services\Arkan;
 
 use App\Services\DashboardCacheService;
 use App\Services\PerformanceProfilerService;
+use App\Services\SchedulerRuntime;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -519,10 +520,20 @@ final class ArkanSystemDiagnosticService
         }
 
         $healthy = is_string($heartbeat) && strtotime($heartbeat) >= (time() - 300);
+        $cronInspection = app(SchedulerRuntime::class)->inspectCronPaths();
+        $rootVersion = trim((string) @file_get_contents(base_path('../VERSION')));
+        $expectedVersion = '1.0.146';
+        $versionDrift = $rootVersion !== '' && version_compare($rootVersion, $expectedVersion, '<');
 
         return [
             'last_heartbeat_at' => $heartbeat,
             'healthy' => $healthy,
+            'deployment_path' => base_path(),
+            'root_version' => $rootVersion !== '' ? $rootVersion : null,
+            'expected_version' => $expectedVersion,
+            'version_drift' => $versionDrift,
+            'stale_cron_detected' => $cronInspection['stale_cron_detected'],
+            'cron_entries' => $cronInspection['entries'],
         ];
     }
 

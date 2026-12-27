@@ -1,3 +1,11 @@
+## 1.0.146 - Arkan Production Recovery & Parity (#4470)
+
+- Introduce centralized driver-aware `ArkanSafeReadQueryExecutor` routing `pdo_odbc_gnutls` (FreeTDS) through strictly allowlisted direct SELECTs with typed integer bounds and canonical datetime literals while retaining parameterized prepared statements on `pdo_sqlsrv`, plus `probeQueryCapability()` and a 3-failure circuit breaker.
+- Enhance `ArkanConnectionFailureClassifier` to accept `Throwable` directly and accurately classify `HY090` (`driver_query_compatibility`) vs `08001` (`tls`).
+- Add live `wh_Items` / source fallback and `dryRun()` diff preview to `ArkanArabicRepairService` (covering product `37686` and all 54 corrupted candidates).
+- Add stale cron path inspection (`vanfoodex.50sols.com` vs `foodex.50sols.com`), safe repair preview/apply to `SchedulerRuntime`, and root `VERSION` drift detection to `ArkanSystemDiagnosticService`.
+- Build `1.0.146` cumulatively from `v1.0.141` (`minimum_current_version: 1.0.141`) supporting direct `1.0.141 → 1.0.146` and `1.0.145 → 1.0.146` upgrades.
+
 ## 1.0.145 - Cumulative Production Upgrade (141 → 145) & Release Sync Fix (#4470)
 
 - Build `1.0.145` cumulatively against `v1.0.141` (`minimum_current_version: 1.0.141`) so production `v1.0.141` upgrades directly to `v1.0.145` without installing `142`, `143`, or `144`.
