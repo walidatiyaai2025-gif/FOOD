@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.151",
-  "minimum_current_version": "1.0.141",
-  "source_base": "d0874456a9ac9d576f53b7c4fe21a32796983481",
-  "source_commit": "9673b4deb40ef91a290cafcf43eccb4bedc2072a",
-  "sha256": "ee51840fe13f5589b08bbc696548db265d01c1439986c0d82ea8b7e96ab3f33a",
+  "target_version": "1.0.152",
+  "minimum_current_version": "1.0.151",
+  "source_base": "9673b4deb40ef91a290cafcf43eccb4bedc2072a",
+  "source_commit": "b04f4fb248cda82b2ed8bf8b33a4cbcee264368e",
+  "sha256": "2af2118db7d279f2356d31729225ca42065180106b93984d5e68444da5a29f0c",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -254,13 +254,13 @@
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Support Arkan currency registry (`0/1=EGP, 2=USD, 8=EUR, 9=SAR`) in `ArkanOperationalSync` with historical `CurrencyRate`/`TotalCurrency` provenance, retry `currency_not_confirmed` jobs idempotently, and aggregate `base_currency=EGP`-backed multi-currency ledgers safely in `B2bAccountLedgerService`. Replace float accumulation with deterministic 3-decimal `bcadd`/`bcsub` arithmetic in `ArkanReconciliationService` and `B2bAccountLedgerService`. Scope `ArkanReconciliationService::comparePrices()` to B2B `catalogs.store_id` and classify `source_price=0` + `native_price=NULL` as `unpriced_equivalent` while preserving checkout blocks. Replace `OFFSET` `chunk(500)` scans in `ArkanReconciliationService` with indexed keyset pagination, preserve last completed snapshots marked `stale` during invalidation, and remove synchronous `buildReport()` fallback from `ArkanIntegrationController::index()`. Build `1.0.151` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 .. 1.0.150 → 1.0.151`.",
+  "release_notes": "Compare Arkan and native FOODEX accounting balances separately by approved currency (EGP and USD), so foreign-currency documents are not treated as zero or mixed into EGP. Preserve pending-payment exclusion and expose per-currency evidence in the reconciliation report without creating balancing entries. Keep unsupported currencies out of certified parity and retain evidence-based discrepancy reporting. Dashboard-only cumulative release over v1.0.141; mobile app versions are carried forward unchanged.",
   "dashboard_fields": {
-    "target_version": "1.0.151",
-    "minimum_current_version": "1.0.141",
-    "source_commit": "9673b4deb40ef91a290cafcf43eccb4bedc2072a",
-    "sha256": "ee51840fe13f5589b08bbc696548db265d01c1439986c0d82ea8b7e96ab3f33a",
+    "target_version": "1.0.152",
+    "minimum_current_version": "1.0.151",
+    "source_commit": "b04f4fb248cda82b2ed8bf8b33a4cbcee264368e",
+    "sha256": "2af2118db7d279f2356d31729225ca42065180106b93984d5e68444da5a29f0c",
     "contains_migrations": true,
-    "release_notes": "Support Arkan currency registry (`0/1=EGP, 2=USD, 8=EUR, 9=SAR`) in `ArkanOperationalSync` with historical `CurrencyRate`/`TotalCurrency` provenance, retry `currency_not_confirmed` jobs idempotently, and aggregate `base_currency=EGP`-backed multi-currency ledgers safely in `B2bAccountLedgerService`. Replace float accumulation with deterministic 3-decimal `bcadd`/`bcsub` arithmetic in `ArkanReconciliationService` and `B2bAccountLedgerService`. Scope `ArkanReconciliationService::comparePrices()` to B2B `catalogs.store_id` and classify `source_price=0` + `native_price=NULL` as `unpriced_equivalent` while preserving checkout blocks. Replace `OFFSET` `chunk(500)` scans in `ArkanReconciliationService` with indexed keyset pagination, preserve last completed snapshots marked `stale` during invalidation, and remove synchronous `buildReport()` fallback from `ArkanIntegrationController::index()`. Build `1.0.151` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 .. 1.0.150 → 1.0.151`."
+    "release_notes": "Compare Arkan and native FOODEX accounting balances separately by approved currency (EGP and USD), so foreign-currency documents are not treated as zero or mixed into EGP. Preserve pending-payment exclusion and expose per-currency evidence in the reconciliation report without creating balancing entries. Keep unsupported currencies out of certified parity and retain evidence-based discrepancy reporting. Dashboard-only cumulative release over v1.0.141; mobile app versions are carried forward unchanged."
   }
 }
