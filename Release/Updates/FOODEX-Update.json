@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.151",
-  "minimum_current_version": "1.0.141",
-  "source_base": "d0874456a9ac9d576f53b7c4fe21a32796983481",
-  "source_commit": "9673b4deb40ef91a290cafcf43eccb4bedc2072a",
-  "sha256": "ee51840fe13f5589b08bbc696548db265d01c1439986c0d82ea8b7e96ab3f33a",
+  "target_version": "1.0.152",
+  "minimum_current_version": "1.0.6",
+  "source_base": "8d29f4cb664988b38e07d4b558dd8ead805c50aa",
+  "source_commit": "9c4c7db6f9ca8c59894277c5bcc244f8fe598617",
+  "sha256": "00aa4790146199827a495d55fe8d98fbda0dde26b67fadcd5b6996f99912c791",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -247,20 +247,20 @@
     "backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php"
   ],
   "delta": {
-    "file_count": 2104,
-    "source_file_count": 1986,
+    "file_count": 2108,
+    "source_file_count": 1988,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Support Arkan currency registry (`0/1=EGP, 2=USD, 8=EUR, 9=SAR`) in `ArkanOperationalSync` with historical `CurrencyRate`/`TotalCurrency` provenance, retry `currency_not_confirmed` jobs idempotently, and aggregate `base_currency=EGP`-backed multi-currency ledgers safely in `B2bAccountLedgerService`. Replace float accumulation with deterministic 3-decimal `bcadd`/`bcsub` arithmetic in `ArkanReconciliationService` and `B2bAccountLedgerService`. Scope `ArkanReconciliationService::comparePrices()` to B2B `catalogs.store_id` and classify `source_price=0` + `native_price=NULL` as `unpriced_equivalent` while preserving checkout blocks. Replace `OFFSET` `chunk(500)` scans in `ArkanReconciliationService` with indexed keyset pagination, preserve last completed snapshots marked `stale` during invalidation, and remove synchronous `buildReport()` fallback from `ArkanIntegrationController::index()`. Build `1.0.151` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 .. 1.0.150 → 1.0.151`.",
+  "release_notes": "FOODEX 1.0.152: Compare Arkan and native FOODEX accounting balances separately by approved currency (EGP and USD), so foreign-currency documents are not treated as zero or mixed into EGP. Preserve pending-payment exclusion and expose per-currency evidence in the reconciliation report without creating balancing entries. Keep unsupported currencies out of certified parity and retain evidence-based discrepancy reporting. Dashboard-only cumulative release over v1.0.141; mobile app versions are carried forward unchanged.",
   "dashboard_fields": {
-    "target_version": "1.0.151",
-    "minimum_current_version": "1.0.141",
-    "source_commit": "9673b4deb40ef91a290cafcf43eccb4bedc2072a",
-    "sha256": "ee51840fe13f5589b08bbc696548db265d01c1439986c0d82ea8b7e96ab3f33a",
+    "target_version": "1.0.152",
+    "minimum_current_version": "1.0.6",
+    "source_commit": "9c4c7db6f9ca8c59894277c5bcc244f8fe598617",
+    "sha256": "00aa4790146199827a495d55fe8d98fbda0dde26b67fadcd5b6996f99912c791",
     "contains_migrations": true,
-    "release_notes": "Support Arkan currency registry (`0/1=EGP, 2=USD, 8=EUR, 9=SAR`) in `ArkanOperationalSync` with historical `CurrencyRate`/`TotalCurrency` provenance, retry `currency_not_confirmed` jobs idempotently, and aggregate `base_currency=EGP`-backed multi-currency ledgers safely in `B2bAccountLedgerService`. Replace float accumulation with deterministic 3-decimal `bcadd`/`bcsub` arithmetic in `ArkanReconciliationService` and `B2bAccountLedgerService`. Scope `ArkanReconciliationService::comparePrices()` to B2B `catalogs.store_id` and classify `source_price=0` + `native_price=NULL` as `unpriced_equivalent` while preserving checkout blocks. Replace `OFFSET` `chunk(500)` scans in `ArkanReconciliationService` with indexed keyset pagination, preserve last completed snapshots marked `stale` during invalidation, and remove synchronous `buildReport()` fallback from `ArkanIntegrationController::index()`. Build `1.0.151` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 .. 1.0.150 → 1.0.151`."
+    "release_notes": "FOODEX 1.0.152: Compare Arkan and native FOODEX accounting balances separately by approved currency (EGP and USD), so foreign-currency documents are not treated as zero or mixed into EGP. Preserve pending-payment exclusion and expose per-currency evidence in the reconciliation report without creating balancing entries. Keep unsupported currencies out of certified parity and retain evidence-based discrepancy reporting. Dashboard-only cumulative release over v1.0.141; mobile app versions are carried forward unchanged."
   }
 }
