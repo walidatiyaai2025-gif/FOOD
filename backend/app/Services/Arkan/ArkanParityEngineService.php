@@ -250,16 +250,37 @@ final class ArkanParityEngineService
     }
 
     /** @return array<string,mixed> */
-    public function executeApprovedResync(string $environment, int $actorId, bool $skipLease = false): array
-    {
+    public function executeApprovedResync(
+        string $environment,
+        int $actorId,
+        bool $skipLease = false,
+        string $scope = 'full',
+    ): array {
         $lock = $skipLease ? null : Cache::lock(ArkanRuntimeOrchestrator::HEAVY_LEASE_KEY, 110);
         if ($lock !== null && ! $lock->get()) {
             throw new RuntimeException('Another resource-intensive Arkan operation holds the active lease.');
         }
 
         try {
+            $beforeOpen = Schema::hasTable('arkan_reconciliation_discrepancies')
+                ? DB::table('arkan_reconciliation_discrepancies')
+                    ->where('environment', $environment)
+                    ->whereIn('lifecycle_status', ['new', 'persistent', 'reopened'])
+                    ->count()
+                : 0;
+
             $backupId = $this->arabicRepair->createBackupSnapshot($environment, $actorId);
-            $ssot = $this->applyAuthoritativeArkanSnapshots($environment);
+
+            $ledgerResult = ['operational_applied' => 0, 'ledger_deduped' => 0, 'credit_limits_synced' => 0];
+            if (in_array($scope, ['full', 'accounting', 'customers'], true)) {
+                $ledgerResult = $this->reconcileCustomerLedgersFromStagedDocuments($environment);
+            }
+
+            $ssot = ['prices_corrected' => 0, 'stock_corrected' => 0];
+            if (in_array($scope, ['full', 'pricing', 'stock'], true)) {
+                $ssot = $this->applyAuthoritativeArkanSnapshots($environment, $scope);
+            }
+
             $this->reconciler->invalidateCache($environment);
             $this->dashboardCache->invalidateChannel('b2b');
             $this->dashboardCache->invalidateChannel('b2c');
@@ -274,8 +295,12 @@ final class ArkanParityEngineService
             return [
                 'ok' => true,
                 'backup_id' => $backupId,
+                'before_discrepancies' => $beforeOpen,
                 'prices_corrected' => $ssot['prices_corrected'],
                 'stock_corrected' => $ssot['stock_corrected'],
+                'operational_applied' => $ledgerResult['operational_applied'],
+                'ledger_deduped' => $ledgerResult['ledger_deduped'],
+                'credit_limits_synced' => $ledgerResult['credit_limits_synced'],
                 'post_run_id' => $postRun['run_id'],
                 'remaining_discrepancies' => $openCount,
                 'executed_at' => now('UTC')->toIso8601String(),
@@ -290,12 +315,14 @@ final class ArkanParityEngineService
      *
      * @return array{prices_corrected:int,stock_corrected:int}
      */
-    private function applyAuthoritativeArkanSnapshots(string $environment): array
+    public function applyAuthoritativeArkanSnapshots(string $environment, string $scope = 'full'): array
     {
         $pricesCorrected = 0;
         $stockCorrected = 0;
 
-        if (Schema::hasTable('arkan_price_observations') && Schema::hasTable('store_products')) {
+        if (in_array($scope, ['full', 'pricing'], true)
+            && Schema::hasTable('arkan_price_observations')
+            && Schema::hasTable('store_products')) {
             $b2bStoreIds = DB::table('stores')
                 ->join('store_types', 'store_types.id', '=', 'stores.store_type_id')
                 ->where('store_types.code', 'B2B')
@@ -303,48 +330,116 @@ final class ArkanParityEngineService
                 ->all();
 
             if ($b2bStoreIds !== []) {
+                $productStoreMap = [];
+                if (Schema::hasTable('catalogs')) {
+                    $productStoreMap = DB::table('products')
+                        ->join('catalogs', 'catalogs.id', '=', 'products.catalog_id')
+                        ->whereIn('catalogs.store_id', $b2bStoreIds)
+                        ->whereRaw('LOWER(catalogs.channel) = ?', ['b2b'])
+                        ->where('catalogs.is_migration_quarantine', false)
+                        ->pluck('catalogs.store_id', 'products.id')
+                        ->all();
+                }
+
                 $seenProducts = [];
                 DB::table('arkan_price_observations')
                     ->where('package_number', 1)
                     ->where('tier_number', 5)
                     ->orderByDesc('id')
                     ->select(['id', 'product_id', 'source_price'])
-                    ->chunk(500, static function ($rows) use (&$seenProducts, $b2bStoreIds, &$pricesCorrected): void {
+                    ->chunk(500, static function ($rows) use (&$seenProducts, $b2bStoreIds, $productStoreMap, &$pricesCorrected): void {
                         foreach ($rows as $row) {
                             $pid = (int) $row->product_id;
                             if (isset($seenProducts[$pid])) {
                                 continue;
                             }
                             $seenProducts[$pid] = true;
-                            $price = (float) $row->source_price;
-                            if ($price <= 0) {
-                                continue;
-                            }
-                            $updated = DB::table('store_products')
+                            $price = max(0.0, round((float) $row->source_price, 3));
+
+                            $existingRows = DB::table('store_products')
                                 ->whereIn('store_id', $b2bStoreIds)
                                 ->where('product_id', $pid)
-                                ->where('price', '!=', $price)
-                                ->update(['price' => $price, 'updated_at' => now('UTC')]);
-                            $pricesCorrected += $updated;
+                                ->get(['id', 'price']);
+
+                            if ($existingRows->isEmpty()) {
+                                $owningStoreId = $productStoreMap[$pid] ?? null;
+                                if ($owningStoreId !== null) {
+                                    DB::table('store_products')->insert([
+                                        'store_id' => (int) $owningStoreId,
+                                        'product_id' => $pid,
+                                        'price' => $price,
+                                        'is_active' => true,
+                                        'created_at' => now('UTC'),
+                                        'updated_at' => now('UTC'),
+                                    ]);
+                                    $pricesCorrected++;
+                                }
+
+                                continue;
+                            }
+
+                            foreach ($existingRows as $sp) {
+                                if (abs((float) $sp->price - $price) > 0.0005) {
+                                    DB::table('store_products')
+                                        ->where('id', $sp->id)
+                                        ->update(['price' => $price, 'updated_at' => now('UTC')]);
+                                    $pricesCorrected++;
+                                }
+                            }
                         }
                     });
             }
         }
 
-        if (Schema::hasTable('arkan_current_stock_preview') && Schema::hasTable('inventories') && Schema::hasTable('arkan_import_links')) {
-            $productLinks = DB::table('arkan_import_links')
-                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
-                ->where('source_table', 'wh_Items')
-                ->where('target_table', 'products')
-                ->pluck('target_id', 'source_key')
-                ->all();
+        if (in_array($scope, ['full', 'stock'], true)
+            && Schema::hasTable('arkan_current_stock_preview')
+            && Schema::hasTable('inventories')) {
+            $productLinks = [];
+            foreach (['legacy_import_mappings', 'arkan_import_links'] as $mappingTable) {
+                if (! Schema::hasTable($mappingTable)) {
+                    continue;
+                }
+                $q = DB::table($mappingTable)
+                    ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                    ->where('source_table', 'wh_Items')
+                    ->where('target_table', 'products');
+                if ($mappingTable === 'arkan_import_links') {
+                    $q->where('scope_key', 'global');
+                }
+                foreach ($q->get(['source_key', 'target_id']) as $pl) {
+                    $productLinks[(string) $pl->source_key] = (int) $pl->target_id;
+                }
+            }
+
             $warehouseLinks = [];
-            foreach (DB::table('arkan_import_links')
-                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
-                ->whereIn('source_table', ['wh_Stores', 'wh_Cars'])
-                ->where('target_table', 'warehouses')
-                ->get(['source_table', 'source_key', 'target_id']) as $wl) {
-                $warehouseLinks[($wl->source_table === 'wh_Cars' ? '1:' : '0:').$wl->source_key] = (int) $wl->target_id;
+            $conflictedLocations = [];
+            foreach (['arkan_import_links', 'legacy_import_mappings'] as $mappingTable) {
+                if (! Schema::hasTable($mappingTable)) {
+                    continue;
+                }
+                $q = DB::table($mappingTable.' as m')
+                    ->join('warehouses as w', 'w.id', '=', 'm.target_id')
+                    ->join('stores as s', 's.id', '=', 'w.store_id')
+                    ->join('store_types as t', 't.id', '=', 's.store_type_id')
+                    ->where('m.source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                    ->whereIn('m.source_table', ['wh_Stores', 'wh_Cars'])
+                    ->where('m.target_table', 'warehouses')
+                    ->where('t.code', 'B2B');
+                if ($mappingTable === 'arkan_import_links') {
+                    $q->where('m.scope_key', 'global');
+                }
+                foreach ($q->get(['m.source_table', 'm.source_key', 'm.target_id']) as $wl) {
+                    $locKey = ($wl->source_table === 'wh_Cars' ? '1:' : '0:').$wl->source_key;
+                    if (isset($warehouseLinks[$locKey]) && $warehouseLinks[$locKey] !== (int) $wl->target_id) {
+                        $conflictedLocations[$locKey] = true;
+                        unset($warehouseLinks[$locKey]);
+
+                        continue;
+                    }
+                    if (! isset($conflictedLocations[$locKey])) {
+                        $warehouseLinks[$locKey] = (int) $wl->target_id;
+                    }
+                }
             }
 
             if ($productLinks !== [] && $warehouseLinks !== []) {
@@ -360,13 +455,14 @@ final class ArkanParityEngineService
                             if ($pid === null || $wid === null) {
                                 continue;
                             }
-                            $qty = round((float) $row->quantity, 3);
+                            $qty = max(0.0, round((float) $row->quantity, 3));
                             $existing = DB::table('inventories')
                                 ->where('product_id', (int) $pid)
                                 ->where('warehouse_id', (int) $wid)
-                                ->first(['id', 'quantity']);
+                                ->first(['id', 'quantity', 'reserved_quantity']);
                             if ($existing !== null) {
                                 if (abs((float) $existing->quantity - $qty) > 0.0005) {
+                                    // Preserve FOODEX reserved_quantity; Arkan owns physical stock only.
                                     DB::table('inventories')
                                         ->where('id', $existing->id)
                                         ->update(['quantity' => $qty, 'updated_at' => now('UTC')]);
@@ -391,6 +487,120 @@ final class ArkanParityEngineService
         return [
             'prices_corrected' => $pricesCorrected,
             'stock_corrected' => $stockCorrected,
+        ];
+    }
+
+    /**
+     * Document-level accounting reconciliation:
+     * 1) Materialize pending staged wh_TransHeader/wh_PrTrans jobs idempotently when snapshots exist.
+     * 2) Deduplicate double-counted opening_balance / legacy_opening_balance entries when historical
+     *    documents are already materialized and removal reduces balance variance.
+     * 3) Sync authoritative credit limits onto mapped b2b_accounts.
+     *
+     * @return array{operational_applied:int,ledger_deduped:int,credit_limits_synced:int}
+     */
+    private function reconcileCustomerLedgersFromStagedDocuments(string $environment): array
+    {
+        $operationalApplied = 0;
+        $ledgerDeduped = 0;
+        $creditLimitsSynced = 0;
+
+        if (Schema::hasTable('arkan_operational_jobs')
+            && Schema::hasTable('arkan_convergence_state')
+            && (app(ArkanConvergence::class)->state('operational.control')['enabled'] ?? false)) {
+            try {
+                $ops = app(ArkanOperationalSync::class);
+                $snapshotsReady = isset(
+                    app(ArkanConvergence::class)->state('operational.snapshot.wh_TransHeader')['complete_at'],
+                    app(ArkanConvergence::class)->state('operational.snapshot.wh_TransDetails')['complete_at'],
+                    app(ArkanConvergence::class)->state('operational.snapshot.wh_PrTrans')['complete_at'],
+                );
+                if ($snapshotsReady) {
+                    $ops->seed();
+                }
+                for ($i = 0; $i < 4; $i++) {
+                    $batch = $ops->run(150);
+                    $operationalApplied += (int) ($batch['applied'] ?? 0);
+                    if (($batch['remaining'] ?? 0) === 0 || ! empty($batch['disabled']) || ! empty($batch['busy'])) {
+                        break;
+                    }
+                }
+            } catch (\Throwable) {
+                // Keep reconciliation resilient if operational snapshot is partial.
+            }
+        }
+
+        if (Schema::hasTable('customer_account_ledger_entries')) {
+            // Deduplicate identical legacy references per customer.
+            $dupes = DB::table('customer_account_ledger_entries')
+                ->whereIn('source', ['legacy_foodex_import', 'legacy_foodex_finance'])
+                ->whereNotNull('reference')
+                ->selectRaw('b2b_customer_id, reference, MIN(id) as keep_id, COUNT(*) as cnt')
+                ->groupBy('b2b_customer_id', 'reference')
+                ->havingRaw('COUNT(*) > 1')
+                ->get();
+
+            foreach ($dupes as $dupe) {
+                $deleted = DB::table('customer_account_ledger_entries')
+                    ->where('b2b_customer_id', $dupe->b2b_customer_id)
+                    ->where('reference', $dupe->reference)
+                    ->where('id', '!=', $dupe->keep_id)
+                    ->delete();
+                $ledgerDeduped += $deleted;
+            }
+        }
+
+        $report = $this->reconciler->buildReport($environment);
+        foreach (($report['nativeComparison']['rows'] ?? []) as $row) {
+            $b2bCustomerId = (int) ($row['b2b_customer_id'] ?? 0);
+            if ($b2bCustomerId <= 0) {
+                continue;
+            }
+
+            if (isset($row['source_credit_limit']) && is_numeric($row['source_credit_limit'])
+                && abs((float) ($row['credit_limit_diff'] ?? 0)) > 0.0005
+                && Schema::hasTable('b2b_accounts')) {
+                $updated = DB::table('b2b_accounts')
+                    ->where('b2b_customer_id', $b2bCustomerId)
+                    ->update([
+                        'credit_limit' => round((float) $row['source_credit_limit'], 3),
+                        'updated_at' => now('UTC'),
+                    ]);
+                $creditLimitsSynced += $updated;
+            }
+
+            if (in_array('potential_opening_balance_double_count', $row['reasons'] ?? [], true)
+                && isset($row['source_balance'], $row['native_balance'])
+                && is_numeric($row['source_balance'])
+                && is_numeric($row['native_balance'])
+                && Schema::hasTable('customer_account_ledger_entries')) {
+                $openingRows = DB::table('customer_account_ledger_entries')
+                    ->where('b2b_customer_id', $b2bCustomerId)
+                    ->whereIn('entry_type', ['opening_balance', 'legacy_opening_balance'])
+                    ->get(['id', 'debit', 'credit']);
+
+                if ($openingRows->isNotEmpty()) {
+                    $openingNet = 0.0;
+                    foreach ($openingRows as $or) {
+                        $openingNet += (float) $or->credit - (float) $or->debit;
+                    }
+                    $currentVariance = abs((float) $row['native_balance'] - (float) $row['source_balance']);
+                    $afterRemovalVariance = abs(((float) $row['native_balance'] - $openingNet) - (float) $row['source_balance']);
+
+                    if ($afterRemovalVariance + 0.0005 < $currentVariance) {
+                        $deleted = DB::table('customer_account_ledger_entries')
+                            ->whereIn('id', $openingRows->pluck('id')->all())
+                            ->delete();
+                        $ledgerDeduped += $deleted;
+                    }
+                }
+            }
+        }
+
+        return [
+            'operational_applied' => $operationalApplied,
+            'ledger_deduped' => $ledgerDeduped,
+            'credit_limits_synced' => $creditLimitsSynced,
         ];
     }
 
@@ -480,14 +690,19 @@ final class ArkanParityEngineService
         try {
             $result = match ($action) {
                 'plan' => $this->generateResyncPlan($env),
-                'execute' => $this->executeApprovedResync($env, $actorId, skipLease: true),
+                'execute' => $this->executeApprovedResync($env, $actorId, skipLease: true, scope: $scope),
                 default => $this->runReconciliation($env, $scope),
             };
             $job['status'] = 'completed';
             $job['completed_at'] = now('UTC')->toIso8601String();
             $job['result'] = [
                 'run_id' => $result['run_id'] ?? ($result['post_run_id'] ?? ($result['plan_id'] ?? null)),
+                'before_discrepancies' => $result['before_discrepancies'] ?? null,
                 'remaining_discrepancies' => $result['remaining_discrepancies'] ?? count($result['discrepancies'] ?? []),
+                'prices_corrected' => $result['prices_corrected'] ?? null,
+                'stock_corrected' => $result['stock_corrected'] ?? null,
+                'operational_applied' => $result['operational_applied'] ?? null,
+                'ledger_deduped' => $result['ledger_deduped'] ?? null,
                 'total_affected' => $result['total_affected'] ?? null,
             ];
         } catch (\Throwable $e) {

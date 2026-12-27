@@ -60,6 +60,31 @@ final class ArkanRuntimeOrchestrator
             $resyncResult = app(ArkanParityEngineService::class)->processNextQueuedResync();
             $diagResult = app(ArkanSystemDiagnosticService::class)->processNextQueuedDiagnostic();
             $dispatched = $this->schedules->dispatchDue(true);
+
+            $snapshot = $this->settings->snapshot();
+            $env = (string) ($snapshot['environment'] ?? 'production');
+            if ($this->gate->allowsRealSourceTrials()
+                && $this->gate->allowsScheduledApply()
+                && ($snapshot['enabled'] ?? false)
+                && ! $this->circuitState($env)['open']) {
+                if (Schema::hasTable('arkan_operational_jobs')
+                    && DB::table('arkan_operational_jobs')->where('status', 'pending')->exists()) {
+                    try {
+                        app(ArkanOperationalSync::class)->run(50);
+                    } catch (Throwable) {
+                        // Bounded operational materialization; never block Cron tick.
+                    }
+                }
+
+                if ($env === 'production' && Cache::add('arkan:orchestrator:stock_sync_cooldown', true, 120)) {
+                    try {
+                        app(ArkanCurrentStockSync::class)->run();
+                        app(ArkanParityEngineService::class)->applyAuthoritativeArkanSnapshots($env, 'stock');
+                    } catch (Throwable) {
+                        // Keep stock sync non-fatal; circuit breaker / next tick will retry.
+                    }
+                }
+            }
         } finally {
             $lock->release();
         }

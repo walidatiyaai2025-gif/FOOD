@@ -1,3 +1,11 @@
+## 1.0.149 - Final Arkan Parity & Corrective Resync (#4470)
+
+- Resolve pricing mismatches in `ArkanParityEngineService::applyAuthoritativeArkanSnapshots()` and `ArkanAdditiveMaterializer::product()` (including zero-priced SSOT items blocked by `ArkanPriceAuthority` at checkout and missing `store_products` rows).
+- Sync physical stock (`inventories.quantity`) from `arkan_current_stock_preview` while preserving `inventories.reserved_quantity`, and run periodic current-stock & bounded operational materialization inside `ArkanRuntimeOrchestrator::tick()`.
+- Perform document-level accounting reconciliation (`ArkanOperationalSync` drain, duplicate legacy ledger reference cleanup, opening-balance double-count deduplication, and `b2b_accounts.credit_limit` sync) with backup snapshots and automatic post-repair reconciliation.
+- Automatically queue a backed-up full corrective resync inside `ArkanPostUpdateConvergenceService::converge()` for execution by the Cron orchestrator.
+- Build `1.0.149` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting `1.0.141 / 1.0.145 / 1.0.146 / 1.0.147 / 1.0.148 → 1.0.149`.
+
 ## 1.0.148 - Self-Healing Post-Update Convergence & Admin Safe Repair (#4470)
 
 - Invoke `ArkanPostUpdateConvergenceService::ensureConvergedForCurrentVersion()` automatically inside `ArkanRuntimeOrchestrator::tick()` (fresh CLI Cron process), bypassing the web updater's in-memory old `LaravelUpdateRuntime` class.
