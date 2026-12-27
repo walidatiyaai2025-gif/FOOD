@@ -282,7 +282,7 @@ final class ArkanSafeReadQueryExecutor
 
         if (preg_match('/^\d{14}$/D', $trimmed) === 1) {
             $dt = CarbonImmutable::createFromFormat('YmdHis', $trimmed, 'UTC');
-            if ($dt === false || $dt->format('YmdHis') !== $trimmed) {
+            if ($dt === null || $dt->format('YmdHis') !== $trimmed) {
                 throw new RuntimeException('Invalid 14-digit Arkan timestamp cutoff.');
             }
 

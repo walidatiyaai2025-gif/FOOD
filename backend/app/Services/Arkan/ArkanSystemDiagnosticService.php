@@ -531,8 +531,8 @@ final class ArkanSystemDiagnosticService
             'root_version' => $rootVersion !== '' ? $rootVersion : null,
             'expected_version' => self::SCHEMA_VERSION,
             'version_drift' => $versionDrift,
-            'stale_cron_detected' => (bool) ($cronInspection['stale_cron_detected'] ?? false),
-            'cron_entries' => $cronInspection['entries'] ?? [],
+            'stale_cron_detected' => $cronInspection['stale_cron_detected'],
+            'cron_entries' => $cronInspection['entries'],
         ];
     }
 
