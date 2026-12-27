@@ -732,7 +732,7 @@ final class ArkanReconciliationService
     }
 
     /**
-     * @param  array<int,array<string,float|int|string>>  $customerSources
+     * @param  array<int,array<string,mixed>>  $customerSources
      * @return array{rows:list<array<string,mixed>>,summary:array<string,int>}
      */
     private function compareCustomers(string $environment, array $customerSources): array
@@ -800,6 +800,8 @@ final class ArkanReconciliationService
             $srcPayload = $sourceCustomerPayloads[$sourceId] ?? [];
             $src = $customerSources[$sourceId] ?? ['by_currency' => []];
             $srcBuckets = is_array($src['by_currency'] ?? null) ? $src['by_currency'] : [];
+            /** @var array<string,array<string,mixed>> $srcBuckets */
+            /** @var array<string,string> $sourceBalances */
             $sourceBalances = [];
             foreach ($srcBuckets as $currency => $bucket) {
                 $srcCredits = $this->bcAdd3($this->bcAdd3($this->dec($bucket['returns_credit'] ?? 0), $this->dec($bucket['invoices_paid'] ?? 0)), $this->dec($bucket['receipts_credit'] ?? 0));
@@ -820,6 +822,7 @@ final class ArkanReconciliationService
                 $nativeError = class_basename($e);
             }
 
+            /** @var array<string,array{balance:float}> $nativeByCurrency */
             $nativeByCurrency = is_array($nativeSummary['balances_by_currency'] ?? null)
                 ? $nativeSummary['balances_by_currency']
                 : [];
@@ -846,11 +849,11 @@ final class ArkanReconciliationService
             $balanceDiff = isset($currencyBalances[$primaryCurrency]) ? (float) ($currencyBalances[$primaryCurrency]['difference']) : 0.0;
             $nativeBalanceStr = $this->dec($nativeBalance);
             $balanceDiffStr = $this->dec($balanceDiff);
+            $nativeCreditLimit = (float) $this->dec($account->credit_limit);
             $creditDiffStr = $srcCreditLimitStr !== null ? $this->bcSub3($this->dec($account->credit_limit), $srcCreditLimitStr) : '0.000';
             $creditDiff = (float) $creditDiffStr;
 
             $isCreditMismatch = $srcCreditLimitStr !== null && $this->isNonZero($creditDiffStr);
-            $isBalanceMismatch = $balanceDiffStr === null || $this->isNonZero($balanceDiffStr);
             $hasDoubleCountRisk = isset($doubleCountCustomerIds[$b2bCustomerId]);
             $reasons = [];
             if ($isBalanceMismatch) {
