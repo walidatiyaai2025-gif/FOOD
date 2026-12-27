@@ -172,6 +172,77 @@ final class SchedulerRuntime
         return null;
     }
 
+    /**
+     * Inspect crontab entries for FOODEX scheduler path accuracy and stale duplicate paths.
+     *
+     * @return array{available:bool,expected_backend_path:string,entries:list<array{line:string,managed:bool,stale_path:bool}>,stale_cron_detected:bool}
+     */
+    public function inspectCronPaths(?string $rawCrontab = null): array
+    {
+        $expectedBackend = base_path();
+        $content = $rawCrontab ?? $this->readCrontab((string) config('foodex.crontab_binary', 'crontab'));
+        if ($content === null) {
+            return [
+                'available' => false,
+                'expected_backend_path' => $expectedBackend,
+                'entries' => [],
+                'stale_cron_detected' => false,
+            ];
+        }
+
+        $entries = [];
+        $staleDetected = false;
+        foreach (preg_split('/\R/', $content) ?: [] as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '' || str_starts_with($trimmed, '#')) {
+                continue;
+            }
+            if (! str_contains($trimmed, 'schedule:run') && ! str_contains($trimmed, self::CRON_MARKER)) {
+                continue;
+            }
+            $managed = str_contains($trimmed, self::CRON_MARKER);
+            $matchesExpected = str_contains($trimmed, $expectedBackend);
+            $stalePath = ! $matchesExpected && (str_contains($trimmed, 'artisan schedule:run') || str_contains($trimmed, 'vanfoodex'));
+            if ($stalePath) {
+                $staleDetected = true;
+            }
+            $entries[] = [
+                'line' => $trimmed,
+                'managed' => $managed,
+                'stale_path' => $stalePath,
+            ];
+        }
+
+        return [
+            'available' => true,
+            'expected_backend_path' => $expectedBackend,
+            'entries' => $entries,
+            'stale_cron_detected' => $staleDetected,
+        ];
+    }
+
+    /**
+     * Preview or apply safe managed cron repair. Never removes non-managed crons without explicit confirmation.
+     *
+     * @return array{confirmed:bool,repaired:bool,expected_cron_line:string,inspection:array<string,mixed>}
+     */
+    public function repairManagedCronPath(bool $confirm = false): array
+    {
+        $inspection = $this->inspectCronPaths();
+        $repaired = false;
+        if ($confirm) {
+            $repaired = $this->provisionCron();
+            $inspection = $this->inspectCronPaths();
+        }
+
+        return [
+            'confirmed' => $confirm,
+            'repaired' => $repaired,
+            'expected_cron_line' => $this->cronLine(),
+            'inspection' => $inspection,
+        ];
+    }
+
     /** @param  array<int, string>  $command */
     private function runProcess(array $command): int
     {

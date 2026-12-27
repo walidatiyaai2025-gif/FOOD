@@ -51,6 +51,8 @@ final class ArkanArabicRepairService
 
     public function __construct(
         private readonly ArkanUnicodeIntegrityService $unicode,
+        private readonly ?ArkanDirectSqlSource $directSource = null,
+        private readonly ?ArkanIntegrationSettings $settings = null,
     ) {}
 
     /**
@@ -477,6 +479,60 @@ final class ArkanArabicRepairService
     }
 
     /**
+     * Dry-run diff preview comparing corrupted destination values against authoritative Arkan source.
+     *
+     * @return array{environment:string,checked:int,resolvable:int,unresolved:int,candidates:list<array<string,mixed>>}
+     */
+    public function dryRun(string $environment = 'production', int $limit = 100): array
+    {
+        $candidates = [];
+        $checked = 0;
+        $resolvable = 0;
+        $unresolved = 0;
+
+        foreach (self::TARGETS as $domain => $meta) {
+            $table = $meta['target_table'];
+            $col = $meta['column'];
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+
+            $rows = DB::table($table)->orderBy('id')->limit(max(1, $limit))->get(['id', $col]);
+            foreach ($rows as $row) {
+                $current = (string) ($row->{$col} ?? '');
+                if ($this->unicode->validateText($current)['valid']) {
+                    continue;
+                }
+                $checked++;
+                $clean = $this->resolveCleanSourceText($environment, $domain, $meta, (int) $row->id);
+                $isResolvable = $clean !== null && $this->unicode->validateText($clean)['valid'];
+                if ($isResolvable) {
+                    $resolvable++;
+                } else {
+                    $unresolved++;
+                }
+                if (count($candidates) < $limit) {
+                    $candidates[] = [
+                        'domain' => $domain,
+                        'target_id' => (int) $row->id,
+                        'current_sha256' => hash('sha256', $current),
+                        'resolvable' => $isResolvable,
+                        'proposed_sha256' => $isResolvable ? hash('sha256', (string) $clean) : null,
+                    ];
+                }
+            }
+        }
+
+        return [
+            'environment' => $environment,
+            'checked' => $checked,
+            'resolvable' => $resolvable,
+            'unresolved' => $unresolved,
+            'candidates' => $candidates,
+        ];
+    }
+
+    /**
      * @param  array{source_table:string,target_table:string,column:string,source_fields:list<string>}  $meta
      */
     private function resolveCleanSourceText(string $environment, string $domain, array $meta, int $targetId): ?string
@@ -498,26 +554,56 @@ final class ArkanArabicRepairService
                 ->where('target_id', $targetId)
                 ->value('source_key');
         }
+        if ($sourceKey === null && $domain === 'representatives' && Schema::hasTable('arkan_sales_representatives') && Schema::hasColumn('arkan_sales_representatives', 'source_id')) {
+            $sourceKey = DB::table('arkan_sales_representatives')->where('id', $targetId)->value('source_id');
+        }
 
-        if ($sourceKey === null || ! Schema::hasTable('arkan_preview_rows')) {
+        if ($sourceKey === null) {
             return null;
         }
 
-        $payload = DB::table('arkan_preview_rows')
-            ->where('environment', $environment)
-            ->where('source_table', $meta['source_table'])
-            ->where('source_id', (string) $sourceKey)
-            ->value('payload');
+        if (Schema::hasTable('arkan_preview_rows')) {
+            $payload = DB::table('arkan_preview_rows')
+                ->where('environment', $environment)
+                ->where('source_table', $meta['source_table'])
+                ->where('source_id', (string) $sourceKey)
+                ->value('payload');
 
-        $decoded = is_string($payload) ? json_decode($payload, true) : null;
-        if (! is_array($decoded)) {
-            return null;
+            $decoded = is_string($payload) ? json_decode($payload, true) : null;
+            if (is_array($decoded)) {
+                foreach ($meta['source_fields'] as $field) {
+                    $candidate = trim((string) ($decoded[$field] ?? ''));
+                    if ($candidate !== '' && $this->unicode->validateText($candidate)['valid']) {
+                        return $candidate;
+                    }
+                }
+            }
         }
 
-        foreach ($meta['source_fields'] as $field) {
-            $candidate = trim((string) ($decoded[$field] ?? ''));
-            if ($candidate !== '' && $this->unicode->validateText($candidate)['valid']) {
-                return $candidate;
+        // Fallback: query authoritative Arkan SQL Server source directly by integer source ID.
+        if (ctype_digit((string) $sourceKey) && (int) $sourceKey > 0) {
+            try {
+                $settings = $this->settings ?? app(ArkanIntegrationSettings::class);
+                $conn = $settings->connection($environment);
+                if (($conn['mode'] ?? '') === 'direct_sql' && trim((string) ($conn['host'] ?? '')) !== '') {
+                    $source = $this->directSource ?? app(ArkanDirectSqlSource::class);
+                    $liveRow = $source->fetchRecordById(
+                        $conn,
+                        $meta['source_table'],
+                        (int) $sourceKey,
+                        array_values(array_unique(array_merge(['ID'], $meta['source_fields']))),
+                    );
+                    if (is_array($liveRow)) {
+                        foreach ($meta['source_fields'] as $field) {
+                            $candidate = trim((string) ($liveRow[$field] ?? ''));
+                            if ($candidate !== '' && $this->unicode->validateText($candidate)['valid']) {
+                                return $candidate;
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable) {
+                return null;
             }
         }
 

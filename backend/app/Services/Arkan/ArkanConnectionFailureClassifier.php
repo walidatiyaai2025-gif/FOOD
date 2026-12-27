@@ -133,8 +133,16 @@ final class ArkanConnectionFailureClassifier
      * @param  list<string>  $knownSecrets
      * @return array{category:string,layer:string,sqlstate:string|null,retryable:bool,message_ar:string,message_en:string,remediation_ar:string,remediation_en:string,detail:string}
      */
-    public static function classify(string $message, ?string $sqlState = null, array $knownSecrets = []): array
+    public static function classify(string|\Throwable $messageOrException, ?string $sqlState = null, array $knownSecrets = []): array
     {
+        if ($messageOrException instanceof \Throwable) {
+            $message = $messageOrException->getMessage();
+            if ($sqlState === null && $messageOrException instanceof \PDOException && is_array($messageOrException->errorInfo ?? null)) {
+                $sqlState = (string) ($messageOrException->errorInfo[0] ?? '');
+            }
+        } else {
+            $message = $messageOrException;
+        }
         $state = self::resolveSqlState($message, $sqlState);
         $category = self::category($message, $state);
         $entry = self::CATALOG[$category];

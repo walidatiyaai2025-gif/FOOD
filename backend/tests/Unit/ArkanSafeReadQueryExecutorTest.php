@@ -1,0 +1,163 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Services\Arkan\ArkanArabicRepairService;
+use App\Services\Arkan\ArkanConnectionFailureClassifier;
+use App\Services\Arkan\ArkanDirectSqlSource;
+use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanSafeReadQueryExecutor;
+use App\Services\Arkan\ArkanUnicodeIntegrityService;
+use App\Services\SchedulerRuntime;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use PDO;
+use PDOException;
+use RuntimeException;
+use Tests\TestCase;
+
+final class ArkanSafeReadQueryExecutorTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_freetds_strategy_uses_direct_select_and_never_calls_prepare(): void
+    {
+        $pdo = new class('sqlite::memory:') extends PDO
+        {
+            public array $queries = [];
+
+            public int $prepareCalls = 0;
+
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                $this->prepareCalls++;
+
+                return parent::prepare($query, $options);
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+            {
+                $this->queries[] = $query;
+
+                // Simulate SQL Server metadata/data result sets on SQLite stub
+                if (str_contains($query, 'SELECT DB_NAME()')) {
+                    return parent::query("SELECT 'Foodex' AS database_name, 1 AS query_ok");
+                }
+                if (str_contains($query, 'FROM sys.columns')) {
+                    return parent::query("SELECT 'ID' AS name UNION ALL SELECT 'Name_Ar' UNION ALL SELECT 'UpdateDateTime'");
+                }
+                if (str_contains($query, 'FROM [dbo].[wh_Customers]')) {
+                    return parent::query("SELECT 46 AS ID, 'Customer 46' AS Name_Ar");
+                }
+                if (str_contains($query, 'FROM [dbo].[wh_Items]')) {
+                    return parent::query("SELECT 37686 AS ID, 'الميرا مستخلص كرفس 25 كجم' AS Name_Ar");
+                }
+
+                return parent::query('SELECT 1 AS ok');
+            }
+        };
+
+        $executor = new ArkanSafeReadQueryExecutor;
+
+        $probe = $executor->probeQueryCapability($pdo, ArkanSafeReadQueryExecutor::STRATEGY_ODBC_GNUTLS);
+        $this->assertTrue($probe['healthy']);
+        $this->assertTrue($probe['query_capability_verified']);
+
+        $pageStmt = $executor->executeBoundedSelect($pdo, ArkanSafeReadQueryExecutor::STRATEGY_ODBC_GNUTLS, 'wh_Customers', ['ID', 'Name_Ar'], 'ID', 45, 50);
+        $rows = $pageStmt->fetchAll(PDO::FETCH_ASSOC);
+        $this->assertSame('46', (string) $rows[0]['ID']);
+
+        $changes = $executor->fetchLiveChanges($pdo, ArkanSafeReadQueryExecutor::STRATEGY_ODBC_GNUTLS, 'wh_Customers', ['ID', 'UpdateDateTime'], ['UpdateDateTime'], 'ID', '2026-12-26T00:00:00Z');
+        $this->assertNotEmpty($changes);
+
+        $item = $executor->fetchRecordById($pdo, ArkanSafeReadQueryExecutor::STRATEGY_ODBC_GNUTLS, 'wh_Items', 'ID', 37686, ['ID', 'Name_Ar']);
+        $this->assertSame('الميرا مستخلص كرفس 25 كجم', $item['Name_Ar'] ?? null);
+
+        $this->assertSame(0, $pdo->prepareCalls, 'FreeTDS strategy must never call PDO::prepare()');
+    }
+
+    public function test_executor_rejects_unallowlisted_tables_and_malicious_inputs(): void
+    {
+        $executor = new ArkanSafeReadQueryExecutor;
+        $pdo = new PDO('sqlite::memory:');
+
+        $this->expectException(RuntimeException::class);
+        $executor->executeBoundedSelect($pdo, ArkanSafeReadQueryExecutor::STRATEGY_ODBC_GNUTLS, 'users; DROP TABLE users;--', ['ID'], 'ID', 0, 10);
+    }
+
+    public function test_classifier_distinguishes_hy090_and_08001_tls_from_exception(): void
+    {
+        $hy090 = new PDOException('SQLSTATE[HY090]: Invalid string or buffer length');
+        $hy090->errorInfo = ['HY090', 0, 'Invalid string or buffer length'];
+        $classifiedHy090 = ArkanConnectionFailureClassifier::classify($hy090);
+        $this->assertSame(ArkanConnectionFailureClassifier::DRIVER_QUERY_COMPATIBILITY, $classifiedHy090['category']);
+        $this->assertFalse($classifiedHy090['retryable']);
+
+        $tls08001 = new PDOException('SQLSTATE[08001]: [Microsoft][ODBC Driver 18 for SQL Server]SSL Provider: [error:0A000102:SSL routines::unsupported protocol]');
+        $tls08001->errorInfo = ['08001', 0, 'SSL routines::unsupported protocol'];
+        $classifiedTls = ArkanConnectionFailureClassifier::classify($tls08001);
+        $this->assertSame(ArkanConnectionFailureClassifier::TLS, $classifiedTls['category']);
+        $this->assertFalse($classifiedTls['retryable']);
+    }
+
+    public function test_arabic_repair_recovers_product_37686_from_live_source_when_preview_missing(): void
+    {
+        $now = now();
+        $unitId = (int) (DB::table('units')->value('id') ?? DB::table('units')->insertGetId(['name' => 'Piece', 'code' => 'pc', 'created_at' => $now, 'updated_at' => $now]));
+        $productId = DB::table('products')->insertGetId([
+            'unit_id' => $unitId,
+            'name' => '???? ?????? ???? 25 ???',
+            'sku' => '37686',
+            'is_active' => true,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver',
+            'source_table' => 'wh_Items',
+            'source_key' => '37686',
+            'target_table' => 'products',
+            'target_id' => $productId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'production',
+            'mode' => 'direct_sql',
+            'host' => 'arkancloud.com',
+            'port' => 1433,
+            'database' => 'Foodex',
+        ]);
+
+        $source = $this->createMock(ArkanDirectSqlSource::class);
+        $source->method('fetchRecordById')->willReturn([
+            'ID' => 37686,
+            'Name_Ar' => 'الميرا مستخلص كرفس 25 كجم',
+        ]);
+
+        $repair = new ArkanArabicRepairService(new ArkanUnicodeIntegrityService, $source, app(ArkanIntegrationSettings::class));
+        $dryRun = $repair->dryRun('production');
+        $this->assertSame(1, $dryRun['checked']);
+        $this->assertSame(1, $dryRun['resolvable']);
+        $this->assertSame(0, $dryRun['unresolved']);
+
+        $run = $repair->start('production', 1);
+        $done = $repair->processNextBatch($run['id'], 50);
+        $this->assertSame('completed', $done['status']);
+        $this->assertSame(1, $done['repaired']);
+        $this->assertSame('الميرا مستخلص كرفس 25 كجم', DB::table('products')->where('id', $productId)->value('name'));
+    }
+
+    public function test_scheduler_runtime_detects_stale_vanfoodex_cron_path(): void
+    {
+        $runtime = app(SchedulerRuntime::class);
+        $result = $runtime->inspectCronPaths("* * * * * /opt/alt/php84/usr/bin/php /home/solscool/public_html/vanfoodex.50sols.com/backend/artisan schedule:run >/dev/null 2>&1\n");
+
+        $this->assertTrue($result['available']);
+        $this->assertTrue($result['stale_cron_detected']);
+        $this->assertCount(1, $result['entries']);
+        $this->assertTrue($result['entries'][0]['stale_path']);
+    }
+}
