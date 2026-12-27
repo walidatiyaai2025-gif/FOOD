@@ -805,6 +805,7 @@ backend/app/Services/Arkan/ArkanOperationalSync.php
 backend/app/Services/Arkan/ArkanOrderDispatchGuard.php
 backend/app/Services/Arkan/ArkanOrderOutbox.php
 backend/app/Services/Arkan/ArkanParityEngineService.php
+backend/app/Services/Arkan/ArkanPostUpdateConvergenceService.php
 backend/app/Services/Arkan/ArkanPreviewStage.php
 backend/app/Services/Arkan/ArkanPriceAuthority.php
 backend/app/Services/Arkan/ArkanReadSource.php

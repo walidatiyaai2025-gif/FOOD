@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.146",
+  "target_version": "1.0.147",
   "minimum_current_version": "1.0.141",
   "source_base": "d0874456a9ac9d576f53b7c4fe21a32796983481",
-  "source_commit": "bc31f624fd97ca9de99c4dcddb928b1f87df1a4f",
-  "sha256": "0fff83fcdd4de14ebe7bcf167f7664737535f7d6144cc61c2685d17756c83ea7",
+  "source_commit": "2463443b38bcc834db64f3e1e5f5d67b57a70082",
+  "sha256": "e40176be73287d1e6380ae02e9bdb3a622bae3ddc735da0dcf700c32e189ed06",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -247,20 +247,20 @@
     "backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php"
   ],
   "delta": {
-    "file_count": 2103,
-    "source_file_count": 1985,
+    "file_count": 2104,
+    "source_file_count": 1986,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Introduce centralized driver-aware `ArkanSafeReadQueryExecutor` routing `pdo_odbc_gnutls` (FreeTDS) through strictly allowlisted direct SELECTs with typed integer bounds and canonical datetime literals while retaining parameterized prepared statements on `pdo_sqlsrv`, plus `probeQueryCapability()` and a 3-failure circuit breaker. Enhance `ArkanConnectionFailureClassifier` to accept `Throwable` directly and accurately classify `HY090` (`driver_query_compatibility`) vs `08001` (`tls`). Add live `wh_Items` / source fallback and `dryRun()` diff preview to `ArkanArabicRepairService` (covering product `37686` and all 54 corrupted candidates). Add stale cron path inspection (`vanfoodex.50sols.com` vs `foodex.50sols.com`), safe repair preview/apply to `SchedulerRuntime`, and root `VERSION` drift detection to `ArkanSystemDiagnosticService`. Build `1.0.146` cumulatively from `v1.0.141` (`minimum_current_version: 1.0.141`) supporting direct `1.0.141 → 1.0.146` and `1.0.145 → 1.0.146` upgrades.",
+  "release_notes": "Close and unset all `PDOStatement` cursors after fetches in `ArkanSafeReadQueryExecutor` and `ArkanDirectSqlSource` to prevent FreeTDS `SQLSTATE[24000]` invalid cursor state errors. Enforce exclusive `wh_Cars` (`IsCarTrans = 1`) vs `wh_Stores` (`IsCarTrans = 0`) identity in `ArkanCurrentStockSync` and `ArkanOperationalSync::warehouse()` and reject ambiguous or missing locations. Add `ArkanPostUpdateConvergenceService` invoked automatically in `LaravelUpdateRuntime::rebuildCaches()` to preserve credentials/mappings, record cPanel `queue=sync` / PHP CLI / root path state, clear stale driver caches, and align enabled `customers`/`products` schedules to 1-minute delta polling. Build `1.0.147` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting direct `1.0.141 / 1.0.145 / 1.0.146 → 1.0.147` upgrades.",
   "dashboard_fields": {
-    "target_version": "1.0.146",
+    "target_version": "1.0.147",
     "minimum_current_version": "1.0.141",
-    "source_commit": "bc31f624fd97ca9de99c4dcddb928b1f87df1a4f",
-    "sha256": "0fff83fcdd4de14ebe7bcf167f7664737535f7d6144cc61c2685d17756c83ea7",
+    "source_commit": "2463443b38bcc834db64f3e1e5f5d67b57a70082",
+    "sha256": "e40176be73287d1e6380ae02e9bdb3a622bae3ddc735da0dcf700c32e189ed06",
     "contains_migrations": true,
-    "release_notes": "Introduce centralized driver-aware `ArkanSafeReadQueryExecutor` routing `pdo_odbc_gnutls` (FreeTDS) through strictly allowlisted direct SELECTs with typed integer bounds and canonical datetime literals while retaining parameterized prepared statements on `pdo_sqlsrv`, plus `probeQueryCapability()` and a 3-failure circuit breaker. Enhance `ArkanConnectionFailureClassifier` to accept `Throwable` directly and accurately classify `HY090` (`driver_query_compatibility`) vs `08001` (`tls`). Add live `wh_Items` / source fallback and `dryRun()` diff preview to `ArkanArabicRepairService` (covering product `37686` and all 54 corrupted candidates). Add stale cron path inspection (`vanfoodex.50sols.com` vs `foodex.50sols.com`), safe repair preview/apply to `SchedulerRuntime`, and root `VERSION` drift detection to `ArkanSystemDiagnosticService`. Build `1.0.146` cumulatively from `v1.0.141` (`minimum_current_version: 1.0.141`) supporting direct `1.0.141 → 1.0.146` and `1.0.145 → 1.0.146` upgrades."
+    "release_notes": "Close and unset all `PDOStatement` cursors after fetches in `ArkanSafeReadQueryExecutor` and `ArkanDirectSqlSource` to prevent FreeTDS `SQLSTATE[24000]` invalid cursor state errors. Enforce exclusive `wh_Cars` (`IsCarTrans = 1`) vs `wh_Stores` (`IsCarTrans = 0`) identity in `ArkanCurrentStockSync` and `ArkanOperationalSync::warehouse()` and reject ambiguous or missing locations. Add `ArkanPostUpdateConvergenceService` invoked automatically in `LaravelUpdateRuntime::rebuildCaches()` to preserve credentials/mappings, record cPanel `queue=sync` / PHP CLI / root path state, clear stale driver caches, and align enabled `customers`/`products` schedules to 1-minute delta polling. Build `1.0.147` cumulatively over `v1.0.141` (`minimum_current_version: 1.0.141`) supporting direct `1.0.141 / 1.0.145 / 1.0.146 → 1.0.147` upgrades."
   }
 }
