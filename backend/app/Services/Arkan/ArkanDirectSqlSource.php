@@ -283,10 +283,34 @@ class ArkanDirectSqlSource implements ArkanReadSource
     public function currentStockSnapshot(array $connection): array
     {
         $pdo = $this->connect($connection);
-        if (strcasecmp((string) $pdo->query('SELECT DB_NAME()')->fetchColumn(), 'Foodex') !== 0) {
+        $dbStmt = $pdo->query('SELECT DB_NAME()');
+        $dbName = $dbStmt !== false ? (string) $dbStmt->fetchColumn() : '';
+        if ($dbStmt !== false) {
+            $dbStmt->closeCursor();
+            unset($dbStmt);
+        }
+        if (strcasecmp($dbName, 'Foodex') !== 0) {
             throw new RuntimeException('Source identity mismatch');
         }
-        $rows = $pdo->query('SELECT TOP 50001 ItemID, stocK AS CurrentStock, StoreId, IsCarTrans, StoreCode FROM dbo.wh_vw_ItemStock2Now')->fetchAll(PDO::FETCH_ASSOC);
+
+        // Resolve IsCarTrans from authoritative wh_Cars / wh_Stores membership rather than raw view flag.
+        $sql = 'SELECT TOP 50001 v.ItemID, v.stocK AS CurrentStock, v.StoreId, '
+            .'CASE '
+            .'WHEN EXISTS (SELECT 1 FROM dbo.wh_Cars c WHERE c.ID = v.StoreId) '
+            .'AND NOT EXISTS (SELECT 1 FROM dbo.wh_Stores w WHERE w.ID = v.StoreId) THEN 1 '
+            .'WHEN EXISTS (SELECT 1 FROM dbo.wh_Stores w WHERE w.ID = v.StoreId) '
+            .'AND NOT EXISTS (SELECT 1 FROM dbo.wh_Cars c WHERE c.ID = v.StoreId) THEN 0 '
+            .'ELSE -1 END AS IsCarTrans, '
+            .'v.StoreCode FROM dbo.wh_vw_ItemStock2Now v';
+
+        $stmt = $pdo->query($sql);
+        if ($stmt === false) {
+            throw new RuntimeException('Current stock snapshot query failed');
+        }
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        unset($stmt);
+
         if (count($rows) > 50000) {
             throw new RuntimeException('Current stock exceeds safe snapshot limit');
         }

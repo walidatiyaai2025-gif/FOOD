@@ -5,6 +5,11 @@ namespace Tests\Feature;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Arkan\ArkanAdditiveMaterializer;
+use App\Services\Arkan\ArkanConvergence;
+use App\Services\Arkan\ArkanCurrentStockSync;
+use App\Services\Arkan\ArkanDirectSqlSource;
+use App\Services\Arkan\ArkanGateService;
+use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanParityEngineService;
 use App\Services\Arkan\ArkanPostUpdateConvergenceService;
 use App\Services\Arkan\ArkanRuntimeOrchestrator;
@@ -326,5 +331,139 @@ final class ArkanFinalParityV149Test extends TestCase
         $this->assertSame('ok', $tick['status']);
         $this->assertIsArray($tick['corrective_resync']);
         $this->assertSame('completed', $tick['corrective_resync']['status']);
+    }
+
+    public function test_current_stock_sync_accepts_car_location_resolved_to_1_and_rejects_ambiguous_minus_1(): void
+    {
+        $admin = $this->makeSuperAdmin();
+        $b2bTypeId = (int) DB::table('store_types')->where('code', 'B2B')->value('id');
+        $storeId = (int) DB::table('stores')->insertGetId([
+            'store_type_id' => $b2bTypeId,
+            'name' => 'B2B Stock Sync Store',
+            'code' => 'B2B-STOCK-149',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId,
+            'code' => 'CAT-STOCK-149',
+            'name' => 'B2B Stock',
+            'channel' => 'b2b',
+            'is_active' => true,
+            'is_migration_quarantine' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->value('id');
+        $productId = (int) DB::table('products')->insertGetId([
+            'catalog_id' => $catalogId,
+            'unit_id' => $unitId,
+            'sku' => 'FDX-32297',
+            'name' => 'Item 32297',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $carWarehouseId = (int) DB::table('warehouses')->insertGetId([
+            'store_id' => $storeId,
+            'code' => 'CAR-10118',
+            'name' => 'Van 10118',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('arkan_import_links')->insert([
+            [
+                'source_system' => ArkanAdditiveMaterializer::SOURCE_SYSTEM,
+                'source_table' => 'wh_Items',
+                'source_key' => '32297',
+                'target_table' => 'products',
+                'target_id' => $productId,
+                'scope_key' => 'global',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'source_system' => ArkanAdditiveMaterializer::SOURCE_SYSTEM,
+                'source_table' => 'wh_Cars',
+                'source_key' => '10118',
+                'target_table' => 'warehouses',
+                'target_id' => $carWarehouseId,
+                'scope_key' => 'global',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+        DB::table('inventories')->insert([
+            'product_id' => $productId,
+            'warehouse_id' => $carWarehouseId,
+            'quantity' => 0.000,
+            'reserved_quantity' => 5.000,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Enable production read + scheduled apply under Super Admin gate
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'production',
+            'enabled' => true,
+            'products_enabled' => true,
+            'mode' => 'direct_sql',
+            'host' => '127.0.0.1',
+            'port' => 1433,
+            'database' => 'Foodex',
+            'username' => 'read_only',
+            'password' => 'secret-pw',
+        ]);
+        app(ArkanConvergence::class)->save('operational.control', ['enabled' => true, 'paused' => false]);
+        config()->set('arkan.allow_real_source_trials', true);
+        config()->set('arkan.allow_operational_reads', true);
+        config()->set('arkan.allow_scheduled_apply', true);
+        app(ArkanConvergence::class)->save(ArkanGateService::SCOPE, [
+            'real_source_trials' => true,
+            'operational_reads' => true,
+            'scheduled_apply' => true,
+            'native_materialization' => true,
+            'approved_by' => (int) $admin->getKey(),
+            'approved_at' => now('UTC')->toIso8601String(),
+        ]);
+
+        // 1) Car location resolved via wh_Cars (IsCarTrans=1 even when raw view had 0)
+        $this->app->instance(ArkanDirectSqlSource::class, new class extends ArkanDirectSqlSource
+        {
+            public function currentStockSnapshot(array $connection): array
+            {
+                return [
+                    ['ItemID' => 32297, 'CurrentStock' => 48, 'StoreId' => 10118, 'IsCarTrans' => 1, 'StoreCode' => 'VAN-10118'],
+                ];
+            }
+        });
+
+        $state = app(ArkanCurrentStockSync::class)->run();
+        $this->assertSame(1, $state['mapped_count']);
+        $this->assertSame(0, $state['unmapped_count']);
+        $this->assertSame(0, $state['namespace_fallback_count']);
+        $this->assertSame(1, $state['native_stock_applied']);
+
+        $inv = DB::table('inventories')->where('product_id', $productId)->where('warehouse_id', $carWarehouseId)->first();
+        $this->assertEquals(48.000, (float) $inv->quantity);
+        $this->assertEquals(5.000, (float) $inv->reserved_quantity);
+
+        // 2) Ambiguous or unknown location (IsCarTrans=-1) must be rejected
+        $this->app->instance(ArkanDirectSqlSource::class, new class extends ArkanDirectSqlSource
+        {
+            public function currentStockSnapshot(array $connection): array
+            {
+                return [
+                    ['ItemID' => 32297, 'CurrentStock' => 10, 'StoreId' => 99999, 'IsCarTrans' => -1, 'StoreCode' => 'AMBIG'],
+                ];
+            }
+        });
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Ambiguous or unknown stock location mapping');
+        app(ArkanCurrentStockSync::class)->run();
     }
 }
