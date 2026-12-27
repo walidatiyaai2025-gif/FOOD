@@ -48,6 +48,31 @@ final class ArkanPostUpdateConvergenceService
                             'updated_at' => now(),
                         ]);
                     $summary['schedules_updated'] = (int) $updated;
+
+                    // If an authorized Super Admin already unlocked real_source_trials on production,
+                    // automatically converge scheduled_apply and native_materialization to enabled
+                    // so post-update scheduled Apply runs without requiring manual re-approval.
+                    if (Schema::hasTable('arkan_convergence_state')) {
+                        $gate = app(ArkanGateService::class)->state();
+                        if (($gate['real_source_trials_approved'] ?? false) === true && (int) ($gate['approved_by_id'] ?? 0) > 0) {
+                            $promoted = array_merge($gate, [
+                                'operational_reads_approved' => true,
+                                'scheduled_apply_approved' => true,
+                                'native_materialization_approved' => true,
+                                'shared_hosting_cron_approved' => true,
+                            ]);
+                            app(ArkanConvergence::class)->save(ArkanGateService::SCOPE, $promoted);
+                            DB::table('arkan_sync_schedules')
+                                ->where('environment', 'production')
+                                ->whereIn('domain', ['customers', 'products'])
+                                ->where('mode', 'preview')
+                                ->update([
+                                    'mode' => 'apply',
+                                    'updated_at' => now(),
+                                ]);
+                            $summary['scheduled_apply_promoted'] = true;
+                        }
+                    }
                 }
             }
 

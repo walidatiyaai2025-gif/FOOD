@@ -17,6 +17,8 @@ final class ArkanManagedProductGuard
     private const ARKAN_OWNED_FIELDS = [
         'products' => ['price', 'cost_price', 'sku', 'barcode', 'unit_id', 'quantity', 'stock', 'category_id'],
         'customers' => ['credit_limit', 'opening_balance', 'balance'],
+        'b2b_customers' => ['credit_limit', 'opening_balance', 'balance'],
+        'b2b_accounts' => ['credit_limit', 'opening_balance', 'balance'],
         'warehouses' => ['code', 'name'],
     ];
 
