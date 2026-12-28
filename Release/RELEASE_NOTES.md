@@ -1,4 +1,4 @@
-# FOODEX 1.0.153 Release Notes
+# FOODEX 1.0.154 Release Notes
 
 - Driver-first B2B fulfillment with Van fallback and an explicit Arkan warehouse mapping.
 - Wholesale reservations remain held until Arkan posting is confirmed and synchronized.
