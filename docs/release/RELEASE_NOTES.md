@@ -1,10 +1,8 @@
 # FOODEX 1.0.153 Release Notes
 
-- B2B fulfillment prefers the Arkan-assigned responsible Driver and falls back to an eligible Van; simultaneous active Driver and Van assignments are rejected.
-- B2B catalog and checkout require an explicitly mapped Arkan sales warehouse (`ARKAN_CANONICAL_WAREHOUSE_SOURCE_KEY`); no arbitrary warehouse fallback.
-- Legacy invoice payments keep the invoice currency instead of assuming EGP.
-- Update backups discover `mariadb-dump` when `mysqldump` is unavailable on cPanel hosts.
-- No direct writes to Arkan are enabled.
+- Driver-first B2B fulfillment with Van fallback and an explicit Arkan warehouse mapping.
+- Wholesale reservations remain held until Arkan posting is confirmed and synchronized.
+- Currency-aware operational payment provenance and release identity synchronization.
 
 # FOODEX 1.0.152 Release Notes
 
