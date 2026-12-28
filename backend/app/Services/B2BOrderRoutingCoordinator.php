@@ -114,7 +114,18 @@ final class B2BOrderRoutingCoordinator
                 ->first();
 
             if ($active !== null) {
-                return OrderDispatchState::query()->where('order_id', $order->getKey())->first();
+                return OrderDispatchState::query()->firstOrCreate(
+                    ['order_id' => (int) $order->getKey()],
+                    [
+                        'status' => 'assigned',
+                        'routing_source' => 'arkan_representative',
+                        'routing_reason' => 'responsible_driver_first',
+                        'current_assignee_type' => 'driver',
+                        'current_assignee_id' => (int) $driver->driver_id,
+                        'decision_key' => hash('sha256', 'arkan-representative|'.$order->getKey().'|'.$driver->driver_id),
+                        'decided_at' => now(),
+                    ],
+                );
             }
 
             DriverAssignment::query()->create([
