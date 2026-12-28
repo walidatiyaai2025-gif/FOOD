@@ -2,7 +2,7 @@ name: FOODEX Customer iOS TestFlight Upload
 
 # Builds the FOODEX customer app (FOODEX EG on App Store Connect,
 # bundle com.fiftysolution.foodex.customer) and uploads it to
-# TestFlight internal testing only. It never submits for App Review.
+# TestFlight / App Store Connect (non-internal, eligible for App Review submission).
 on:
   workflow_dispatch:
   push:
@@ -138,11 +138,11 @@ jobs:
               'manageAppVersionAndBuildNumber': False,
               'uploadSymbols': True,
               'stripSwiftSymbols': True,
-              'testFlightInternalTestingOnly': True,
+              'testFlightInternalTestingOnly': False,
           }
           plistlib.dump(d, open(sys.argv[1], 'wb'))
           PY
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/FOODEX.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/Export" \
             -allowProvisioningUpdates "${AUTH[@]}"
-          echo "UPLOADED FOODEX EG $VERSION_NAME build $BUILD_NUMBER to TestFlight (internal only, not submitted for review)"
+          echo "UPLOADED FOODEX EG $VERSION_NAME build $BUILD_NUMBER to App Store Connect (non-internal, eligible for App Review)"
