@@ -73,6 +73,7 @@ final class DriverOrderService
             ->where('order_items.order_id', $order->getKey())
             ->orderBy('order_items.id')
             ->get([
+                'order_items.id as order_item_id',
                 'order_items.product_id',
                 'order_items.sku_snapshot',
                 'order_items.name_snapshot',
@@ -88,6 +89,8 @@ final class DriverOrderService
                 'order_items.pack_size_snapshot',
                 'order_items.case_size_snapshot',
                 'order_items.unit_price',
+                'order_items.delivered_quantity',
+                'order_items.final_unit_price',
                 'order_items.line_total',
                 'units.code as unit_code',
                 'units.name as unit_name',
@@ -123,6 +126,7 @@ final class DriverOrderService
                     : (float) $item->conversion_factor_snapshot;
 
                 return [
+                    'order_item_id' => (int) $item->order_item_id,
                     'product_id' => (int) $item->product_id,
                     'sku' => (string) $item->sku_snapshot,
                     'name' => (string) $item->name_snapshot,
@@ -140,6 +144,12 @@ final class DriverOrderService
                     'unit' => $unit,
                     'note' => null,
                     'unit_price' => (float) $item->unit_price,
+                    'delivered_quantity' => $item->delivered_quantity === null
+                        ? null
+                        : (float) $item->delivered_quantity,
+                    'final_unit_price' => $item->final_unit_price === null
+                        ? null
+                        : (float) $item->final_unit_price,
                     'line_total' => (float) $item->line_total,
                 ];
             })
@@ -246,6 +256,11 @@ final class DriverOrderService
                 'discount_total' => (float) $order->discount_total,
                 'delivery_total' => (float) $order->delivery_total,
                 'grand_total' => (float) $order->grand_total,
+                'partial_delivery' => (bool) ($order->partial_delivery ?? false),
+                'expected_collection_amount' => $order->expected_collection_amount === null
+                    ? null
+                    : (float) $order->expected_collection_amount,
+                'delivery_adjustment_reason' => $order->delivery_adjustment_reason,
                 'payment_method' => (string) ($order->payment_method ?? ''),
                 'customer_note' => $order->customer_note,
                 'created_at' => $order->created_at,

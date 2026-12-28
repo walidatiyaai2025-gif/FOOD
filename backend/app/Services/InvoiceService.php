@@ -120,18 +120,33 @@ final class InvoiceService
             ]);
 
             foreach ($items as $item) {
+                // Driver delivery adjustment: invoice what was delivered at
+                // the final order-only price; originals stay on order_items.
+                $deliveredQuantity = $item->getAttribute('delivered_quantity');
+                $finalUnitPrice = $item->getAttribute('final_unit_price');
+                $effectiveQuantity = $deliveredQuantity === null
+                    ? (float) $item->quantity
+                    : (float) $deliveredQuantity;
+                $effectiveUnitPrice = $finalUnitPrice === null
+                    ? (float) $item->unit_price
+                    : (float) $finalUnitPrice;
+                $originalGross = round((float) $item->quantity * (float) $item->unit_price, 3);
+                $effectiveGross = round($effectiveQuantity * $effectiveUnitPrice, 3);
+                $lineRatio = $originalGross > 0.0005 ? $effectiveGross / $originalGross : 0.0;
+                $effectiveLineDiscount = round((float) ($item->line_discount_total ?? 0) * $lineRatio, 3);
+                $effectiveLineTax = round((float) ($item->line_tax_total ?? 0) * $lineRatio, 3);
                 InvoiceItem::query()->create([
                     'invoice_id' => $invoice->getKey(),
                     'product_id' => $item->product_id,
                     'description' => (string) $item->name_snapshot,
                     'sku_snapshot' => $item->sku_snapshot,
-                    'quantity' => (float) $item->quantity,
+                    'quantity' => $effectiveQuantity,
                     'quantity_conversion_factor' => (float) ($item->quantity_conversion_factor ?? 1),
                     'base_unit_price_snapshot' => $item->base_unit_price_snapshot,
-                    'unit_price' => (float) $item->unit_price,
-                    'line_discount_total' => (float) ($item->line_discount_total ?? 0),
-                    'line_tax_total' => (float) ($item->line_tax_total ?? 0),
-                    'line_total' => (float) $item->line_total,
+                    'unit_price' => $effectiveUnitPrice,
+                    'line_discount_total' => $effectiveLineDiscount,
+                    'line_tax_total' => $effectiveLineTax,
+                    'line_total' => $effectiveGross,
                     'currency' => (string) ($item->currency ?: $locked->currency),
                     'b2b_account_id_snapshot' => $item->b2b_account_id_snapshot,
                     'price_tier_id_snapshot' => $item->price_tier_id_snapshot,
@@ -140,7 +155,7 @@ final class InvoiceService
                         'product_id' => $item->product_id,
                         'sku' => $item->sku_snapshot,
                         'name' => $item->name_snapshot,
-                        'quantity' => (float) $item->quantity,
+                        'quantity' => $effectiveQuantity,
                         'selling_unit_code' => $item->selling_unit_code_snapshot,
                         'selling_unit_name' => $item->selling_unit_name_snapshot,
                         'selling_unit_quantity' => $item->selling_unit_quantity === null
@@ -154,10 +169,14 @@ final class InvoiceService
                             : (float) $item->conversion_factor_snapshot,
                         'selling_unit_sku' => $item->selling_unit_sku_snapshot,
                         'selling_unit_barcode' => $item->selling_unit_barcode_snapshot,
-                        'unit_price' => (float) $item->unit_price,
-                        'line_discount_total' => (float) ($item->line_discount_total ?? 0),
-                        'line_tax_total' => (float) ($item->line_tax_total ?? 0),
-                        'line_total' => (float) $item->line_total,
+                        'unit_price' => $effectiveUnitPrice,
+                        'ordered_quantity' => (float) $item->quantity,
+                        'original_unit_price' => (float) $item->unit_price,
+                        'delivered_quantity' => $deliveredQuantity === null ? null : (float) $deliveredQuantity,
+                        'final_unit_price' => $finalUnitPrice === null ? null : (float) $finalUnitPrice,
+                        'line_discount_total' => $effectiveLineDiscount,
+                        'line_tax_total' => $effectiveLineTax,
+                        'line_total' => $effectiveGross,
                     ],
                 ]);
             }
@@ -264,6 +283,18 @@ final class InvoiceService
     {
         $invoice->refresh();
         $payment = Payment::query()->where('invoice_id', $invoice->getKey())->latest('id')->first();
+        $paidAmount = round((float) Payment::query()
+            ->where('invoice_id', $invoice->getKey())
+            ->whereIn('status', ['paid', 'captured'])
+            ->sum('amount'), 3);
+        if (Schema::hasTable('customer_account_ledger_entries')) {
+            $paidAmount = round($paidAmount + (float) DB::table('customer_account_ledger_entries')
+                ->where('invoice_id', $invoice->getKey())
+                ->where('entry_type', 'payment')
+                ->sum('credit'), 3);
+        }
+        $outstandingAmount = round(max((float) $invoice->total - $paidAmount, 0), 3);
+        $visibilityStatus = self::visibilityStatus($invoice, $paidAmount, $outstandingAmount);
 
         $payload = [
             'id' => (int) $invoice->getKey(),
@@ -271,6 +302,11 @@ final class InvoiceService
             'display_invoice_number' => DisplayNumber::reference($invoice->getKey()),
             'revision' => (int) ($invoice->revision ?? 1),
             'status' => (string) $invoice->status,
+            'visibility_status' => $visibilityStatus,
+            'display_status' => $visibilityStatus,
+            'paid_amount' => $paidAmount,
+            'outstanding_amount' => $outstandingAmount,
+            'pdf_path' => '/api/v1/invoices/'.(int) $invoice->getKey().'/download',
             'order_id' => $invoice->order_id === null ? null : (int) $invoice->order_id,
             'order_number' => $invoice->order_number_snapshot,
             'display_order_number' => $invoice->order_id === null ? '—' : DisplayNumber::reference($invoice->order_id),
@@ -374,6 +410,43 @@ final class InvoiceService
         }
 
         return $payload;
+    }
+
+    /**
+     * Canonical customer-visible invoice status:
+     * cancelled | pending_arkan_approval | paid | partial | unpaid | open.
+     * "open" = issued, nothing paid, not yet due; "unpaid" = past due.
+     */
+    public static function visibilityStatus(Invoice $invoice, float $paidAmount, float $outstandingAmount): string
+    {
+        $raw = strtolower(trim((string) $invoice->status));
+        if (in_array($raw, ['cancelled', 'canceled', 'void', 'voided'], true)) {
+            return 'cancelled';
+        }
+        if (in_array($raw, ['pending_arkan_approval', 'pending_approval'], true)) {
+            return 'pending_arkan_approval';
+        }
+        if (
+            $invoice->order_id !== null
+            && Schema::hasTable('arkan_order_outbox')
+            && DB::table('arkan_order_outbox')
+                ->where('order_id', (int) $invoice->order_id)
+                ->whereIn('status', ['blocked', 'pending', 'pending_approval'])
+                ->exists()
+        ) {
+            return 'pending_arkan_approval';
+        }
+        if ($outstandingAmount <= 0.0005) {
+            return 'paid';
+        }
+        if ($paidAmount > 0.0005) {
+            return 'partial';
+        }
+        if ($invoice->due_at !== null && CarbonImmutable::parse((string) $invoice->due_at)->isPast()) {
+            return 'unpaid';
+        }
+
+        return 'open';
     }
 
     public function renderPdf(Invoice $invoice, string $locale = 'en'): string

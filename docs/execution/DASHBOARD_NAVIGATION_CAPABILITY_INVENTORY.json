@@ -2117,7 +2117,11 @@
         "admin.arkan-diagnostics.cli-runtime-test",
         "admin.arkan-integration.arabic-repair.status",
         "admin.arkan-integration.arabic-repair.report",
-        "admin.arkan-integration.parity-diagnostic-json"
+        "admin.arkan-integration.parity-diagnostic-json",
+        "admin.arkan-transfer.orders",
+        "admin.arkan-transfer.customers",
+        "admin.arkan-transfer.duplicate-phones",
+        "admin.arkan-transfer.driver-assignments"
       ],
       "controller_view": "ArkanIntegrationController JSON polling endpoints",
       "role_persona": "SUPER_ADMIN",

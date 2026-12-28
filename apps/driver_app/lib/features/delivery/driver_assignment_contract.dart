@@ -15,6 +15,9 @@ class DriverOrderItem {
     this.packSize = 0,
     this.caseSize = 0,
     this.unitPrice = 0,
+    this.orderItemId = 0,
+    this.deliveredQuantity,
+    this.finalUnitPrice,
   });
 
   final String name;
@@ -30,6 +33,9 @@ class DriverOrderItem {
   final double caseSize;
   final double unitPrice;
   final double lineTotal;
+  final int orderItemId;
+  final double? deliveredQuantity;
+  final double? finalUnitPrice;
 }
 
 class DriverSettlement {
@@ -182,5 +188,26 @@ abstract interface class DriverProofAssignmentRepository
     String proofImagePath, {
     String? note,
     String? failureReason,
+  });
+}
+
+class DriverDeliveryAdjustmentLine {
+  const DriverDeliveryAdjustmentLine({
+    required this.orderItemId,
+    required this.deliveredQuantity,
+    this.finalUnitPrice,
+  });
+
+  final int orderItemId;
+  final double deliveredQuantity;
+  final double? finalUnitPrice;
+}
+
+abstract interface class DriverDeliveryAdjustmentRepository {
+  /// Returns the recalculated expected collection amount.
+  Future<double> submitDeliveryAdjustment(
+    int orderId, {
+    required List<DriverDeliveryAdjustmentLine> lines,
+    required String reason,
   });
 }

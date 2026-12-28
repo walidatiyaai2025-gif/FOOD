@@ -1,3 +1,9 @@
+## 1.0.155 - Driver Delivery Adjustment, Invoice Visibility & Play Production Track
+
+- Assigned driver can adjust an in-progress order at delivery (`POST /api/v1/driver/orders/{order}/delivery-adjustment`): delivered quantities per item (partial delivery), final unit price for this order only, mandatory reason. Original quantity/price preserved on `order_items` (`delivered_quantity`/`final_unit_price` added), master product price untouched, totals/tax recalculated, issued invoice voided + reissued at adjusted lines, expected collection recomputed, audit-logged (`delivery.order.adjusted`); rejected after completion and for non-assigned drivers. Driver app completion sheet gains quantity/price/reason fields.
+- Customer/B2B invoice list + detail are auto-visible with canonical `visibility_status` (open/unpaid/partial/paid/pending_arkan_approval/cancelled), paid/outstanding amounts and `pdf_path`; PDF download endpoints already existed and are unchanged.
+- Three-app Play workflow gains `delivery=production` (`tracks: production`) gated by the `google-play-production` Environment; default stays `build_only`, `internal_testing` unchanged.
+
 ## 1.0.154 - Arkan Warehouse Authority Fix (#4513)
 
 - B2B local warehouse fallback is testing-only; staging/production resolve the configured Arkan warehouse and fail closed otherwise, fixing zero B2B stock on staging.

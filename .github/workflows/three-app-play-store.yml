@@ -16,11 +16,11 @@ on:
         default: all
         options: [all, customer, driver, van]
       delivery:
-        description: Build signed AAB or upload to Google Play Internal testing
+        description: Build signed AAB, or upload to Google Play Internal testing / Production
         type: choice
         required: true
         default: build_only
-        options: [build_only, internal_testing]
+        options: [build_only, internal_testing, production]
 permissions:
   contents: read
 concurrency:
@@ -205,5 +205,46 @@ jobs:
           packageName: ${{ matrix.package }}
           releaseFiles: dist/${{ matrix.app }}/*.aab
           tracks: internal
+          status: completed
+          releaseName: FOODEX ${{ matrix.app }} ${{ needs.preflight.outputs.version }}+${{ needs.preflight.outputs.build }}
+
+  upload-production:
+    name: Approved Google Play production upload / ${{ matrix.app }}
+    if: github.event_name == 'workflow_dispatch' && inputs.delivery == 'production'
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
+    environment: google-play-production
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: foodex-play-aab-${{ matrix.app }}-${{ github.sha }}
+          path: dist/${{ matrix.app }}
+      - name: Validate downloaded artifact and publishing credentials
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          (cd "dist/${{ matrix.app }}" && sha256sum -c *.sha256)
+          python3 - <<'PY'
+          import os,json
+          raw=os.getenv('SERVICE_ACCOUNT','')
+          if not raw: raise SystemExit('Missing Google Play service account secret')
+          data=json.loads(raw)
+          if data.get('type')!='service_account' or not data.get('private_key') or not data.get('client_email'):
+            raise SystemExit('Invalid Play service-account credential')
+          print('Play credentials supplied (redacted)')
+          PY
+      - name: Upload only to Production track
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ matrix.package }}
+          releaseFiles: dist/${{ matrix.app }}/*.aab
+          tracks: production
           status: completed
           releaseName: FOODEX ${{ matrix.app }} ${{ needs.preflight.outputs.version }}+${{ needs.preflight.outputs.build }}

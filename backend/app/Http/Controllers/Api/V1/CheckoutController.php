@@ -16,6 +16,7 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\Arkan\ArkanOrderOutbox;
 use App\Services\Arkan\ArkanStockAuthority;
+use App\Services\Arkan\CanonicalWarehouseConfigurationException;
 use App\Services\AuditLogger;
 use App\Services\B2bAccountLedgerService;
 use App\Services\B2BOrderRoutingCoordinator;
@@ -34,6 +35,7 @@ use App\Support\DisplayNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -68,6 +70,14 @@ class CheckoutController extends Controller
 
         $user = $request->user();
         abort_unless($user instanceof User, 401);
+        // Stopped platform customers cannot order (inactive users are already
+        // blocked by the active.user middleware; B2B via b2b_accounts status).
+        abort_if(
+            Schema::hasTable('platform_customers')
+                && DB::table('platform_customers')->where('user_id', $user->id)->where('is_active', false)->exists(),
+            403,
+            'This account is not allowed to place orders.',
+        );
 
         $storeId = (int) $validated['store_id'];
         $resolver = app(CustomerDomainResolver::class);
@@ -111,6 +121,16 @@ class CheckoutController extends Controller
             'note' => $note,
             'coupon_code' => $couponCode,
         ], JSON_THROW_ON_ERROR));
+
+        if ($channel === 'b2b') {
+            try {
+                app(WholesalePrincipal::class)->warehouseId();
+            } catch (CanonicalWarehouseConfigurationException) {
+                throw ValidationException::withMessages([
+                    'warehouse' => ['B2B checkout is temporarily unavailable: the canonical Arkan warehouse is not configured. An administrator must select a mapped warehouse in Arkan integration settings.'],
+                ]);
+            }
+        }
 
         $address = app(CustomerAddressService::class)
             ->findOwned($user, $addressId, $customer, $channel);

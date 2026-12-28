@@ -375,4 +375,10 @@ return [
     'parity_plan_ready' => 'Corrective resync plan generated (:count open discrepancies).',
     'parity_resync_done' => 'Approved corrective resync completed (remaining discrepancies: :remaining).',
     'parity_resync_queued' => 'Corrective parity job queued for background execution (:job_id).',
+    'canonical_warehouse' => 'Canonical Arkan warehouse (B2B catalog & checkout)',
+    'canonical_warehouse_none' => 'Not selected (env fallback)',
+    'canonical_warehouse_source' => 'Arkan source ID',
+    'canonical_warehouse_warning' => 'Warning: no valid canonical warehouse is configured. B2B catalog will be empty and B2B checkout blocked until a mapped active warehouse is selected.',
+    'canonical_warehouse_invalid' => 'Select a mapped active Arkan warehouse.',
+    'integrated_b2b_offers_disabled' => 'Disable offers/discounts for integrated B2B (flash offers, promotions, coupons)',
 ];

@@ -153,7 +153,8 @@ final class StorefrontController extends Controller
             ->where('store_products.is_active', true)
             ->whereNotNull('store_products.price');
 
-        if ($this->appCatalog->showInStockOnly($store)) {
+        if ($this->appCatalog->showInStockOnly($store)
+            || $this->appCatalog->canonicalWarehouseUnavailable($store)) {
             $this->appCatalog->restrictToAvailableStock($productsQuery, $store);
         }
 

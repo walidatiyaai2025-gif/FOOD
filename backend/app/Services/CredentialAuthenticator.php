@@ -3,11 +3,77 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class CredentialAuthenticator
 {
+    public const AMBIGUOUS_PHONE_MESSAGE = 'برجاء الاتصال بخدمة العملاء لحل المشكلة';
+
+    public function __construct(private readonly PhoneNormalizer $phones = new PhoneNormalizer) {}
+
+    /** Distinct user ids owning this canonical phone across user/customer records. @return list<int> */
+    public function phoneOwnerIds(string $canonical): array
+    {
+        $variants = $this->phones->variants($canonical);
+        $suffix = substr(ltrim($canonical, '+'), -8);
+        $ids = [];
+        $sources = [
+            'users' => ['id', 'phone_e164'],
+            'customers' => ['user_id', 'phone'],
+            'b2b_customers' => ['user_id', 'phone'],
+            'b2c_customers' => ['user_id', 'phone'],
+            'platform_customers' => ['user_id', 'phone'],
+        ];
+        foreach ($sources as $table => [$idColumn, $phoneColumn]) {
+            if (! Schema::hasTable($table) || ! Schema::hasColumn($table, $phoneColumn)) {
+                continue;
+            }
+            $rows = DB::table($table)
+                ->whereNotNull($idColumn)->whereNotNull($phoneColumn)
+                ->where(function ($q) use ($phoneColumn, $variants, $suffix): void {
+                    $q->whereIn($phoneColumn, $variants)->orWhere($phoneColumn, 'like', '%'.$suffix);
+                })
+                ->limit(50)->get([$idColumn.' as owner_id', $phoneColumn.' as phone']);
+            foreach ($rows as $row) {
+                if ($this->phones->normalize((string) $row->phone) === $canonical) {
+                    $ids[(int) $row->owner_id] = true;
+                }
+            }
+        }
+
+        return array_keys($ids);
+    }
+
+    /** Single active user for a phone, or null; ambiguous phones are rejected. */
+    public function resolvePhoneUser(string $canonical): ?User
+    {
+        $ids = $this->phoneOwnerIds($canonical);
+        if (count($ids) > 1) {
+            throw ValidationException::withMessages([
+                'identifier' => [self::AMBIGUOUS_PHONE_MESSAGE],
+                'email' => [self::AMBIGUOUS_PHONE_MESSAGE],
+                'phone' => [self::AMBIGUOUS_PHONE_MESSAGE],
+            ]);
+        }
+        if ($ids === []) {
+            return null;
+        }
+        $user = User::query()->find($ids[0]);
+
+        return $user instanceof User && $user->is_active ? $user : null;
+    }
+
+    public function authenticatePhone(string $canonical, string $password): ?User
+    {
+        $user = $this->resolvePhoneUser($canonical);
+
+        return $user && Hash::check($password, $user->password) ? $user : null;
+    }
+
     /**
      * Phone identifiers are permitted only for explicitly mapped Arkan B2B
      * drivers. No customer, administrator or Van phone login is enabled here.

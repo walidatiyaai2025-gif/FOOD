@@ -23,6 +23,7 @@ use App\Services\Arkan\ArkanSourceFactory;
 use App\Services\Arkan\ArkanSyncCoordinator;
 use App\Services\Arkan\ArkanSyncScheduleService;
 use App\Services\AuditLogger;
+use App\Services\WholesalePrincipal;
 use App\Support\AdminNavigation;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
@@ -33,6 +34,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -156,6 +158,10 @@ final class ArkanIntegrationController extends Controller
                 ->count()
             : null;
         $reportCoverage = ArkanReportRegistry::coverage();
+        $canonicalWarehouses = $this->settings->mappedCanonicalWarehouses(app(WholesalePrincipal::class)->storeId());
+        $canonicalWarehouseKey = $this->settings->canonicalWarehouseSourceKey();
+        $canonicalWarehouseWarning = $canonicalWarehouseKey === ''
+            || ! in_array($canonicalWarehouseKey, array_column($canonicalWarehouses, 'source_key'), true);
 
         return view('admin.arkan-integration', [
             'activeTab' => $activeTab,
@@ -204,6 +210,9 @@ final class ArkanIntegrationController extends Controller
             'arabicScan' => $arabicScan,
             'parityHistory' => $parityHistory,
             'reportCoverage' => $reportCoverage,
+            'canonicalWarehouses' => $canonicalWarehouses,
+            'canonicalWarehouseKey' => $canonicalWarehouseKey,
+            'canonicalWarehouseWarning' => $canonicalWarehouseWarning,
         ]);
     }
 
@@ -229,12 +238,28 @@ final class ArkanIntegrationController extends Controller
             'price_authority_enabled' => ['sometimes', 'boolean'],
             'stock_authority_enabled' => ['sometimes', 'boolean'],
             'stock_allocation_percent' => ['sometimes', 'integer', 'between:0,100'],
+            'canonical_warehouse_source_key' => ['nullable', 'string', 'max:128'],
+            'integrated_b2b_offers_disabled' => ['sometimes', 'boolean'],
         ]);
+
+        $selectedWarehouse = trim((string) ($input['canonical_warehouse_source_key'] ?? ''));
+        if ($selectedWarehouse !== '') {
+            $mappedKeys = array_column(
+                $this->settings->mappedCanonicalWarehouses(app(WholesalePrincipal::class)->storeId()),
+                'source_key',
+            );
+            if (! in_array($selectedWarehouse, $mappedKeys, true)) {
+                throw ValidationException::withMessages([
+                    'canonical_warehouse_source_key' => [__('arkan_integration.canonical_warehouse_invalid')],
+                ]);
+            }
+        }
+        $input['canonical_warehouse_source_key'] = $selectedWarehouse;
 
         $before = $this->settings->snapshot();
         foreach (['enabled', 'trust_server_certificate', 'customers_enabled', 'products_enabled',
             'representatives_enabled', 'assignments_enabled',
-            'price_authority_enabled', 'stock_authority_enabled'] as $toggle) {
+            'price_authority_enabled', 'stock_authority_enabled', 'integrated_b2b_offers_disabled'] as $toggle) {
             $input[$toggle] = $request->boolean($toggle);
         }
         $this->settings->save($input);

@@ -81,6 +81,9 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
   final _phone = TextEditingController();
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
+  final _otpCode = TextEditingController();
+  bool _otpMode = false;
+  bool _otpSent = false;
 
   late bool _register = widget.registerInitially;
   late bool _rememberMe = widget.preferences.rememberMe;
@@ -107,6 +110,7 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
     _phone.dispose();
     _password.dispose();
     _confirmation.dispose();
+    _otpCode.dispose();
     super.dispose();
   }
 
@@ -575,7 +579,10 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
     if (email.isEmpty) {
       validation['email'] = 'customer.validation.email';
     }
-    if (password.isEmpty) {
+    if (password.isEmpty && !_otpMode) {
+      validation['password'] = 'customer.validation.password';
+    }
+    if (_otpMode && !_register && _otpCode.text.trim().length != 6) {
       validation['password'] = 'customer.validation.password';
     }
     if (_register) {
@@ -627,6 +634,8 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
           locale: Localizations.localeOf(context).languageCode,
           storeId: widget.registrationStoreId,
         );
+      } else if (_otpMode && api is HttpCustomerActionApi) {
+        result = await api.verifyOtp(phone: email, code: _otpCode.text);
       } else {
         result = api is HttpCustomerActionApi
             ? await api.credentialLogin(email: email, password: password)
@@ -671,6 +680,64 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _requestOtp() async {
+    final api = widget.actionApi;
+    if (api is! HttpCustomerActionApi || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await api.requestOtp(phone: _email.text.trim());
+      if (mounted) setState(() => _otpSent = true);
+    } catch (_) {
+      if (mounted) setState(() => _errorKey = 'customer.error.action_failed');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _otpSection() {
+    if (_register) return const SizedBox.shrink();
+    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextButton(
+          key: const ValueKey('customer-auth-otp-toggle'),
+          onPressed: _busy
+              ? null
+              : () => setState(() {
+                    _otpMode = !_otpMode;
+                    _otpSent = false;
+                  }),
+          child: Text(
+            _otpMode
+                ? (isArabic ? 'الدخول بكلمة المرور' : 'Login with password')
+                : (isArabic ? 'الدخول برمز SMS' : 'Login with SMS code'),
+          ),
+        ),
+        if (_otpMode) ...[
+          TextField(
+            key: const ValueKey('customer-auth-otp-code'),
+            controller: _otpCode,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            decoration: InputDecoration(
+              labelText: isArabic ? 'رمز التحقق' : 'Verification code',
+            ),
+          ),
+          OutlinedButton(
+            key: const ValueKey('customer-auth-otp-request'),
+            onPressed: _busy ? null : _requestOtp,
+            child: Text(
+              _otpSent
+                  ? (isArabic ? 'إعادة إرسال الرمز' : 'Resend code')
+                  : (isArabic ? 'إرسال الرمز' : 'Send code'),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   void _showC13InfoSheet({required String title, required String body}) {
@@ -881,14 +948,12 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
                                   TextField(
                                     key: const ValueKey('unified-auth-email'),
                                     controller: _email,
-                                    keyboardType: TextInputType.emailAddress,
+                                    keyboardType: TextInputType.text,
                                     textInputAction: TextInputAction.next,
                                     autocorrect: false,
                                     enableSuggestions: false,
                                     decoration: InputDecoration(
-                                      hintText: context.tr(
-                                        'customer.login.email',
-                                      ),
+                                      hintText: 'Email or phone',
                                       errorText: _fieldErrorText(
                                         context,
                                         'email',
@@ -1164,6 +1229,7 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
                                       ),
                                     ),
                                   ),
+                                  _otpSection(),
                                   const SizedBox(height: 8),
                                   OutlinedButton(
                                     key: const ValueKey(
@@ -1438,7 +1504,7 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
                         autocorrect: false,
                         enableSuggestions: false,
                         decoration: InputDecoration(
-                          labelText: context.tr('customer.login.email'),
+                          labelText: 'Email or phone',
                           prefixIcon: const Icon(Icons.mail_outline_rounded),
                           errorText: _fieldErrorText(context, 'email'),
                         ),
@@ -1605,6 +1671,7 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
                           ),
                         ),
                       ],
+                      _otpSection(),
                     ],
                   ),
                 ),

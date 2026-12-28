@@ -101,6 +101,10 @@ Route::prefix('v1')->group(function (): void {
         ->middleware('throttle:registration');
     Route::post('/auth/login', [AuthController::class, 'login'])
         ->middleware('throttle:login');
+    Route::post('/auth/otp/request', [AuthController::class, 'requestOtp'])
+        ->middleware('throttle:10,1');
+    Route::post('/auth/otp/verify', [AuthController::class, 'verifyOtp'])
+        ->middleware('throttle:10,1');
     Route::post('/auth/mobile-trial', [AuthController::class, 'mobileTrialLogin'])
         ->middleware('throttle:mobile-trial-login');
 
@@ -375,6 +379,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('/driver/assignments/{assignment}/invoice/download', [DriverAssignmentController::class, 'downloadInvoice'])->whereNumber('assignment');
                 Route::post('/driver/assignments/{assignment}/status', [DriverAssignmentController::class, 'transition'])->whereNumber('assignment');
                 Route::post('/driver/assignments/{assignment}/collections', [DriverCollectionController::class, 'collect'])->whereNumber('assignment');
+                Route::post('/driver/orders/{order}/delivery-adjustment', [DriverAssignmentController::class, 'deliveryAdjustment'])->whereNumber('order');
             });
         });
     });

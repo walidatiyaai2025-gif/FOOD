@@ -2,9 +2,10 @@
 
 namespace App\Services;
 
+use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\CanonicalWarehouseConfigurationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use RuntimeException;
 
 final class WholesalePrincipal
 {
@@ -71,13 +72,14 @@ final class WholesalePrincipal
     public function warehouseId(): int
     {
         $storeId = $this->storeId();
-        $sourceKey = trim((string) config('arkan.canonical_warehouse_source_key', ''));
+        // Approved persisted selector first, env fallback, never arbitrary.
+        $sourceKey = app(ArkanIntegrationSettings::class)->canonicalWarehouseSourceKey();
 
         // Local warehouse fallback is a test fixture only. Every real
         // environment (staging included) must resolve the configured Arkan
         // warehouse below, otherwise B2B stock reads an empty local
         // warehouse and catalog/checkout report zero stock.
-        if (app()->environment('testing')) {
+        if ($sourceKey === '' && app()->environment('testing')) {
             $testWarehouse = DB::table('warehouses')
                 ->where('store_id', $storeId)
                 ->where('code', self::WAREHOUSE_CODE)
@@ -121,13 +123,13 @@ final class WholesalePrincipal
         }
 
         if ($sourceKey === '') {
-            throw new RuntimeException(
-                'ARKAN_CANONICAL_WAREHOUSE_SOURCE_KEY must be configured before B2B catalog or checkout.',
+            throw new CanonicalWarehouseConfigurationException(
+                'Canonical Arkan warehouse is not configured: select a mapped warehouse in Arkan integration settings, or ARKAN_CANONICAL_WAREHOUSE_SOURCE_KEY must be configured before B2B catalog or checkout.',
             );
         }
 
         if (! Schema::hasTable('arkan_import_links')) {
-            throw new RuntimeException('Arkan warehouse mapping is unavailable.');
+            throw new CanonicalWarehouseConfigurationException('Arkan warehouse mapping is unavailable; run Arkan warehouse sync, then select the canonical warehouse in Arkan integration settings.');
         }
 
         $warehouseId = DB::table('arkan_import_links')
@@ -139,8 +141,8 @@ final class WholesalePrincipal
             ->value('target_id');
 
         if ($warehouseId === null) {
-            throw new RuntimeException(
-                sprintf('Configured Arkan warehouse source key %s is not mapped.', $sourceKey),
+            throw new CanonicalWarehouseConfigurationException(
+                sprintf('Configured Arkan warehouse source key %s is not mapped; select a mapped active warehouse in Arkan integration settings.', $sourceKey),
             );
         }
 
@@ -151,7 +153,7 @@ final class WholesalePrincipal
             ->first(['id']);
 
         if ($warehouse === null) {
-            throw new RuntimeException('Configured Arkan warehouse is not active in the wholesale store.');
+            throw new CanonicalWarehouseConfigurationException('Configured Arkan warehouse is not active in the wholesale store. Select a mapped active warehouse in Arkan integration settings.');
         }
 
         return (int) $warehouse->id;

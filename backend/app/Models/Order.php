@@ -44,6 +44,8 @@ class Order extends Model
     protected $casts = [
         'quoted_at' => 'datetime',
         'commercial_locked_at' => 'datetime',
+        'delivery_adjusted_at' => 'datetime',
+        'partial_delivery' => 'boolean',
         'pricing_snapshot' => 'array',
         'delivery_address_snapshot' => 'array',
         'delivery_latitude' => 'float',

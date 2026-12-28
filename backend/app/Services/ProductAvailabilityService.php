@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Arkan\ArkanStockAuthority;
+use App\Services\Arkan\CanonicalWarehouseConfigurationException;
 use Illuminate\Support\Facades\DB;
 
 final class ProductAvailabilityService
@@ -28,8 +29,14 @@ final class ProductAvailabilityService
             ->where('store_types.code', 'B2B')
             ->exists();
 
+        $warehouseId = null;
         if ($isWholesale) {
-            $query->where('warehouses.id', $this->principal->warehouseId());
+            try {
+                $warehouseId = $this->principal->warehouseId();
+            } catch (CanonicalWarehouseConfigurationException) {
+                return ['available_quantity' => 0.0, 'is_available' => false, 'availability_state' => self::OUT_OF_STOCK];
+            }
+            $query->where('warehouses.id', $warehouseId);
         }
 
         $rows = $query->get(['inventories.quantity', 'inventories.reserved_quantity']);
@@ -45,7 +52,7 @@ final class ProductAvailabilityService
         if ($isWholesale && $available !== null && $rows->isNotEmpty()) {
             $stock = app(ArkanStockAuthority::class)->availableForWarehouse(
                 $productId,
-                $this->principal->warehouseId(),
+                (int) $warehouseId,
                 $available,
                 (float) $rows->sum(static fn (object $row): float => (float) $row->reserved_quantity),
             );

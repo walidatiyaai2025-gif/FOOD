@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/localization/driver_translations.dart';
+import '../driver_assignment_contract.dart';
 import 'driver_completion_contract.dart';
 import 'driver_proof_picker.dart';
 
@@ -15,6 +16,12 @@ Future<DriverCompletionResult?> showDriverCompletionDecisionSheet({
   DriverCompletionTarget initialTarget = DriverCompletionTarget.delivered,
   String initialNote = '',
   VoidCallback? onSessionExpired,
+  int orderId = 0,
+  List<DriverOrderItem> items = const [],
+  Future<double> Function(
+    List<DriverDeliveryAdjustmentLine> lines,
+    String reason,
+  )? onAdjustDelivery,
 }) =>
     showModalBottomSheet<DriverCompletionResult>(
       context: context,
@@ -29,6 +36,9 @@ Future<DriverCompletionResult?> showDriverCompletionDecisionSheet({
         initialTarget: initialTarget,
         initialNote: initialNote,
         onSessionExpired: onSessionExpired,
+        orderId: orderId,
+        items: items,
+        onAdjustDelivery: onAdjustDelivery,
       ),
     );
 
@@ -43,6 +53,9 @@ class DriverCompletionDecisionSheet extends StatefulWidget {
     this.initialNote = '',
     this.onSessionExpired,
     this.onSubmitted,
+    this.orderId = 0,
+    this.items = const [],
+    this.onAdjustDelivery,
     super.key,
   });
 
@@ -55,6 +68,12 @@ class DriverCompletionDecisionSheet extends StatefulWidget {
   final String initialNote;
   final VoidCallback? onSessionExpired;
   final ValueChanged<DriverCompletionResult>? onSubmitted;
+  final int orderId;
+  final List<DriverOrderItem> items;
+  final Future<double> Function(
+    List<DriverDeliveryAdjustmentLine> lines,
+    String reason,
+  )? onAdjustDelivery;
 
   @override
   State<DriverCompletionDecisionSheet> createState() =>
@@ -68,6 +87,22 @@ class _DriverCompletionDecisionSheetState
   Object? _submitError;
   bool _submitting = false;
   bool _pickingProof = false;
+  bool _adjusting = false;
+  bool _adjustmentApplied = false;
+  String? _adjustmentError;
+  final List<TextEditingController> _deliveredQtyControllers = [];
+  final List<TextEditingController> _finalPriceControllers = [];
+  final TextEditingController _adjustmentReasonController =
+      TextEditingController();
+
+  List<DriverOrderItem> get _adjustableItems => widget.items
+      .where((item) => item.orderItemId > 0)
+      .toList(growable: false);
+
+  bool get _canAdjust =>
+      widget.orderId > 0 &&
+      widget.onAdjustDelivery != null &&
+      _adjustableItems.isNotEmpty;
 
   @override
   void initState() {
@@ -76,6 +111,86 @@ class _DriverCompletionDecisionSheetState
       target: widget.initialTarget,
       note: widget.initialNote,
     );
+    for (final item in _adjustableItems) {
+      _deliveredQtyControllers.add(
+        TextEditingController(
+          text: _formatNumber(item.deliveredQuantity ?? item.quantity),
+        ),
+      );
+      _finalPriceControllers.add(
+        TextEditingController(
+          text: _formatNumber(item.finalUnitPrice ?? item.unitPrice),
+        ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _deliveredQtyControllers) {
+      controller.dispose();
+    }
+    for (final controller in _finalPriceControllers) {
+      controller.dispose();
+    }
+    _adjustmentReasonController.dispose();
+    super.dispose();
+  }
+
+  static String _formatNumber(double value) => value == value.roundToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+
+  Future<void> _applyAdjustment() async {
+    if (_adjusting || _submitting || !_canAdjust) return;
+    final reason = _adjustmentReasonController.text.trim();
+    final lines = <DriverDeliveryAdjustmentLine>[];
+    var valid = reason.length >= 3;
+    for (var i = 0; i < _adjustableItems.length; i++) {
+      final qty = double.tryParse(_deliveredQtyControllers[i].text.trim());
+      final price = double.tryParse(_finalPriceControllers[i].text.trim());
+      if (qty == null ||
+          price == null ||
+          qty < 0 ||
+          qty > _adjustableItems[i].quantity ||
+          price < 0) {
+        valid = false;
+        break;
+      }
+      lines.add(
+        DriverDeliveryAdjustmentLine(
+          orderItemId: _adjustableItems[i].orderItemId,
+          deliveredQuantity: qty,
+          finalUnitPrice: price,
+        ),
+      );
+    }
+    if (!valid) {
+      setState(() {
+        _adjustmentError = 'invalid';
+        _adjustmentApplied = false;
+      });
+      return;
+    }
+    setState(() {
+      _adjusting = true;
+      _adjustmentError = null;
+    });
+    try {
+      await widget.onAdjustDelivery!(lines, reason);
+      if (!mounted) return;
+      setState(() {
+        _adjusting = false;
+        _adjustmentApplied = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _adjusting = false;
+        _adjustmentError = 'failed';
+        _adjustmentApplied = false;
+      });
+    }
   }
 
   bool get _canDeliver => widget.availableStatuses
@@ -267,6 +382,95 @@ class _DriverCompletionDecisionSheetState
                           _validationError = null;
                           _submitError = null;
                         }),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (!failureMode && _canAdjust) ...[
+              ExpansionTile(
+                key: const ValueKey('driver-adjustment-section'),
+                tilePadding: EdgeInsets.zero,
+                title: Text(
+                  context.tr('driver.adjustment.title'),
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+                children: [
+                  for (var i = 0; i < _adjustableItems.length; i++) ...[
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        _adjustableItems[i].name,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: ValueKey('driver-adjustment-qty-$i'),
+                            controller: _deliveredQtyControllers[i],
+                            enabled: !_submitting && !_adjusting,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: context
+                                  .tr('driver.adjustment.delivered_quantity'),
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            key: ValueKey('driver-adjustment-price-$i'),
+                            controller: _finalPriceControllers[i],
+                            enabled: !_submitting && !_adjusting,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: context
+                                  .tr('driver.adjustment.final_unit_price'),
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(
+                    key: const ValueKey('driver-adjustment-reason'),
+                    controller: _adjustmentReasonController,
+                    enabled: !_submitting && !_adjusting,
+                    decoration: InputDecoration(
+                      labelText: context.tr('driver.adjustment.reason'),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    key: const ValueKey('driver-adjustment-apply'),
+                    onPressed:
+                        (_submitting || _adjusting) ? null : _applyAdjustment,
+                    child: Text(context.tr('driver.adjustment.apply')),
+                  ),
+                  if (_adjustmentApplied) ...[
+                    const SizedBox(height: 8),
+                    Text(context.tr('driver.adjustment.applied')),
+                  ],
+                  if (_adjustmentError != null) ...[
+                    const SizedBox(height: 8),
+                    _InlineError(
+                      key: const ValueKey('driver-adjustment-error'),
+                      text: context.tr('driver.adjustment.invalid'),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                ],
               ),
               const SizedBox(height: 12),
             ],

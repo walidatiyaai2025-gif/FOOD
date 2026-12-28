@@ -15,7 +15,8 @@ Uri _driverApiBase(String raw) {
   return parsed.replace(path: path);
 }
 
-class HttpDriverAuthRepository implements DriverAuthRepository {
+class HttpDriverAuthRepository
+    implements DriverAuthRepository, DriverOtpAuthRepository {
   HttpDriverAuthRepository(String baseUrl, {http.Client? client})
       : _base = _driverApiBase(baseUrl),
         _client = DriverDiagnosticHttpClient(client ?? http.Client());
@@ -39,6 +40,7 @@ class HttpDriverAuthRepository implements DriverAuthRepository {
           'Content-Type': 'application/json',
         },
         body: jsonEncode({
+          'identifier': email,
           'email': email,
           'password': password,
           'app': 'driver',
@@ -57,26 +59,80 @@ class HttpDriverAuthRepository implements DriverAuthRepository {
       throw const DriverApiException();
     }
 
+    return _sessionFrom(response, email);
+  }
+
+  @override
+  Future<void> requestOtp({required String phone}) async {
+    final http.Response response;
+    try {
+      response = await _client.post(
+        _endpoint('auth/otp/request'),
+        headers: const {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'phone': phone, 'app': 'driver'}),
+      );
+    } on SocketException {
+      throw const DriverOfflineException();
+    } on http.ClientException {
+      throw const DriverOfflineException();
+    }
+    if (response.statusCode == 401 || response.statusCode == 422) {
+      throw const DriverAuthenticationException();
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw const DriverApiException();
+    }
+  }
+
+  @override
+  Future<DriverSession> verifyOtp({
+    required String phone,
+    required String code,
+  }) async {
+    final http.Response response;
+    try {
+      response = await _client.post(
+        _endpoint('auth/otp/verify'),
+        headers: const {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'phone': phone, 'code': code, 'app': 'driver'}),
+      );
+    } on SocketException {
+      throw const DriverOfflineException();
+    } on http.ClientException {
+      throw const DriverOfflineException();
+    }
+    if (response.statusCode == 401 || response.statusCode == 422) {
+      throw const DriverAuthenticationException();
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw const DriverApiException();
+    }
+    return _sessionFrom(response, phone);
+  }
+
+  DriverSession _sessionFrom(http.Response response, String identifier) {
     final decoded = jsonDecode(response.body);
     if (decoded is! Map<String, dynamic> ||
         decoded['token'] is! String ||
         decoded['user'] is! Map) {
       throw const DriverApiException('Invalid login response.');
     }
-
     final user = Map<String, dynamic>.from(decoded['user'] as Map);
     final roles = (user['roles'] as List? ?? const [])
         .map((role) => role.toString().toUpperCase())
         .where((role) => role == 'B2C_DRIVER' || role == 'B2B_DRIVER')
         .toSet();
-
     if (roles.length != 1) {
       throw const DriverRoleDeniedException();
     }
-
     final channel =
         roles.single == 'B2B_DRIVER' ? DriverChannel.b2b : DriverChannel.b2c;
-
     final scopeRaw = user['driver_scope'];
     if (scopeRaw is! Map) {
       throw const DriverRoleDeniedException();
@@ -88,11 +144,10 @@ class HttpDriverAuthRepository implements DriverAuthRepository {
     if (scopeChannel != expectedChannel || storeId <= 0) {
       throw const DriverRoleDeniedException();
     }
-
     return DriverSession(
       token: decoded['token'] as String,
       name: (user['name'] ?? '').toString(),
-      email: (user['email'] ?? email).toString(),
+      email: (user['email'] ?? identifier).toString(),
       locale: (user['locale'] ?? 'ar').toString(),
       channel: channel,
       storeId: storeId,
@@ -126,7 +181,8 @@ class HttpDriverAssignmentRepository
         DriverProofAssignmentRepository,
         DriverInvoiceDocumentRepository,
         DriverFailureReasonCatalog,
-        DriverWalletRepository {
+        DriverWalletRepository,
+        DriverDeliveryAdjustmentRepository {
   HttpDriverAssignmentRepository(
     String baseUrl,
     this.token, {
@@ -240,6 +296,9 @@ class HttpDriverAssignmentRepository
         packSize: (item['pack_size'] as num?)?.toDouble() ?? 0,
         caseSize: (item['case_size'] as num?)?.toDouble() ?? 0,
         unitPrice: (item['unit_price'] as num?)?.toDouble() ?? 0,
+        orderItemId: (item['order_item_id'] as num?)?.toInt() ?? 0,
+        deliveredQuantity: (item['delivered_quantity'] as num?)?.toDouble(),
+        finalUnitPrice: (item['final_unit_price'] as num?)?.toDouble(),
         lineTotal: (item['line_total'] as num?)?.toDouble() ?? 0,
       );
     }).toList(growable: false);
@@ -589,6 +648,39 @@ class HttpDriverAssignmentRepository
       throw const DriverApiException('Invalid remittance response.');
     }
     return DriverRemittance.fromJson(Map<String, dynamic>.from(raw));
+  }
+
+  @override
+  Future<double> submitDeliveryAdjustment(
+    int orderId, {
+    required List<DriverDeliveryAdjustmentLine> lines,
+    required String reason,
+  }) async {
+    final response = await _request(
+      () => _client.post(
+        _endpoint('driver/orders/$orderId/delivery-adjustment'),
+        headers: _headers,
+        body: jsonEncode({
+          'reason': reason.trim(),
+          'items': lines
+              .map(
+                (line) => {
+                  'order_item_id': line.orderItemId,
+                  'delivered_quantity': line.deliveredQuantity,
+                  if (line.finalUnitPrice != null)
+                    'final_unit_price': line.finalUnitPrice,
+                },
+              )
+              .toList(growable: false),
+        }),
+      ),
+    );
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! Map) {
+      throw const DriverApiException('Invalid delivery adjustment response.');
+    }
+    final data = Map<String, dynamic>.from(decoded['data'] as Map);
+    return (data['expected_collection_amount'] as num?)?.toDouble() ?? 0;
   }
 
   Future<http.Response> _request(

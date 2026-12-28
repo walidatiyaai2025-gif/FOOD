@@ -12,8 +12,10 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Promotion;
 use App\Models\User;
+use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanPriceAuthority;
 use App\Services\Arkan\ArkanStockAuthority;
+use App\Services\Arkan\CanonicalWarehouseConfigurationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -324,7 +326,7 @@ final class CommerceQuoteService
         $deliveryTotal = $deliveryTotalOverride === null
             ? $this->deliveryFee($storeId)
             : round(max(0.0, $deliveryTotalOverride), 3);
-        [$promotionDiscount, $promotion] = $applyPromotions
+        [$promotionDiscount, $promotion] = ($applyPromotions && ! ($channel === 'b2b' && app(ArkanIntegrationSettings::class)->integratedB2bOffersDisabled()))
             ? $this->promotion(
                 $channel,
                 $storeId,
@@ -337,6 +339,14 @@ final class CommerceQuoteService
         $couponDiscount = 0.0;
         $coupon = null;
         $normalizedCoupon = strtoupper(trim((string) $couponCode));
+
+        $integratedB2bOffersDisabled = $channel === 'b2b'
+            && app(ArkanIntegrationSettings::class)->integratedB2bOffersDisabled();
+        if ($normalizedCoupon !== '' && $integratedB2bOffersDisabled) {
+            throw ValidationException::withMessages([
+                'coupon_code' => ['Offers and discounts are disabled for integrated B2B ordering.'],
+            ]);
+        }
 
         if ($normalizedCoupon !== '') {
             if ($customerUser === null || $customer === null) {
@@ -421,6 +431,7 @@ final class CommerceQuoteService
             'coupon' => $coupon,
             'has_unavailable_items' => $hasUnavailableItems,
             'pricing_source' => 'backend_authoritative_quote_v1',
+            'integrated_b2b_offers_disabled' => $integratedB2bOffersDisabled,
         ];
     }
 
@@ -600,8 +611,15 @@ final class CommerceQuoteService
         // catalog availability. A missing source warehouse/observation is zero,
         // never an unlimited cart when native stock has no rows.
         $arkanStock = app(ArkanStockAuthority::class);
+        $warehouseConfigMissing = false;
         if ($channel === 'b2b' && $arkanStock->isManaged($productId)) {
-            $warehouseId = app(WholesalePrincipal::class)->warehouseId();
+            try {
+                $warehouseId = app(WholesalePrincipal::class)->warehouseId();
+            } catch (CanonicalWarehouseConfigurationException) {
+                // Blocked B2B line with actionable reason, never a 500.
+                $warehouseConfigMissing = true;
+                $warehouseId = 0;
+            }
             $sourceRows = $inventoryRows->where('warehouse_id', $warehouseId);
             $nativeAvailable = (float) $sourceRows->sum(
                 static fn (object $row): float => max(
@@ -612,9 +630,9 @@ final class CommerceQuoteService
             $nativeReserved = (float) $sourceRows->sum(
                 static fn (object $row): float => (float) $row->reserved_quantity,
             );
-            $availableQuantity = $arkanStock->availableForWarehouse(
+            $availableQuantity = $warehouseConfigMissing ? 0.0 : ($arkanStock->availableForWarehouse(
                 $productId, $warehouseId, $nativeAvailable, $nativeReserved,
-            ) ?? 0.0;
+            ) ?? 0.0);
         }
 
         $legacyCustomerId = $customer?->legacy_customer_id === null
@@ -676,6 +694,11 @@ final class CommerceQuoteService
         }
 
         if (! $isAvailable && $strict) {
+            if ($warehouseConfigMissing) {
+                throw ValidationException::withMessages([
+                    'items' => ['B2B ordering is temporarily unavailable: the canonical Arkan warehouse is not configured. An administrator must select a mapped warehouse in Arkan integration settings.'],
+                ]);
+            }
             if (! $commercial['allowed']) {
                 throw ValidationException::withMessages([
                     'items' => [
@@ -704,11 +727,13 @@ final class CommerceQuoteService
             'line_total' => $lineSubtotal,
             'is_available' => $isAvailable,
             'available_quantity' => $availableQuantity,
-            'availability_state' => ! $commercial['allowed']
+            'availability_state' => $warehouseConfigMissing
+                ? 'CANONICAL_WAREHOUSE_NOT_CONFIGURED'
+                : (! $commercial['allowed']
                 ? 'COMMERCIAL_POLICY_BLOCKED'
-                : ($availableQuantity !== null && $availableQuantity <= 0 ? 'OUT_OF_STOCK' : 'AVAILABLE'),
+                : ($availableQuantity !== null && $availableQuantity <= 0 ? 'OUT_OF_STOCK' : 'AVAILABLE')),
             'commercial_status' => $commercial['status'],
-            'commercial_reason_codes' => $commercial['reason_codes'],
+            'commercial_reason_codes' => $warehouseConfigMissing ? [...$commercial['reason_codes'], 'CANONICAL_WAREHOUSE_NOT_CONFIGURED'] : $commercial['reason_codes'],
             'commercial_limits' => $commercial['limits'],
             'selling_units' => $sellingUnits,
             'minimum_order_quantity' => $minimum,

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Arkan\ArkanOrderDispatchGuard;
 use App\Services\AuditLogger;
 use App\Services\DashboardOperationalNotifier;
+use App\Services\DriverDeliveryAdjustmentService;
 use App\Services\DriverOrderService;
 use App\Services\DriverTenantScope;
 use App\Services\InvoiceService;
@@ -387,6 +388,42 @@ class DriverAssignmentController extends Controller
             'meta' => [
                 'idempotency_key' => $idempotencyKey === '' ? null : $idempotencyKey,
             ],
+        ]);
+    }
+
+    public function deliveryAdjustment(
+        Request $request,
+        int $order,
+        DriverDeliveryAdjustmentService $adjustments,
+    ): JsonResponse {
+        [$driver, $channel] = $this->driverContext($request);
+        $user = $request->user();
+        abort_unless($user instanceof User, 401);
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.order_item_id' => ['required', 'integer', 'min:1'],
+            'items.*.delivered_quantity' => ['required', 'numeric', 'min:0'],
+            'items.*.final_unit_price' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $model = Order::query()
+            ->whereKey($order)
+            ->where('store_id', (int) $driver->store_id)
+            ->where('channel', $channel)
+            ->firstOrFail();
+
+        return response()->json([
+            'data' => $adjustments->adjust(
+                $model,
+                $driver,
+                $channel,
+                $user,
+                array_values($data['items']),
+                (string) $data['reason'],
+                $request,
+            ),
         ]);
     }
 

@@ -92,6 +92,17 @@ class DriverJourneyRuntimePage extends StatelessWidget {
       initialTarget: target,
       initialNote: note ?? '',
       onSessionExpired: onSessionExpired,
+      orderId: assignment.orderId,
+      items: assignment.items,
+      onAdjustDelivery: repository is DriverDeliveryAdjustmentRepository
+          ? (lines, reason) =>
+              (repository as DriverDeliveryAdjustmentRepository)
+                  .submitDeliveryAdjustment(
+                assignment.orderId,
+                lines: lines,
+                reason: reason,
+              )
+          : null,
     );
   }
 
