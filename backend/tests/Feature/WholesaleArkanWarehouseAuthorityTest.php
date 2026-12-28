@@ -94,7 +94,8 @@ class WholesaleArkanWarehouseAuthorityTest extends TestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
         $address = Address::query()->create([
-            'customer_id' => $legacy->id, 'label' => 'Warehouse',
+            'customer_id' => $legacy->id, 'b2b_customer_id' => $b2bCustomerId,
+            'label' => 'Warehouse',
             'line1' => 'Street 1', 'city' => 'Cairo', 'area' => 'Nasr City',
             'country_code' => 'EG', 'is_default' => true,
         ]);
