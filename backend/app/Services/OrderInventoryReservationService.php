@@ -143,7 +143,7 @@ final class OrderInventoryReservationService
         // Wholesale stock remains reserved until Arkan confirms the posting and
         // the next stock sync reflects it.  Delivery is therefore an operational
         // event, not permission to decrement the local mirror.
-        if (strtolower((string) $order->channel) === 'b2b') {
+        if ($this->holdsForArkanPosting($order)) {
             if (StockMovement::query()
                 ->where('reference_type', 'order')
                 ->where('reference_id', $order->getKey())
@@ -211,7 +211,7 @@ final class OrderInventoryReservationService
     /** Finalize a delivered B2B reservation after Arkan posting is confirmed. */
     public function finalizeArkanPosted(Order $order, User $user): void
     {
-        abort_unless(strtolower((string) $order->channel) === 'b2b', 409);
+        abort_unless($this->holdsForArkanPosting($order), 409);
 
         $pending = StockMovement::query()
             ->where('reference_type', 'order')
@@ -275,5 +275,18 @@ final class OrderInventoryReservationService
             ->map(static fn (float $quantity): float => round(max(0.0, $quantity), 3))
             ->filter(static fn (float $quantity): bool => $quantity > 0)
             ->all();
+    }
+
+    private function holdsForArkanPosting(Order $order): bool
+    {
+        if (strtolower((string) $order->channel) !== 'b2b' || ! $order->b2b_customer_id) {
+            return false;
+        }
+
+        return DB::table('arkan_import_links')
+            ->where('source_system', 'foodex_sqlserver')
+            ->where('target_table', 'b2b_customers')
+            ->where('target_id', (int) $order->b2b_customer_id)
+            ->exists();
     }
 }
