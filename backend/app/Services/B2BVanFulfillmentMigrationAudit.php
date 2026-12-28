@@ -43,7 +43,7 @@ final class B2BVanFulfillmentMigrationAudit
             'b2b_active_driver' => 0,
             'b2b_dispatch_driver' => 0,
             'b2b_multiple_active_vans' => 0,
-            'b2b_requires_van_routing' => 0,
+            'b2b_requires_driver_or_van_routing' => 0,\n            'b2b_multiple_active_actors' => 0,\n            'b2b_van_used_while_driver_active' => 0,
             'b2c_active_van' => 0,
             'b2c_dispatch_van' => 0,
         ];
@@ -86,35 +86,29 @@ final class B2BVanFulfillmentMigrationAudit
 
                     $issues = [];
                     if ($channel === 'b2b') {
-                        $authorizedManualDriver = $dispatchStatus === 'assigned'
-                            && $dispatchAssigneeType === FulfillmentActorPolicy::DRIVER
-                            && $dispatchAssigneeId !== null
-                            && $dispatchRoutingReason === 'customer_service_driver_assignment'
-                            && $activeDriverIds !== [];
-
-                        if ($activeDriverIds !== [] && ! $authorizedManualDriver) {
-                            $issues[] = 'b2b_active_driver';
-                        }
-                        if (
-                            $dispatchAssigneeType === FulfillmentActorPolicy::DRIVER
-                            && ! $authorizedManualDriver
-                        ) {
-                            $issues[] = 'b2b_dispatch_driver';
+                        // Driver is primary; Van is valid only as the exclusive fallback.
+                        if ($activeDriverIds !== [] && $activeVanIds !== []) {
+                            $issues[] = 'b2b_multiple_active_actors';
                         }
                         if (count($activeVanIds) > 1) {
                             $issues[] = 'b2b_multiple_active_vans';
+                        }
+                        if (
+                            $dispatchAssigneeType === FulfillmentActorPolicy::VAN
+                            && $activeDriverIds !== []
+                        ) {
+                            $issues[] = 'b2b_van_used_while_driver_active';
                         }
                         $explicitAwaitingDispatch = $dispatchStatus === 'awaiting_dispatch'
                             && $dispatchAssigneeType === null
                             && $dispatchAssigneeId === null;
 
                         if (
-                            ! $authorizedManualDriver
+                            $activeDriverIds === []
                             && $activeVanIds === []
-                            && $dispatchAssigneeType !== FulfillmentActorPolicy::VAN
                             && ! $explicitAwaitingDispatch
                         ) {
-                            $issues[] = 'b2b_requires_van_routing';
+                            $issues[] = 'b2b_requires_driver_or_van_routing';
                         }
                     } else {
                         if ($activeVanIds !== []) {
@@ -152,7 +146,7 @@ final class B2BVanFulfillmentMigrationAudit
         return [
             'mode' => 'dry-run',
             'destructive_changes' => false,
-            'policy' => ['b2b' => 'van', 'b2c' => 'driver'],
+            'policy' => ['b2b' => ['primary' => 'driver', 'fallback' => 'van'], 'b2c' => ['primary' => 'driver']],
             'counts' => $counts,
             'rows' => $rows,
             'rollback_plan' => [
