@@ -1,3 +1,9 @@
+## 1.0.154 - Arkan Warehouse Authority Fix (#4513)
+
+- B2B local warehouse fallback is testing-only; staging/production resolve the configured Arkan warehouse and fail closed otherwise, fixing zero B2B stock on staging.
+- API B2B checkout reserves from and records the canonical Arkan warehouse on the order.
+- Regression tests: staging catalog/checkout with real Arkan-warehouse stock, no-config fail-closed, wrong-store mapping rejected.
+
 ## 1.0.153 - Arkan Operational Convergence (#4510)
 
 - Enforce responsible-driver-first B2B routing with exclusive Van fallback.
