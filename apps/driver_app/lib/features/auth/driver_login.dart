@@ -478,8 +478,8 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                             _otpSent = false;
                                           }),
                                   child: Padding(
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 12),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
                                     child: Text(
                                       _otpMode
                                           ? 'Login with password'

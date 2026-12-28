@@ -556,7 +556,8 @@ class DriverTranslations extends InheritedWidget {
     'driver.adjustment.final_unit_price': 'Final unit price',
     'driver.adjustment.reason': 'Adjustment reason (required)',
     'driver.adjustment.apply': 'Apply adjustment',
-    'driver.adjustment.applied': 'Adjustment applied; collection amount updated',
+    'driver.adjustment.applied':
+        'Adjustment applied; collection amount updated',
     'driver.adjustment.invalid': 'Enter valid quantities, prices and a reason',
     'driver.action.confirm_delivered': 'Confirm delivered',
     'driver.action.delivery_failed': 'Delivery failed',

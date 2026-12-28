@@ -296,8 +296,7 @@ class HttpDriverAssignmentRepository
         caseSize: (item['case_size'] as num?)?.toDouble() ?? 0,
         unitPrice: (item['unit_price'] as num?)?.toDouble() ?? 0,
         orderItemId: (item['order_item_id'] as num?)?.toInt() ?? 0,
-        deliveredQuantity:
-            (item['delivered_quantity'] as num?)?.toDouble(),
+        deliveredQuantity: (item['delivered_quantity'] as num?)?.toDouble(),
         finalUnitPrice: (item['final_unit_price'] as num?)?.toDouble(),
         lineTotal: (item['line_total'] as num?)?.toDouble() ?? 0,
       );

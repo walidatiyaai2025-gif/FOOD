@@ -19,14 +19,16 @@ class DriverSession {
 }
 
 abstract interface class DriverAuthRepository {
-  Future<DriverSession> login({required String email, required String password});
+  Future<DriverSession> login(
+      {required String email, required String password});
   Future<void> logout(String token);
 }
 
 /// Optional SMS OTP login; fakes/preview repositories need not implement it.
 abstract interface class DriverOtpAuthRepository {
   Future<void> requestOtp({required String phone});
-  Future<DriverSession> verifyOtp({required String phone, required String code});
+  Future<DriverSession> verifyOtp(
+      {required String phone, required String code});
 }
 
 class DriverAuthenticationException implements Exception {

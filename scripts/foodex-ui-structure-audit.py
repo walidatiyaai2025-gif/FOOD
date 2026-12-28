@@ -50,6 +50,19 @@ def surface_for(path: str, config: dict) -> str | None:
     return None
 
 
+def expand_blade_includes(content: str, root: Path, depth: int = 2) -> str:
+    """Append contents of @include('admin.x') partials so shared shells count."""
+    if depth <= 0:
+        return content
+    extra = []
+    for name in re.findall(r"@include\(\s*['\"]([\w.\-]+)['\"]", content):
+        rel = "backend/resources/views/" + name.replace(".", "/") + ".blade.php"
+        path = root / rel
+        if path.is_file():
+            extra.append(expand_blade_includes(path.read_text(encoding="utf-8"), root, depth - 1))
+    return content + "\n" + "\n".join(extra)
+
+
 def group_errors(content: str, groups: list[dict]) -> list[str]:
     errors: list[str] = []
     for group in groups:
@@ -129,7 +142,7 @@ def run(base: str, head: str, root: Path = ROOT) -> tuple[list[Finding], dict]:
             continue
         data = config["surfaces"][surface]
         content = (root / path).read_text(encoding="utf-8")
-        missing = group_errors(content, data.get("required_groups", [])) if status == "A" else []
+        missing = group_errors(expand_blade_includes(content, root), data.get("required_groups", [])) if status == "A" else []
         for group in missing:
             findings.append(Finding(
                 "new-screen-structural-signature",
