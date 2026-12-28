@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.154",
-  "minimum_current_version": "1.0.153",
-  "source_base": "d070757fad8921ebd9398d7a9a9d992402427900",
-  "source_commit": "40604d6925d6ef766e40b9426992ab4e595b2663",
-  "sha256": "898c4758f62b9e75bc703215b5ec8071566a103fc9c5b08f624589afc412d2fe",
+  "target_version": "1.0.155",
+  "minimum_current_version": "1.0.154",
+  "source_base": "40604d6925d6ef766e40b9426992ab4e595b2663",
+  "source_commit": "099b0312c1cbe237593b2f9d377a8650cd6e6dd8",
+  "sha256": "acda59c760f8cf6098a96ad441a5d0462f9f2faee56420db0a74e0b4b951bb41",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -244,23 +244,26 @@
     "backend/database/migrations/2026_12_23_100000_add_arkan_convergence_v131_extensions.php",
     "backend/database/migrations/2026_12_23_120000_create_arkan_import_wizard_and_sync_tables.php",
     "backend/database/migrations/2026_12_24_100000_add_arkan_and_dashboard_performance_indexes.php",
-    "backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php"
+    "backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php",
+    "backend/database/migrations/2026_12_28_220000_create_phone_otp_codes.php",
+    "backend/database/migrations/2026_12_28_230000_add_driver_delivery_adjustment_columns.php",
+    "backend/database/migrations/2026_12_28_231000_add_transfer_ack_columns_to_arkan_order_outbox.php"
   ],
   "delta": {
-    "file_count": 2104,
-    "source_file_count": 1986,
+    "file_count": 2120,
+    "source_file_count": 2002,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "B2B local warehouse fallback is testing-only; staging/production resolve the configured Arkan warehouse and fail closed otherwise, fixing zero B2B stock on staging. API B2B checkout reserves from and records the canonical Arkan warehouse on the order. Regression tests: staging catalog/checkout with real Arkan-warehouse stock, no-config fail-closed, wrong-store mapping rejected.",
+  "release_notes": "Assigned driver can adjust an in-progress order at delivery (`POST /api/v1/driver/orders/{order}/delivery-adjustment`): delivered quantities per item (partial delivery), final unit price for this order only, mandatory reason. Original quantity/price preserved on `order_items` (`delivered_quantity`/`final_unit_price` added), master product price untouched, totals/tax recalculated, issued invoice voided + reissued at adjusted lines, expected collection recomputed, audit-logged (`delivery.order.adjusted`); rejected after completion and for non-assigned drivers. Driver app completion sheet gains quantity/price/reason fields. Customer/B2B invoice list + detail are auto-visible with canonical `visibility_status` (open/unpaid/partial/paid/pending_arkan_approval/cancelled), paid/outstanding amounts and `pdf_path`; PDF download endpoints already existed and are unchanged. Three-app Play workflow gains `delivery=production` (`tracks: production`) gated by the `google-play-production` Environment; default stays `build_only`, `internal_testing` unchanged.",
   "dashboard_fields": {
-    "target_version": "1.0.154",
-    "minimum_current_version": "1.0.153",
-    "source_commit": "40604d6925d6ef766e40b9426992ab4e595b2663",
-    "sha256": "898c4758f62b9e75bc703215b5ec8071566a103fc9c5b08f624589afc412d2fe",
+    "target_version": "1.0.155",
+    "minimum_current_version": "1.0.154",
+    "source_commit": "099b0312c1cbe237593b2f9d377a8650cd6e6dd8",
+    "sha256": "acda59c760f8cf6098a96ad441a5d0462f9f2faee56420db0a74e0b4b951bb41",
     "contains_migrations": true,
-    "release_notes": "B2B local warehouse fallback is testing-only; staging/production resolve the configured Arkan warehouse and fail closed otherwise, fixing zero B2B stock on staging. API B2B checkout reserves from and records the canonical Arkan warehouse on the order. Regression tests: staging catalog/checkout with real Arkan-warehouse stock, no-config fail-closed, wrong-store mapping rejected."
+    "release_notes": "Assigned driver can adjust an in-progress order at delivery (`POST /api/v1/driver/orders/{order}/delivery-adjustment`): delivered quantities per item (partial delivery), final unit price for this order only, mandatory reason. Original quantity/price preserved on `order_items` (`delivered_quantity`/`final_unit_price` added), master product price untouched, totals/tax recalculated, issued invoice voided + reissued at adjusted lines, expected collection recomputed, audit-logged (`delivery.order.adjusted`); rejected after completion and for non-assigned drivers. Driver app completion sheet gains quantity/price/reason fields. Customer/B2B invoice list + detail are auto-visible with canonical `visibility_status` (open/unpaid/partial/paid/pending_arkan_approval/cancelled), paid/outstanding amounts and `pdf_path`; PDF download endpoints already existed and are unchanged. Three-app Play workflow gains `delivery=production` (`tracks: production`) gated by the `google-play-production` Environment; default stays `build_only`, `internal_testing` unchanged."
   }
 }
