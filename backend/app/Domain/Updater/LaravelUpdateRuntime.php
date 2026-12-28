@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use JsonException;
 use RuntimeException;
+use Symfony\Component\Process\ExecutableFinder;
 use ZipArchive;
 
 final class LaravelUpdateRuntime implements UpdateRuntime
@@ -48,7 +49,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
                     throw new RuntimeException('SQLite database cannot be backed up safely.');
                 }
             } elseif ($driver === 'mysql') {
-                $this->runProcess([(string) config('foodex.mysql_dump_binary', 'mysqldump'), '--version']);
+                $this->runProcess([$this->mysqlDumpBinary(), '--version']);
                 $this->runProcess([(string) config('foodex.mysql_client_binary', 'mysql'), '--version']);
             } elseif ($driver === 'pgsql') {
                 $this->runProcess([(string) config('foodex.pg_dump_binary', 'pg_dump'), '--version']);
@@ -144,7 +145,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             $connection = $this->databaseConnectionConfig();
             $snapshot = $backupDirectory.'/database.sql';
             $this->runProcess([
-                (string) config('foodex.mysql_dump_binary', 'mysqldump'),
+                $this->mysqlDumpBinary(),
                 '--single-transaction',
                 '--quick',
                 '--skip-lock-tables',
@@ -575,6 +576,24 @@ final class LaravelUpdateRuntime implements UpdateRuntime
         $root = realpath(dirname(base_path()));
 
         return $root !== false ? $root : dirname(base_path());
+    }
+
+    /**
+     * Prefer an explicitly configured dump tool; otherwise discover the binary
+     * that actually exists on the host (cPanel MariaDB ships mariadb-dump).
+     */
+    private function mysqlDumpBinary(): string
+    {
+        $configured = trim((string) config('foodex.mysql_dump_binary', ''));
+        if ($configured !== '' && $configured !== 'mysqldump') {
+            return $configured;
+        }
+
+        $finder = new ExecutableFinder;
+
+        return $finder->find('mariadb-dump')
+            ?? $finder->find('mysqldump')
+            ?? 'mysqldump';
     }
 
     private function backupRoot(): string

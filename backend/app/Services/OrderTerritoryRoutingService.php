@@ -29,7 +29,7 @@ final class OrderTerritoryRoutingService
     {
         $moment = $at instanceof Carbon ? $at : ($at === null ? now() : Carbon::parse($at));
         $order->refresh();
-        $this->actors->assertOrderActor($order, FulfillmentActorPolicy::VAN);
+        $this->actors->assertManualDispatchActor($order, FulfillmentActorPolicy::VAN);
 
         $protected = $this->protectedInFlightState($order, $actor);
         if ($protected instanceof OrderDispatchState) {
@@ -199,7 +199,7 @@ final class OrderTerritoryRoutingService
         array $context = [],
     ): OrderDispatchState {
         $order->refresh();
-        $this->actors->assertOrderActor($order, FulfillmentActorPolicy::VAN);
+        $this->actors->assertManualDispatchActor($order, FulfillmentActorPolicy::VAN);
 
         $protected = $this->protectedInFlightState($order, $actor);
         if ($protected instanceof OrderDispatchState) {

@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use RuntimeException;
 
 final class WholesalePrincipal
 {
@@ -69,38 +71,85 @@ final class WholesalePrincipal
     public function warehouseId(): int
     {
         $storeId = $this->storeId();
+        $sourceKey = trim((string) config('arkan.canonical_warehouse_source_key', ''));
 
-        return DB::transaction(function () use ($storeId): int {
-            $warehouse = DB::table('warehouses')
+        if (! app()->environment('production')) {
+            $testWarehouse = DB::table('warehouses')
                 ->where('store_id', $storeId)
-                ->orderByDesc('is_active')
-                ->orderBy('id')
-                ->first(['id', 'is_active']);
+                ->where('code', self::WAREHOUSE_CODE)
+                ->where('is_active', true)
+                ->value('id');
 
-            if ($warehouse !== null) {
-                if (! (bool) $warehouse->is_active) {
-                    DB::table('warehouses')->where('id', $warehouse->id)->update([
+            $testWarehouse ??= DB::table('warehouses')
+                ->where('store_id', $storeId)
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->value('id');
+
+            if ($testWarehouse !== null) {
+                return (int) $testWarehouse;
+            }
+
+            return DB::transaction(function () use ($storeId): int {
+                $canonical = DB::table('warehouses')
+                    ->where('code', self::WAREHOUSE_CODE)
+                    ->first(['id']);
+
+                if ($canonical !== null) {
+                    DB::table('warehouses')->where('id', $canonical->id)->update([
+                        'store_id' => $storeId,
                         'is_active' => true,
                         'updated_at' => now(),
                     ]);
+
+                    return (int) $canonical->id;
                 }
 
-                return (int) $warehouse->id;
-            }
+                return (int) DB::table('warehouses')->insertGetId([
+                    'store_id' => $storeId,
+                    'code' => self::WAREHOUSE_CODE,
+                    'name' => 'FOODEX Wholesale Main Warehouse',
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }, 3);
+        }
 
-            $code = self::WAREHOUSE_CODE;
-            if (DB::table('warehouses')->where('code', $code)->exists()) {
-                $code .= '-'.$storeId;
-            }
+        if ($sourceKey === '') {
+            throw new RuntimeException(
+                'ARKAN_CANONICAL_WAREHOUSE_SOURCE_KEY must be configured before B2B catalog or checkout.',
+            );
+        }
 
-            return (int) DB::table('warehouses')->insertGetId([
-                'store_id' => $storeId,
-                'code' => $code,
-                'name' => 'Main Warehouse',
-                'is_active' => true,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }, 3);
+        if (! Schema::hasTable('arkan_import_links')) {
+            throw new RuntimeException('Arkan warehouse mapping is unavailable.');
+        }
+
+        $warehouseId = DB::table('arkan_import_links')
+            ->where('source_system', 'foodex_sqlserver')
+            ->where('source_table', 'wh_Stores')
+            ->where('source_key', $sourceKey)
+            ->where('target_table', 'warehouses')
+            ->where('scope_key', 'global')
+            ->value('target_id');
+
+        if ($warehouseId === null) {
+            throw new RuntimeException(
+                sprintf('Configured Arkan warehouse source key %s is not mapped.', $sourceKey),
+            );
+        }
+
+        $warehouse = DB::table('warehouses')
+            ->where('id', (int) $warehouseId)
+            ->where('store_id', $storeId)
+            ->where('is_active', true)
+            ->first(['id']);
+
+        if ($warehouse === null) {
+            throw new RuntimeException('Configured Arkan warehouse is not active in the wholesale store.');
+        }
+
+        return (int) $warehouse->id;
     }
 }

@@ -692,7 +692,7 @@ final class ArkanOperationalSync
         } elseif ($p) {
             DB::table('payments')->where('id', $p->id)->update(['amount' => $paid, 'updated_at' => now()]);
         } elseif ($paid > 0.0005) {
-            DB::table('payments')->insert(['order_id' => $invoice->order_id, 'invoice_id' => $invoiceId, 'provider' => 'legacy_foodex', 'provider_reference' => 'FDX-PAY-'.$id, 'status' => 'paid', 'amount' => $paid, 'currency' => 'EGP', 'metadata' => $this->json(['source_system' => self::SOURCE, 'source_header_id' => $id]), 'created_at' => $invoice->issued_at, 'updated_at' => now()]);
+            DB::table('payments')->insert(['order_id' => $invoice->order_id, 'invoice_id' => $invoiceId, 'provider' => 'legacy_foodex', 'provider_reference' => 'FDX-PAY-'.$id, 'status' => 'paid', 'amount' => $paid, 'currency' => (string) $invoice->currency, 'metadata' => $this->json(['source_system' => self::SOURCE, 'source_header_id' => $id, 'currency_provenance' => 'invoice']), 'created_at' => $invoice->issued_at, 'updated_at' => now()]);
         }
         $snapshot = json_decode($invoice->commercial_snapshot ?? '{}', true);
         $snapshot['legacy_paid'] = $paid;
