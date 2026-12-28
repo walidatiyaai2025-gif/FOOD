@@ -1,3 +1,9 @@
+# FOODEX 1.0.153 Release Notes
+
+- Driver-first B2B fulfillment with Van fallback and an explicit Arkan warehouse mapping.
+- Wholesale reservations remain held until Arkan posting is confirmed and synchronized.
+- Currency-aware operational payment provenance and release identity synchronization.
+
 # FOODEX 1.0.152 Release Notes
 
 - Currency-aware Arkan reconciliation keeps EGP and USD balances separate and exposes per-currency evidence.
