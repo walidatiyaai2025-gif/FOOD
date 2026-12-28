@@ -3,9 +3,9 @@
 namespace App\Services;
 
 use App\Models\FlashOffer;
-use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Models\FlashOfferProduct;
 use App\Models\FlashReservation;
+use App\Services\Arkan\ArkanIntegrationSettings;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;

@@ -469,18 +469,23 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                   label:
                                       Text(context.tr('driver.login.submit')),
                                 ),
-                                TextButton(
+                                GestureDetector(
                                   key: const Key('driver-login-otp-toggle'),
-                                  onPressed: _submitting
+                                  onTap: _submitting
                                       ? null
                                       : () => setState(() {
                                             _otpMode = !_otpMode;
                                             _otpSent = false;
                                           }),
-                                  child: Text(
-                                    _otpMode
-                                        ? 'Login with password'
-                                        : 'Login with SMS code',
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 12),
+                                    child: Text(
+                                      _otpMode
+                                          ? 'Login with password'
+                                          : 'Login with SMS code',
+                                      textAlign: TextAlign.center,
+                                    ),
                                   ),
                                 ),
                                 if (_otpMode) ...[
@@ -493,12 +498,16 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                       labelText: 'Verification code',
                                     ),
                                   ),
-                                  OutlinedButton(
+                                  GestureDetector(
                                     key: const Key('driver-login-otp-request'),
-                                    onPressed:
-                                        _submitting ? null : _requestOtp,
-                                    child: Text(
-                                      _otpSent ? 'Resend code' : 'Send code',
+                                    onTap: _submitting ? null : _requestOtp,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 12),
+                                      child: Text(
+                                        _otpSent ? 'Resend code' : 'Send code',
+                                        textAlign: TextAlign.center,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(height: 10),

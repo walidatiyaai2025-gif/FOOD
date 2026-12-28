@@ -391,7 +391,6 @@ class DriverAssignmentController extends Controller
         ]);
     }
 
-
     public function deliveryAdjustment(
         Request $request,
         int $order,

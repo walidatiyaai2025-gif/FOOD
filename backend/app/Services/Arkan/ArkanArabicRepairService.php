@@ -691,6 +691,7 @@ final class ArkanArabicRepairService
 
         return null;
     }
+
     /**
      * Direct link, else related legacy customer link for expanded domains.
      * Returns false when multiple distinct source keys map to the target

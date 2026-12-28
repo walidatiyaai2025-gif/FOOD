@@ -8,6 +8,7 @@ use App\Models\User;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -52,7 +53,7 @@ final class ArkanTransferAdminPagesTest extends TestCase
             'subtotal' => 10, 'discount_total' => 0, 'delivery_total' => 0, 'grand_total' => 10,
             'created_at' => now(), 'updated_at' => now(),
         ];
-        if (\Illuminate\Support\Facades\Schema::hasColumn('orders', 'b2b_customer_id')) {
+        if (Schema::hasColumn('orders', 'b2b_customer_id')) {
             $orderData['b2b_customer_id'] = $b2bId;
         }
         $orderId = (int) DB::table('orders')->insertGetId($orderData);

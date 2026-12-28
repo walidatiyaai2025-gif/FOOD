@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -248,7 +249,7 @@ final class ArkanIntegrationController extends Controller
                 'source_key',
             );
             if (! in_array($selectedWarehouse, $mappedKeys, true)) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'canonical_warehouse_source_key' => [__('arkan_integration.canonical_warehouse_invalid')],
                 ]);
             }

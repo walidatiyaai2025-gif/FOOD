@@ -137,10 +137,9 @@ class _DriverCompletionDecisionSheetState
     super.dispose();
   }
 
-  static String _formatNumber(double value) =>
-      value == value.roundToDouble()
-          ? value.toInt().toString()
-          : value.toString();
+  static String _formatNumber(double value) => value == value.roundToDouble()
+      ? value.toInt().toString()
+      : value.toString();
 
   Future<void> _applyAdjustment() async {
     if (_adjusting || _submitting || !_canAdjust) return;

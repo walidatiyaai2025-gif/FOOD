@@ -713,9 +713,7 @@ class _UnifiedCustomerAuthScreenState extends State<UnifiedCustomerAuthScreen> {
           child: Text(
             _otpMode
                 ? (isArabic ? 'الدخول بكلمة المرور' : 'Login with password')
-                : (isArabic
-                    ? 'الدخول برمز SMS'
-                    : 'Login with SMS code'),
+                : (isArabic ? 'الدخول برمز SMS' : 'Login with SMS code'),
           ),
         ),
         if (_otpMode) ...[

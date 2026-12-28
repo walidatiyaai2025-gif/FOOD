@@ -198,7 +198,6 @@ final class LaravelUpdateRuntime implements UpdateRuntime
         throw new RuntimeException('Database backup is not supported for this database driver.');
     }
 
-
     /** @return array{root:string,free_bytes:int|null,required_bytes:int,ok:bool} */
     public function diskPreflight(int $requiredBytes = 0): array
     {

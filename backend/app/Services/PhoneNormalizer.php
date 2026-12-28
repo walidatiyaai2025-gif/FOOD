@@ -12,7 +12,7 @@ final class PhoneNormalizer
             return null;
         }
         // Arabic-Indic digits -> ASCII, then strip separators.
-        $raw = strtr($raw, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
+        $raw = strtr($raw, ['٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9']);
         $raw = preg_replace('/[\s\-().]+/', '', $raw) ?? '';
         if (! preg_match('/^\+?[0-9]+$/D', $raw)) {
             return null;
@@ -34,6 +34,7 @@ final class PhoneNormalizer
             if (strlen($local) === 8 && $default === '965') {
                 return $this->canonical('965'.$local);
             }
+
             return $this->canonical($default.$local);
         }
         // Bare numbers.
@@ -43,6 +44,7 @@ final class PhoneNormalizer
         if (preg_match('/^[569][0-9]{7}$/D', $raw)) { // KW mobile, no country code
             return '+965'.$raw;
         }
+
         // Already carries a country code (20..., 965..., other international).
         return $this->canonical($raw);
     }

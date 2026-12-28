@@ -748,13 +748,13 @@ final class ArkanTransferAdminController extends Controller
     {
         $page = max(1, (int) $request->query('page', 1));
 
-        return (new LengthAwarePaginator(
+        return new LengthAwarePaginator(
             $items->forPage($page, self::PER_PAGE)->values(),
             $items->count(),
             self::PER_PAGE,
             $page,
             ['path' => $request->url(), 'query' => $request->query()],
-        ));
+        );
     }
 
     /** @param list<string> $headers */

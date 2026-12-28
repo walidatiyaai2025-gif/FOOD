@@ -13,6 +13,7 @@ use App\Services\InvoiceService;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -88,7 +89,7 @@ class DriverDeliveryAdjustmentTest extends TestCase
 
         DB::table('arkan_order_outbox')->insert([
             'order_id' => $order->id,
-            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+            'idempotency_key' => (string) Str::uuid(),
             'status' => 'blocked', 'reason' => 'writer_not_approved',
             'created_at' => now(), 'updated_at' => now(),
         ]);
