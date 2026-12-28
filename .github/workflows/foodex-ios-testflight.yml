@@ -5,6 +5,9 @@ name: FOODEX Customer iOS TestFlight Upload
 # TestFlight internal testing only. It never submits for App Review.
 on:
   workflow_dispatch:
+  push:
+    branches: [foodex-ios-testflight]
+    paths: ['.github/workflows/foodex-ios-testflight.yml']
 
 permissions:
   contents: read
