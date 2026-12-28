@@ -155,6 +155,7 @@ class HttpCustomerActionApi
       headers: _headers,
       body: jsonEncode({
         'identifier': email.trim(),
+        'email': email.trim(),
         'password': password,
         'app': 'customer',
       }),

@@ -41,6 +41,7 @@ class HttpDriverAuthRepository
         },
         body: jsonEncode({
           'identifier': email,
+          'email': email,
           'password': password,
           'app': 'driver',
         }),
