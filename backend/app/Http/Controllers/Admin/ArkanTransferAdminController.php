@@ -564,7 +564,7 @@ final class ArkanTransferAdminController extends Controller
 
     // --------------------------------------------------------- duplicate phones
 
-    /** @return Collection<int, array{phone: string, records: list<array<string, mixed>>}> */
+    /** @return Collection<int, mixed> */
     private function duplicatePhoneGroups(string $search): Collection
     {
         $sources = [
@@ -625,7 +625,7 @@ final class ArkanTransferAdminController extends Controller
                     }
                 }
 
-                return ['phone' => $phone, 'records' => array_values($records)];
+                return ['phone' => $phone, 'records' => $records];
             })
             ->filter(function (array $group) use ($search): bool {
                 if ($search === '') {

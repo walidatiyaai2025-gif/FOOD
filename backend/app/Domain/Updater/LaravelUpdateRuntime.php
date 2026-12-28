@@ -252,7 +252,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
                     break;
                 }
             }
-            $keep ??= $rows[0]['reference'] ?? null;
+            $keep ??= $rows[0]['reference'];
             foreach ($rows as $row) {
                 if ($row['reference'] !== $keep && $row['created_at'] < $cutoff) {
                     $delete[] = $row['reference'];

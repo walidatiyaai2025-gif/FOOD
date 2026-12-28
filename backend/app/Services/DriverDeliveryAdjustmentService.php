@@ -109,7 +109,7 @@ final class DriverDeliveryAdjustmentService
 
             $seen = [];
             foreach ($lines as $index => $line) {
-                $itemId = (int) ($line['order_item_id'] ?? 0);
+                $itemId = (int) $line['order_item_id'];
                 $item = $items->get($itemId);
                 if (! $item instanceof OrderItem || isset($seen[$itemId])) {
                     throw ValidationException::withMessages([
