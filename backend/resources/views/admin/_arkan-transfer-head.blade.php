@@ -26,7 +26,7 @@
 .at-input{padding:7px 9px;border:1px solid var(--foodex-border);border-radius:8px;font-size:13px}
 .at-badge{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--foodex-border);font-size:11px;font-weight:700}
 .at-muted{color:var(--foodex-muted);font-size:12px}
-.at-warn{color:#9a3412;font-weight:700}
+.at-warn{color:var(--foodex-palette-c2410c);font-weight:700}
 .at-inline-form{display:grid;gap:6px;min-width:190px}
 </style>
 </head>

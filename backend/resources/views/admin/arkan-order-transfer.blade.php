@@ -1,10 +1,10 @@
 @include('admin._arkan-transfer-head', ['titleKey' => 'arkan_transfer.orders_title', 'subtitleKey' => 'arkan_transfer.orders_subtitle'])
-<section class="at-kpis">
+<section class="at-kpis foodex-admin-page" data-pagination-required="true">
 @foreach(['pending','ready','blocked','transferred','failed'] as $k)
 <div class="at-kpi"><small>{{ __('arkan_transfer.kpi_'.$k) }}</small><strong>{{ $kpis[$k] ?? 0 }}</strong></div>
 @endforeach
 </section>
-<section class="at-card">
+<section class="at-card foodex-admin-page" data-pagination-required="true">
 <form method="get" class="at-actions" style="margin-bottom:12px">
 <input class="at-input" type="search" name="q" value="{{ $search }}" placeholder="{{ __('arkan_transfer.search_placeholder') }}" aria-label="{{ __('arkan_transfer.search') }}">
 <select class="at-input" name="status" aria-label="{{ __('arkan_transfer.filter_status') }}">

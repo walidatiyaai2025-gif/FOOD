@@ -1,10 +1,10 @@
 @include('admin._arkan-transfer-head', ['titleKey' => 'arkan_transfer.driver_assignments_title', 'subtitleKey' => 'arkan_transfer.driver_assignments_subtitle'])
-<section class="at-kpis">
+<section class="at-kpis foodex-admin-page" data-pagination-required="true">
 <div class="at-kpi"><small>{{ __('arkan_transfer.kpi_drivers') }}</small><strong>{{ $kpis['drivers'] ?? 0 }}</strong></div>
 <div class="at-kpi"><small>{{ __('arkan_transfer.kpi_assigned_customers') }}</small><strong>{{ $kpis['assigned'] ?? 0 }}</strong></div>
 </section>
 @if($counts->isNotEmpty())
-<section class="at-card">
+<section class="at-card foodex-admin-page" data-pagination-required="true">
 <div class="at-table-wrap"><table class="at-table">
 <thead><tr><th>{{ __('arkan_transfer.col_driver') }}</th><th>{{ __('arkan_transfer.col_code') }}</th><th>{{ __('arkan_transfer.col_assigned_customers') }}</th></tr></thead>
 <tbody>

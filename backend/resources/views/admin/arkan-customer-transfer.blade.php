@@ -1,9 +1,9 @@
 @include('admin._arkan-transfer-head', ['titleKey' => 'arkan_transfer.customers_title', 'subtitleKey' => 'arkan_transfer.customers_subtitle'])
-<section class="at-kpis">
+<section class="at-kpis foodex-admin-page" data-pagination-required="true">
 <div class="at-kpi"><small>{{ __('arkan_transfer.kpi_unlinked') }}</small><strong>{{ $kpis['unlinked'] ?? 0 }}</strong></div>
 <div class="at-kpi"><small>{{ __('arkan_transfer.kpi_linked') }}</small><strong>{{ $kpis['linked'] ?? 0 }}</strong></div>
 </section>
-<section class="at-card">
+<section class="at-card foodex-admin-page" data-pagination-required="true">
 <form method="get" class="at-actions" style="margin-bottom:12px">
 <input class="at-input" type="search" name="q" value="{{ $search }}" placeholder="{{ __('arkan_transfer.search_placeholder') }}" aria-label="{{ __('arkan_transfer.search') }}">
 <select class="at-input" name="linkage" aria-label="{{ __('arkan_transfer.filter_linkage') }}">

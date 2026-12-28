@@ -1,9 +1,9 @@
 @include('admin._arkan-transfer-head', ['titleKey' => 'arkan_transfer.duplicate_phones_title', 'subtitleKey' => 'arkan_transfer.duplicate_phones_subtitle'])
-<section class="at-kpis">
+<section class="at-kpis foodex-admin-page" data-pagination-required="true">
 <div class="at-kpi"><small>{{ __('arkan_transfer.kpi_duplicate_groups') }}</small><strong>{{ $kpis['groups'] ?? 0 }}</strong></div>
 <div class="at-kpi"><small>{{ __('arkan_transfer.kpi_records') }}</small><strong>{{ $kpis['records'] ?? 0 }}</strong></div>
 </section>
-<section class="at-card">
+<section class="at-card foodex-admin-page" data-pagination-required="true">
 <form method="get" class="at-actions" style="margin-bottom:12px">
 <input class="at-input" type="search" name="q" value="{{ $search }}" placeholder="{{ __('arkan_transfer.search_placeholder') }}" aria-label="{{ __('arkan_transfer.search') }}">
 <button class="at-btn primary" type="submit">{{ __('arkan_transfer.apply') }}</button>
