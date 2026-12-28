@@ -8,7 +8,8 @@ use App\Support\Runtime\DependencyRuntime;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use JsonException;
-use RuntimeException;\nuse Symfony\\Component\\Process\\ExecutableFinder;
+use RuntimeException;
+use Symfony\Component\Process\ExecutableFinder;
 use ZipArchive;
 
 final class LaravelUpdateRuntime implements UpdateRuntime
