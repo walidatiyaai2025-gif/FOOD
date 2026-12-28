@@ -73,7 +73,11 @@ final class WholesalePrincipal
         $storeId = $this->storeId();
         $sourceKey = trim((string) config('arkan.canonical_warehouse_source_key', ''));
 
-        if (! app()->environment('production')) {
+        // Local warehouse fallback is a test fixture only. Every real
+        // environment (staging included) must resolve the configured Arkan
+        // warehouse below, otherwise B2B stock reads an empty local
+        // warehouse and catalog/checkout report zero stock.
+        if (app()->environment('testing')) {
             $testWarehouse = DB::table('warehouses')
                 ->where('store_id', $storeId)
                 ->where('code', self::WAREHOUSE_CODE)
