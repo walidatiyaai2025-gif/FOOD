@@ -399,6 +399,7 @@ backend/app/Http/Controllers/Admin/ArkanDiagnosticCenterController.php
 backend/app/Http/Controllers/Admin/ArkanDiscoveryController.php
 backend/app/Http/Controllers/Admin/ArkanIntegrationController.php
 backend/app/Http/Controllers/Admin/ArkanPreviewController.php
+backend/app/Http/Controllers/Admin/ArkanTransferAdminController.php
 backend/app/Http/Controllers/Admin/AssistantActionController.php
 backend/app/Http/Controllers/Admin/AssistantController.php
 backend/app/Http/Controllers/Admin/AssistantIntelligenceController.php
@@ -714,6 +715,7 @@ backend/app/Models/OrderVanExecutionEvent.php
 backend/app/Models/OrderVanExecutionState.php
 backend/app/Models/Payment.php
 backend/app/Models/Permission.php
+backend/app/Models/PhoneOtpCode.php
 backend/app/Models/PlatformCustomer.php
 backend/app/Models/Product.php
 backend/app/Models/ProductImage.php
@@ -832,6 +834,7 @@ backend/app/Services/Arkan/ArkanSyncLeaseBudget.php
 backend/app/Services/Arkan/ArkanSyncScheduleService.php
 backend/app/Services/Arkan/ArkanSystemDiagnosticService.php
 backend/app/Services/Arkan/ArkanUnicodeIntegrityService.php
+backend/app/Services/Arkan/CanonicalWarehouseConfigurationException.php
 backend/app/Services/AssistantExternalAiClient.php
 backend/app/Services/AssistantHybridBrain.php
 backend/app/Services/AssistantModelRegistry.php
@@ -878,6 +881,7 @@ backend/app/Services/DeliverySettlementService.php
 backend/app/Services/DemoDataManager.php
 backend/app/Services/DocumentBrandingService.php
 backend/app/Services/DriverCollectionReportService.php
+backend/app/Services/DriverDeliveryAdjustmentService.php
 backend/app/Services/DriverDeliveryEvidenceService.php
 backend/app/Services/DriverLocationEnforcementPolicy.php
 backend/app/Services/DriverOrderService.php
@@ -945,6 +949,7 @@ backend/app/Services/OrderOperationsRowContext.php
 backend/app/Services/OrderTerritoryRoutingService.php
 backend/app/Services/PdfDocumentFactory.php
 backend/app/Services/PerformanceProfilerService.php
+backend/app/Services/PhoneNormalizer.php
 backend/app/Services/PlatformCustomerService.php
 backend/app/Services/PlatformOwnerProvisioner.php
 backend/app/Services/PriorCreditDeliveryGuard.php
@@ -1520,6 +1525,9 @@ backend/database/migrations/2026_12_23_100000_add_arkan_convergence_v131_extensi
 backend/database/migrations/2026_12_23_120000_create_arkan_import_wizard_and_sync_tables.php
 backend/database/migrations/2026_12_24_100000_add_arkan_and_dashboard_performance_indexes.php
 backend/database/migrations/2026_12_25_100000_add_arkan_parity_and_ledger_indexes.php
+backend/database/migrations/2026_12_28_220000_create_phone_otp_codes.php
+backend/database/migrations/2026_12_28_230000_add_driver_delivery_adjustment_columns.php
+backend/database/migrations/2026_12_28_231000_add_transfer_ack_columns_to_arkan_order_outbox.php
 backend/database/seeders/BuiltInJobRoleSeeder.php
 backend/database/seeders/CoreReferenceSeeder.php
 backend/database/seeders/DashboardDemoSeeder.php
@@ -1544,6 +1552,7 @@ backend/lang/ar/admin_overview.php
 backend/lang/ar/app_versions.php
 backend/lang/ar/arkan_integration.php
 backend/lang/ar/arkan_operational.php
+backend/lang/ar/arkan_transfer.php
 backend/lang/ar/assistant_intelligence.php
 backend/lang/ar/assistant_overview.php
 backend/lang/ar/assistant_settings.php
@@ -1617,6 +1626,7 @@ backend/lang/en/admin_overview.php
 backend/lang/en/app_versions.php
 backend/lang/en/arkan_integration.php
 backend/lang/en/arkan_operational.php
+backend/lang/en/arkan_transfer.php
 backend/lang/en/assistant_intelligence.php
 backend/lang/en/assistant_overview.php
 backend/lang/en/assistant_settings.php
@@ -1810,6 +1820,8 @@ backend/public/preview/driver/manifest.json
 backend/public/preview/driver/version.json
 backend/resources/views/admin/_account-menu.blade.php
 backend/resources/views/admin/_admin-center-switcher.blade.php
+backend/resources/views/admin/_arkan-transfer-foot.blade.php
+backend/resources/views/admin/_arkan-transfer-head.blade.php
 backend/resources/views/admin/_assistant-chat.blade.php
 backend/resources/views/admin/_brand-components.blade.php
 backend/resources/views/admin/_brand.blade.php
@@ -1884,8 +1896,10 @@ backend/resources/views/admin/administration-hub.blade.php
 backend/resources/views/admin/app-preview.blade.php
 backend/resources/views/admin/app-versions.blade.php
 backend/resources/views/admin/arkan-customer-ledger.blade.php
+backend/resources/views/admin/arkan-customer-transfer.blade.php
 backend/resources/views/admin/arkan-diagnostics.blade.php
 backend/resources/views/admin/arkan-integration.blade.php
+backend/resources/views/admin/arkan-order-transfer.blade.php
 backend/resources/views/admin/arkan-preview.blade.php
 backend/resources/views/admin/arkan-reconciliation.blade.php
 backend/resources/views/admin/assistant-intelligence.blade.php
@@ -1905,7 +1919,9 @@ backend/resources/views/admin/customer-report-replica.blade.php
 backend/resources/views/admin/customer-service-workspace.blade.php
 backend/resources/views/admin/demo-data.blade.php
 backend/resources/views/admin/document-branding.blade.php
+backend/resources/views/admin/driver-assignments.blade.php
 backend/resources/views/admin/driver-live-tracking.blade.php
+backend/resources/views/admin/duplicate-phones.blade.php
 backend/resources/views/admin/enterprise-action-center.blade.php
 backend/resources/views/admin/enterprise-bi.blade.php
 backend/resources/views/admin/enterprise-modules.blade.php
