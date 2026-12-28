@@ -69,6 +69,11 @@ jobs:
     needs: fast
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Keep all SQLite test runs on the same deterministic non-production profile.
+    # Production remains fail-closed for missing Arkan warehouse mapping.
+    env:
+      APP_ENV: testing
+      ARKAN_CANONICAL_WAREHOUSE_SOURCE_KEY: ''
     defaults:
       run:
         working-directory: backend
