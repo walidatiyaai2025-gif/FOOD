@@ -221,7 +221,10 @@ class CheckoutController extends Controller
             foreach ($requiredByProduct as $productId => $requiredQuantity) {
                 $arkanStock = app(ArkanStockAuthority::class);
                 $arkanManaged = $channel === 'b2b' && $arkanStock->isManaged($productId);
-                $sourceWarehouseId = $arkanManaged
+                // B2B orders always reserve from the canonical wholesale
+                // warehouse (the configured Arkan warehouse outside testing),
+                // never from whichever local warehouse happens to hold stock.
+                $sourceWarehouseId = $channel === 'b2b'
                     ? app(WholesalePrincipal::class)->warehouseId() : null;
                 $inventoryQuery = DB::table('inventories')
                     ->select('inventories.id', 'inventories.quantity', 'inventories.reserved_quantity')
@@ -256,7 +259,7 @@ class CheckoutController extends Controller
                     'A cart item does not have enough stock.',
                 );
 
-                if ($sourceWarehouseId !== null) {
+                if ($arkanManaged && $sourceWarehouseId !== null) {
                     $authoritativeAvailable = $arkanStock->availableForWarehouse(
                         $productId, $sourceWarehouseId, $available,
                         (float) $inventoryRows->sum(
@@ -292,6 +295,8 @@ class CheckoutController extends Controller
 
             $order = Order::query()->create([
                 'store_id' => $storeId,
+                'warehouse_id' => $channel === 'b2b'
+                    ? app(WholesalePrincipal::class)->warehouseId() : null,
                 'customer_id' => $legacyCustomerId,
                 $customerColumn => $customer->getKey(),
                 'address_id' => $address->getKey(),
