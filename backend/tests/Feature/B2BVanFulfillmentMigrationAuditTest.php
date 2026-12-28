@@ -25,7 +25,7 @@ class B2BVanFulfillmentMigrationAuditTest extends TestCase
     public function test_channel_actor_contract_is_explicit(): void
     {
         $policy = app(FulfillmentActorPolicy::class);
-        $this->assertSame(FulfillmentActorPolicy::VAN, $policy->actorForChannel('b2b'));
+        $this->assertSame(FulfillmentActorPolicy::DRIVER, $policy->actorForChannel('b2b'));\n        $this->assertSame(FulfillmentActorPolicy::VAN, $policy->fallbackActorForChannel('b2b'));
         $this->assertSame(FulfillmentActorPolicy::DRIVER, $policy->actorForChannel('b2c'));
     }
 
