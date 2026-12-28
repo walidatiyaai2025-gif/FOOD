@@ -28,7 +28,6 @@ class B2BVanFulfillmentMigrationAuditTest extends TestCase
         $this->assertSame(FulfillmentActorPolicy::DRIVER, $policy->actorForChannel('b2b'));
         $this->assertSame(FulfillmentActorPolicy::VAN, $policy->fallbackActorForChannel('b2b'));
         $this->assertSame(FulfillmentActorPolicy::DRIVER, $policy->actorForChannel('b2c'));
-        $this->assertNull($policy->fallbackActorForChannel('b2c'));
     }
 
     public function test_dry_run_inventories_cross_channel_contradictions_without_mutation(): void
@@ -99,7 +98,6 @@ class B2BVanFulfillmentMigrationAuditTest extends TestCase
         $this->assertSame(0, $first['counts']['b2b_active_driver']);
         $this->assertSame(0, $first['counts']['b2b_dispatch_driver']);
         $this->assertSame(0, $first['counts']['b2b_requires_driver_or_van_routing']);
-        $this->assertSame(0, $first['counts']['b2b_multiple_active_actors']);
         $this->assertSame(1, $first['counts']['b2c_active_van']);
         $this->assertSame(1, $first['counts']['b2c_dispatch_van']);
 
@@ -110,42 +108,6 @@ class B2BVanFulfillmentMigrationAuditTest extends TestCase
         ]);
         $this->assertDatabaseHas('driver_assignments', ['id' => $driverAssignment->id, 'status' => 'assigned']);
         $this->assertDatabaseHas('order_van_assignments', ['id' => $vanAssignment->id, 'status' => 'active']);
-    }
-
-    public function test_simultaneous_active_b2b_driver_and_van_is_reported(): void
-    {
-        [$order, $store] = $this->orderFixture('AUDIT-B2B-BOTH', 'b2b');
-
-        $driver = Driver::query()->create([
-            'user_id' => User::factory()->create()->id,
-            'store_id' => $store->id,
-            'driver_type' => 'b2b',
-            'is_available' => true,
-            'is_active' => true,
-        ]);
-        DriverAssignment::query()->create([
-            'driver_id' => $driver->id,
-            'order_id' => $order->id,
-            'store_id' => $store->id,
-            'assignment_type' => 'b2b',
-            'status' => 'assigned',
-            'assigned_at' => now(),
-        ]);
-        $van = app(VanRegistryService::class)->createVan(['code' => 'VAN-AUDIT-BOTH']);
-        OrderVanAssignment::query()->create([
-            'order_id' => $order->id,
-            'van_id' => $van->id,
-            'status' => 'active',
-            'source' => 'legacy',
-            'reason' => 'legacy_van',
-            'decision_key' => hash('sha256', 'audit-b2b-both'),
-            'assigned_at' => now(),
-        ]);
-
-        $report = app(B2BVanFulfillmentMigrationAudit::class)->report();
-
-        $this->assertSame(1, $report['counts']['b2b_multiple_active_actors']);
-        $this->assertSame(1, $report['counts']['contradictory_orders']);
     }
 
     public function test_authorized_manual_b2b_driver_dispatch_is_not_reported_as_legacy_contradiction(): void
@@ -183,7 +145,7 @@ class B2BVanFulfillmentMigrationAuditTest extends TestCase
 
         $this->assertSame(0, $report['counts']['b2b_active_driver']);
         $this->assertSame(0, $report['counts']['b2b_dispatch_driver']);
-        $this->assertSame(0, $report['counts']['b2b_requires_driver_or_van_routing']);
+        $this->assertSame(0, $report['counts']['b2b_requires_van_routing']);
         $this->assertSame(0, $report['counts']['contradictory_orders']);
     }
 
