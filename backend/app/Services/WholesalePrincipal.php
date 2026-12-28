@@ -80,6 +80,12 @@ final class WholesalePrincipal
                 ->where('is_active', true)
                 ->value('id');
 
+            $testWarehouse ??= DB::table('warehouses')
+                ->where('store_id', $storeId)
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->value('id');
+
             if ($testWarehouse !== null) {
                 return (int) $testWarehouse;
             }
