@@ -15,7 +15,6 @@ use Illuminate\Support\Carbon;
  * @property Carbon $expires_at
  * @property Carbon|null $consumed_at
  */
-
 class PhoneOtpCode extends Model
 {
     protected $guarded = [];
