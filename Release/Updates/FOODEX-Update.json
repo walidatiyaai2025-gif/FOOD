@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.152",
-  "minimum_current_version": "1.0.151",
-  "source_base": "9673b4deb40ef91a290cafcf43eccb4bedc2072a",
-  "source_commit": "b04f4fb248cda82b2ed8bf8b33a4cbcee264368e",
-  "sha256": "2af2118db7d279f2356d31729225ca42065180106b93984d5e68444da5a29f0c",
+  "target_version": "1.0.154",
+  "minimum_current_version": "1.0.153",
+  "source_base": "d070757fad8921ebd9398d7a9a9d992402427900",
+  "source_commit": "40604d6925d6ef766e40b9426992ab4e595b2663",
+  "sha256": "898c4758f62b9e75bc703215b5ec8071566a103fc9c5b08f624589afc412d2fe",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -254,13 +254,13 @@
   "requires_full_redeploy": false,
   "dependency_runtime": null,
   "reason": null,
-  "release_notes": "Compare Arkan and native FOODEX accounting balances separately by approved currency (EGP and USD), so foreign-currency documents are not treated as zero or mixed into EGP. Preserve pending-payment exclusion and expose per-currency evidence in the reconciliation report without creating balancing entries. Keep unsupported currencies out of certified parity and retain evidence-based discrepancy reporting. Dashboard-only cumulative release over v1.0.141; mobile app versions are carried forward unchanged.",
+  "release_notes": "B2B local warehouse fallback is testing-only; staging/production resolve the configured Arkan warehouse and fail closed otherwise, fixing zero B2B stock on staging. API B2B checkout reserves from and records the canonical Arkan warehouse on the order. Regression tests: staging catalog/checkout with real Arkan-warehouse stock, no-config fail-closed, wrong-store mapping rejected.",
   "dashboard_fields": {
-    "target_version": "1.0.152",
-    "minimum_current_version": "1.0.151",
-    "source_commit": "b04f4fb248cda82b2ed8bf8b33a4cbcee264368e",
-    "sha256": "2af2118db7d279f2356d31729225ca42065180106b93984d5e68444da5a29f0c",
+    "target_version": "1.0.154",
+    "minimum_current_version": "1.0.153",
+    "source_commit": "40604d6925d6ef766e40b9426992ab4e595b2663",
+    "sha256": "898c4758f62b9e75bc703215b5ec8071566a103fc9c5b08f624589afc412d2fe",
     "contains_migrations": true,
-    "release_notes": "Compare Arkan and native FOODEX accounting balances separately by approved currency (EGP and USD), so foreign-currency documents are not treated as zero or mixed into EGP. Preserve pending-payment exclusion and expose per-currency evidence in the reconciliation report without creating balancing entries. Keep unsupported currencies out of certified parity and retain evidence-based discrepancy reporting. Dashboard-only cumulative release over v1.0.141; mobile app versions are carried forward unchanged."
+    "release_notes": "B2B local warehouse fallback is testing-only; staging/production resolve the configured Arkan warehouse and fail closed otherwise, fixing zero B2B stock on staging. API B2B checkout reserves from and records the canonical Arkan warehouse on the order. Regression tests: staging catalog/checkout with real Arkan-warehouse stock, no-config fail-closed, wrong-store mapping rejected."
   }
 }
