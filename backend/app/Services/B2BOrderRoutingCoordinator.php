@@ -29,13 +29,6 @@ final class B2BOrderRoutingCoordinator
             $source = 'unknown';
         }
 
-        // Arkan representative assignment is the primary B2B routing source.
-        // Van routing remains the fallback when no eligible representative driver exists.
-        $driverState = $this->routeToResponsibleDriver($order, $source);
-        if ($driverState instanceof OrderDispatchState) {
-            return $driverState;
-        }
-
         $current = OrderDispatchState::query()
             ->where('order_id', $order->getKey())
             ->first();
@@ -47,6 +40,13 @@ final class B2BOrderRoutingCoordinator
             && $current->current_assignee_id !== null
         ) {
             return $current;
+        }
+
+        // Arkan representative assignment is the primary B2B routing source.
+        // Van routing remains the fallback when no eligible representative driver exists.
+        $driverState = $this->routeToResponsibleDriver($order, $source);
+        if ($driverState instanceof OrderDispatchState) {
+            return $driverState;
         }
 
         try {
