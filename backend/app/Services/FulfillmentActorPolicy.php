@@ -36,6 +36,7 @@ final class FulfillmentActorPolicy
         };
     }
 
+    /** @return list<string> */
     public function allowedActorsForChannel(string $channel): array
     {
         $primary = $this->actorForChannel($channel);

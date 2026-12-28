@@ -2,9 +2,10 @@
 
 namespace App\Services;
 
-use App\Models\Order;
 use App\Models\DriverAssignment;
+use App\Models\Order;
 use App\Models\OrderDispatchState;
+use App\Models\OrderVanAssignment;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -12,6 +13,8 @@ use Throwable;
 
 final class B2BOrderRoutingCoordinator
 {
+    private const TERMINAL_DRIVER_STATUSES = ['unassigned', 'reassigned', 'cancelled', 'canceled', 'completed', 'delivered', 'failed'];
+
     public function __construct(
         private readonly OrderTerritoryRoutingService $routing,
     ) {}
@@ -109,11 +112,23 @@ final class B2BOrderRoutingCoordinator
             return null;
         }
 
-        return DB::transaction(function () use ($order, $source, $driver): OrderDispatchState {
+        return DB::transaction(function () use ($order, $source, $driver): ?OrderDispatchState {
+            // Serialize concurrent routing of the same order so only one actor is assigned.
+            Order::query()->whereKey($order->getKey())->lockForUpdate()->first();
+
+            // Never create a Driver assignment while a Van already holds the order.
+            $vanActive = OrderVanAssignment::query()
+                ->where('order_id', $order->getKey())
+                ->where('status', 'active')
+                ->exists();
+            if ($vanActive) {
+                return null;
+            }
+
             $active = DriverAssignment::query()
                 ->where('order_id', $order->getKey())
                 ->where('assignment_type', 'b2b')
-                ->whereNotIn('status', ['unassigned', 'reassigned', 'cancelled', 'canceled', 'completed', 'delivered', 'failed'])
+                ->whereNotIn('status', self::TERMINAL_DRIVER_STATUSES)
                 ->first();
 
             if ($active !== null) {
