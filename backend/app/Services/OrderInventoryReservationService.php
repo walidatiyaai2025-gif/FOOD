@@ -140,6 +140,34 @@ final class OrderInventoryReservationService
 
     public function consume(Order $order, User $user): void
     {
+        // Wholesale stock remains reserved until Arkan confirms the posting and
+        // the next stock sync reflects it.  Delivery is therefore an operational
+        // event, not permission to decrement the local mirror.
+        if (strtolower((string) $order->channel) === 'b2b') {
+            if (StockMovement::query()
+                ->where('reference_type', 'order')
+                ->where('reference_id', $order->getKey())
+                ->where('type', 'sale_pending_arkan')
+                ->exists()) {
+                return;
+            }
+
+            foreach ($this->activeReservations($order) as $inventoryId => $quantity) {
+                StockMovement::query()->create([
+                    'inventory_id' => $inventoryId,
+                    'store_id' => (int) $order->store_id,
+                    'user_id' => $user->getKey(),
+                    'type' => 'sale_pending_arkan',
+                    'quantity' => -$quantity,
+                    'reference_type' => 'order',
+                    'reference_id' => $order->getKey(),
+                    'reason' => 'order_delivered_pending_arkan_posting',
+                ]);
+            }
+
+            return;
+        }
+
         foreach ($this->activeReservations($order) as $inventoryId => $quantity) {
             $inventory = DB::table('inventories')
                 ->join('warehouses', 'warehouses.id', '=', 'inventories.warehouse_id')
@@ -176,6 +204,44 @@ final class OrderInventoryReservationService
                 'reference_type' => 'order',
                 'reference_id' => $order->getKey(),
                 'reason' => 'order_delivered',
+            ]);
+        }
+    }
+
+    /** Finalize a delivered B2B reservation after Arkan posting is confirmed. */
+    public function finalizeArkanPosted(Order $order, User $user): void
+    {
+        abort_unless(strtolower((string) $order->channel) === 'b2b', 409);
+
+        $pending = StockMovement::query()
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->getKey())
+            ->where('type', 'sale_pending_arkan')
+            ->get(['inventory_id', 'quantity']);
+
+        foreach ($pending as $movement) {
+            $quantity = abs((float) $movement->quantity);
+            $inventory = DB::table('inventories')
+                ->join('warehouses', 'warehouses.id', '=', 'inventories.warehouse_id')
+                ->where('inventories.id', (int) $movement->inventory_id)
+                ->where('warehouses.store_id', (int) $order->store_id)
+                ->lockForUpdate()->first(['inventories.*']);
+            if ($inventory === null || $quantity > (float) $inventory->quantity || $quantity > (float) $inventory->reserved_quantity) {
+                throw new HttpException(409, 'Arkan-posted inventory is inconsistent with the order.');
+            }
+
+            DB::table('inventories')->where('id', $inventory->id)->update([
+                'quantity' => (float) $inventory->quantity - $quantity,
+                'reserved_quantity' => (float) $inventory->reserved_quantity - $quantity,
+                'updated_at' => now(),
+            ]);
+            StockMovement::query()->create([
+                'inventory_id' => (int) $movement->inventory_id,
+                'store_id' => (int) $order->store_id,
+                'user_id' => $user->getKey(),
+                'type' => 'sale', 'quantity' => -$quantity,
+                'reference_type' => 'order', 'reference_id' => $order->getKey(),
+                'reason' => 'arkan_posted',
             ]);
         }
     }
