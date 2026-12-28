@@ -578,6 +578,10 @@ final class LaravelUpdateRuntime implements UpdateRuntime
         return $root !== false ? $root : dirname(base_path());
     }
 
+    /**
+     * Prefer an explicitly configured dump tool; otherwise discover the binary
+     * that actually exists on the host (cPanel MariaDB ships mariadb-dump).
+     */
     private function mysqlDumpBinary(): string
     {
         $configured = trim((string) config('foodex.mysql_dump_binary', ''));
@@ -585,7 +589,8 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             return $configured;
         }
 
-        $finder = new ExecutableFinder();
+        $finder = new ExecutableFinder;
+
         return $finder->find('mariadb-dump')
             ?? $finder->find('mysqldump')
             ?? 'mysqldump';
