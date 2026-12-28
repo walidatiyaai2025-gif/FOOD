@@ -48,7 +48,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
                     throw new RuntimeException('SQLite database cannot be backed up safely.');
                 }
             } elseif ($driver === 'mysql') {
-                $this->runProcess([(string) config('foodex.mysql_dump_binary', 'mysqldump'), '--version']);
+                $this->runProcess([$this->mysqlDumpBinary(), '--version']);
                 $this->runProcess([(string) config('foodex.mysql_client_binary', 'mysql'), '--version']);
             } elseif ($driver === 'pgsql') {
                 $this->runProcess([(string) config('foodex.pg_dump_binary', 'pg_dump'), '--version']);
@@ -144,7 +144,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             $connection = $this->databaseConnectionConfig();
             $snapshot = $backupDirectory.'/database.sql';
             $this->runProcess([
-                (string) config('foodex.mysql_dump_binary', 'mysqldump'),
+                $this->mysqlDumpBinary(),
                 '--single-transaction',
                 '--quick',
                 '--skip-lock-tables',
@@ -575,6 +575,19 @@ final class LaravelUpdateRuntime implements UpdateRuntime
         $root = realpath(dirname(base_path()));
 
         return $root !== false ? $root : dirname(base_path());
+    }
+
+    private function mysqlDumpBinary(): string
+    {
+        $configured = trim((string) config('foodex.mysql_dump_binary', ''));
+        if ($configured !== '' && $configured !== 'mysqldump') {
+            return $configured;
+        }
+
+        $finder = new ExecutableFinder();
+        return $finder->find('mariadb-dump')
+            ?? $finder->find('mysqldump')
+            ?? 'mysqldump';
     }
 
     private function backupRoot(): string
