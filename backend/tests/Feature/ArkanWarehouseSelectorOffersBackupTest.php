@@ -82,13 +82,18 @@ final class ArkanWarehouseSelectorOffersBackupTest extends TestCase
     {
         $settings = app(ArkanIntegrationSettings::class);
         $this->assertTrue($settings->snapshot()['integrated_b2b_offers_disabled']);
+        $this->saveSettings(['enabled' => true]);
         $this->assertTrue($settings->integratedB2bOffersDisabled());
 
         $storeId = app(WholesalePrincipal::class)->storeId();
         $customerId = (int) DB::table('b2b_customers')->insertGetId([
             'name' => 'Buyer', 'created_at' => now(), 'updated_at' => now(),
         ]);
+        $legacyId = (int) DB::table('customers')->insertGetId([
+            'name' => 'Buyer', 'type' => 'b2b', 'created_at' => now(), 'updated_at' => now(),
+        ]);
         DB::table('b2b_accounts')->insert([
+            'customer_id' => $legacyId,
             'b2b_customer_id' => $customerId, 'company_name' => 'Buyer Co',
             'status' => 'active', 'created_at' => now(), 'updated_at' => now(),
         ]);
@@ -106,7 +111,7 @@ final class ArkanWarehouseSelectorOffersBackupTest extends TestCase
             $this->assertStringContainsString('disabled for integrated B2B', $e->errors()['coupon_code'][0]);
         }
 
-        $this->saveSettings(['integrated_b2b_offers_disabled' => false]);
+        $this->saveSettings(['enabled' => true, 'integrated_b2b_offers_disabled' => false]);
         $this->assertFalse($settings->integratedB2bOffersDisabled());
     }
 

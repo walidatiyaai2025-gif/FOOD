@@ -107,7 +107,10 @@ final class ArkanIntegrationSettings
     public function integratedB2bOffersDisabled(): bool
     {
         try {
-            return (bool) ($this->load()['integrated_b2b_offers_disabled'] ?? true);
+            $state = $this->load();
+
+            return (bool) ($state['enabled'] ?? false)
+                && (bool) ($state['integrated_b2b_offers_disabled'] ?? true);
         } catch (\Throwable) {
             return true;
         }

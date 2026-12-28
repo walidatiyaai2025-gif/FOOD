@@ -153,7 +153,7 @@ final class WholesalePrincipal
             ->first(['id']);
 
         if ($warehouse === null) {
-            throw new CanonicalWarehouseConfigurationException('Configured Arkan warehouse is not active in the wholesale store; select a mapped active warehouse in Arkan integration settings.');
+            throw new CanonicalWarehouseConfigurationException('Configured Arkan warehouse is not active in the wholesale store. Select a mapped active warehouse in Arkan integration settings.');
         }
 
         return (int) $warehouse->id;
