@@ -93,10 +93,10 @@ class B2BVanFulfillmentMigrationAuditTest extends TestCase
 
         $this->assertSame($first, $second);
         $this->assertFalse($first['destructive_changes']);
-        $this->assertSame(2, $first['counts']['contradictory_orders']);
-        $this->assertSame(1, $first['counts']['b2b_active_driver']);
-        $this->assertSame(1, $first['counts']['b2b_dispatch_driver']);
-        $this->assertSame(1, $first['counts']['b2b_requires_van_routing']);
+        $this->assertSame(1, $first['counts']['contradictory_orders']);
+        $this->assertSame(0, $first['counts']['b2b_active_driver']);
+        $this->assertSame(0, $first['counts']['b2b_dispatch_driver']);
+        $this->assertSame(0, $first['counts']['b2b_requires_driver_or_van_routing']);
         $this->assertSame(1, $first['counts']['b2c_active_van']);
         $this->assertSame(1, $first['counts']['b2c_dispatch_van']);
 
