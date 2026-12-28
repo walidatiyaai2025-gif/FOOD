@@ -124,8 +124,8 @@ final class B2BOrderRoutingCoordinator
                         'routing_source' => 'arkan_representative',
                         'routing_reason' => 'responsible_driver_first',
                         'current_assignee_type' => 'driver',
-                        'current_assignee_id' => (int) $driver->driver_id,
-                        'decision_key' => hash('sha256', 'arkan-representative|'.$order->getKey().'|'.$driver->driver_id),
+                        'current_assignee_id' => (int) $active->driver_id,
+                        'decision_key' => hash('sha256', 'existing-driver|'.$order->getKey().'|'.$active->driver_id),
                         'decided_at' => now(),
                     ],
                 );
