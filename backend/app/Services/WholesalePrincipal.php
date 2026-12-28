@@ -89,6 +89,31 @@ final class WholesalePrincipal
             if ($testWarehouse !== null) {
                 return (int) $testWarehouse;
             }
+
+            return DB::transaction(function () use ($storeId): int {
+                $canonical = DB::table('warehouses')
+                    ->where('code', self::WAREHOUSE_CODE)
+                    ->first(['id']);
+
+                if ($canonical !== null) {
+                    DB::table('warehouses')->where('id', $canonical->id)->update([
+                        'store_id' => $storeId,
+                        'is_active' => true,
+                        'updated_at' => now(),
+                    ]);
+
+                    return (int) $canonical->id;
+                }
+
+                return (int) DB::table('warehouses')->insertGetId([
+                    'store_id' => $storeId,
+                    'code' => self::WAREHOUSE_CODE,
+                    'name' => 'FOODEX Wholesale Main Warehouse',
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }, 3);
         }
 
         if ($sourceKey === '') {
