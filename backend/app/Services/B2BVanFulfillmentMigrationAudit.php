@@ -43,7 +43,9 @@ final class B2BVanFulfillmentMigrationAudit
             'b2b_active_driver' => 0,
             'b2b_dispatch_driver' => 0,
             'b2b_multiple_active_vans' => 0,
-            'b2b_requires_driver_or_van_routing' => 0,\n            'b2b_multiple_active_actors' => 0,\n            'b2b_van_used_while_driver_active' => 0,
+            'b2b_requires_driver_or_van_routing' => 0,
+            'b2b_multiple_active_actors' => 0,
+            'b2b_van_used_while_driver_active' => 0,
             'b2c_active_van' => 0,
             'b2c_dispatch_van' => 0,
         ];
@@ -82,7 +84,6 @@ final class B2BVanFulfillmentMigrationAudit
                     $dispatchStatus = data_get($dispatch, 'status');
                     $dispatchAssigneeType = data_get($dispatch, 'current_assignee_type');
                     $dispatchAssigneeId = data_get($dispatch, 'current_assignee_id');
-                    $dispatchRoutingReason = data_get($dispatch, 'routing_reason');
 
                     $issues = [];
                     if ($channel === 'b2b') {
