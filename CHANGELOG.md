@@ -1,3 +1,9 @@
+## 1.0.153 - Arkan Operational Convergence (#4510)
+
+- Enforce responsible-driver-first B2B routing with exclusive Van fallback.
+- Require explicit Arkan warehouse identity and retain wholesale stock reservations until posting confirmation.
+- Align mobile UI release identity and preserve currency provenance in operational payments.
+
 ## 1.0.152 - Currency-Aware Arkan Reconciliation (#4502, #4504)
 
 - Compare Arkan and native FOODEX accounting balances separately by approved currency (EGP and USD), so foreign-currency documents are not treated as zero or mixed into EGP.
