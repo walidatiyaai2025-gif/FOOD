@@ -127,6 +127,16 @@ class B2bPricingController extends Controller
             'Approved B2B pricing account is required.',
         );
 
+        if ($this->appCatalog->canonicalWarehouseUnavailable($storeId)) {
+            return response()->json([
+                'data' => [],
+                'currency' => 'EGP',
+                'pricing_tiers_enabled' => $tiersEnabled,
+                'availability_state' => 'CANONICAL_WAREHOUSE_NOT_CONFIGURED',
+                'message' => 'B2B catalog is temporarily unavailable: the canonical Arkan warehouse is not configured. An administrator must select a mapped warehouse in Arkan integration settings.',
+            ]);
+        }
+
         $query = DB::table('products')
             ->join('catalogs', 'catalogs.id', '=', 'products.catalog_id')
             ->join('store_products', function ($join): void {
@@ -296,6 +306,16 @@ class B2bPricingController extends Controller
             403,
             'Approved B2B pricing account is required.',
         );
+
+        if ($this->appCatalog->canonicalWarehouseUnavailable($storeId)) {
+            return response()->json([
+                'data' => [],
+                'currency' => 'EGP',
+                'pricing_tiers_enabled' => $tiersEnabled,
+                'availability_state' => 'CANONICAL_WAREHOUSE_NOT_CONFIGURED',
+                'message' => 'B2B catalog is temporarily unavailable: the canonical Arkan warehouse is not configured. An administrator must select a mapped warehouse in Arkan integration settings.',
+            ]);
+        }
 
         $query = DB::table('products')
             ->join('catalogs', 'catalogs.id', '=', 'products.catalog_id')

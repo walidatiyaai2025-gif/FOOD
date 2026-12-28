@@ -15,7 +15,7 @@ use Throwable;
  */
 final class ArkanArabicRepairService
 {
-    /** @var array<string, array{source_table:string,target_table:string,column:string,source_fields:list<string>}> */
+    /** @var array<string, array{source_table:string,target_table:string,column:string,source_fields:list<string>,columns?:array<string,list<string>>}> */
     public const TARGETS = [
         'customers' => [
             'source_table' => 'wh_Customers',
@@ -47,6 +47,36 @@ final class ArkanArabicRepairService
             'column' => 'name',
             'source_fields' => ['Name_Ar', 'Name_En', 'Name'],
         ],
+        'platform_customers' => [
+            'source_table' => 'wh_Customers',
+            'target_table' => 'platform_customers',
+            'column' => 'name',
+            'source_fields' => ['Name_Ar', 'Name_En', 'Name'],
+            'columns' => ['name' => ['Name_Ar', 'Name_En', 'Name'], 'company_name' => ['Company_Ar', 'CompanyName_Ar', 'CompanyName', 'Company_Name', 'Name_Ar', 'Name'], 'address' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1'], 'address_line1' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1'], 'billing_address' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1']],
+        ],
+        'b2b_customers' => [
+            'source_table' => 'wh_Customers',
+            'target_table' => 'b2b_customers',
+            'column' => 'name',
+            'source_fields' => ['Name_Ar', 'Name_En', 'Name'],
+            'columns' => ['name' => ['Name_Ar', 'Name_En', 'Name'], 'company_name' => ['Company_Ar', 'CompanyName_Ar', 'CompanyName', 'Company_Name', 'Name_Ar', 'Name'], 'address' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1'], 'address_line1' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1'], 'billing_address' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1']],
+        ],
+        'b2b_accounts' => [
+            'source_table' => 'wh_Customers',
+            'target_table' => 'b2b_accounts',
+            'column' => 'company_name',
+            'source_fields' => ['Company_Ar', 'CompanyName_Ar', 'CompanyName', 'Company_Name', 'Name_Ar', 'Name'],
+            'columns' => ['company_name' => ['Company_Ar', 'CompanyName_Ar', 'CompanyName', 'Company_Name', 'Name_Ar', 'Name'], 'name' => ['Name_Ar', 'Name_En', 'Name'], 'address' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1'], 'billing_address' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1']],
+        ],
+        'users' => [
+            // Driver/representative names; resolved via linked customer/rep
+            // records when present, otherwise quarantined as unresolved.
+            'source_table' => 'wh_SalesReps',
+            'target_table' => 'users',
+            'column' => 'name',
+            'source_fields' => ['Name_Ar', 'Name_En', 'Name'],
+            'columns' => ['name' => ['Name_Ar', 'Name_En', 'Name'], 'company_name' => ['Company_Ar', 'CompanyName_Ar', 'CompanyName', 'Company_Name', 'Name_Ar', 'Name'], 'address' => ['Address_Ar', 'Address', 'Addr_Ar', 'Addr', 'Address1']],
+        ],
     ];
 
     public function __construct(
@@ -54,6 +84,29 @@ final class ArkanArabicRepairService
         private readonly ?ArkanDirectSqlSource $directSource = null,
         private readonly ?ArkanIntegrationSettings $settings = null,
     ) {}
+
+    /**
+     * Existing columns only (Schema-guarded), primary column first.
+     *
+     * @param  array<string,mixed>  $meta
+     * @return array<string, list<string>> column => source fields
+     */
+    private function targetFields(array $meta): array
+    {
+        $table = (string) $meta['target_table'];
+        if (! Schema::hasTable($table)) {
+            return [];
+        }
+        $columns = is_array($meta['columns'] ?? null) && $meta['columns'] !== []
+            ? $meta['columns']
+            : [(string) $meta['column'] => $meta['source_fields']];
+
+        return array_filter(
+            $columns,
+            static fn (string $column): bool => Schema::hasColumn($table, $column),
+            ARRAY_FILTER_USE_KEY,
+        );
+    }
 
     /**
      * Scan linked destination records for confirmed lossy '?' / U+FFFD corruption (sanitized, no PII).
@@ -67,9 +120,9 @@ final class ArkanArabicRepairService
 
         foreach (self::TARGETS as $domain => $meta) {
             $table = $meta['target_table'];
-            $col = $meta['column'];
-            if (! Schema::hasTable($table)) {
-                $domains[$domain] = ['checked' => 0, 'corrupted' => 0, 'sample_ids' => []];
+            $fields = $this->targetFields($meta);
+            if ($fields === []) {
+                $domains[$domain] = ['table' => $table, 'checked' => 0, 'corrupted' => 0, 'sample_ids' => [], 'fields' => []];
 
                 continue;
             }
@@ -77,18 +130,28 @@ final class ArkanArabicRepairService
             $checked = 0;
             $corrupted = 0;
             $sampleIds = [];
+            $fieldStats = [];
+            foreach (array_keys($fields) as $col) {
+                $fieldStats[$col] = ['checked' => 0, 'corrupted' => 0, 'sample_ids' => []];
+            }
 
             DB::table($table)
-                ->select(['id', $col])
+                ->select(['id', ...array_keys($fields)])
                 ->orderBy('id')
-                ->chunk(500, function ($rows) use ($col, &$checked, &$corrupted, &$sampleIds): void {
+                ->chunk(500, function ($rows) use ($fields, &$checked, &$corrupted, &$sampleIds, &$fieldStats): void {
                     foreach ($rows as $row) {
                         $checked++;
-                        $check = $this->unicode->validateText($row->{$col} ?? null);
-                        if (! $check['valid']) {
-                            $corrupted++;
-                            if (count($sampleIds) < 10) {
-                                $sampleIds[] = (int) $row->id;
+                        foreach (array_keys($fields) as $col) {
+                            $fieldStats[$col]['checked']++;
+                            if (! $this->unicode->validateText($row->{$col} ?? null)['valid']) {
+                                $corrupted++;
+                                $fieldStats[$col]['corrupted']++;
+                                if (count($fieldStats[$col]['sample_ids']) < 10) {
+                                    $fieldStats[$col]['sample_ids'][] = (int) $row->id;
+                                }
+                                if (count($sampleIds) < 10 && ! in_array((int) $row->id, $sampleIds, true)) {
+                                    $sampleIds[] = (int) $row->id;
+                                }
                             }
                         }
                     }
@@ -96,9 +159,11 @@ final class ArkanArabicRepairService
 
             $totalCorrupted += $corrupted;
             $domains[$domain] = [
+                'table' => $table,
                 'checked' => $checked,
                 'corrupted' => $corrupted,
                 'sample_ids' => $sampleIds,
+                'fields' => $fieldStats,
             ];
         }
 
@@ -234,26 +299,28 @@ final class ArkanArabicRepairService
         $items = [];
         foreach (self::TARGETS as $domain => $meta) {
             $table = $meta['target_table'];
-            $col = $meta['column'];
-            if (! Schema::hasTable($table)) {
+            $fields = $this->targetFields($meta);
+            if ($fields === []) {
                 continue;
             }
 
             DB::table($table)
-                ->select(['id', $col])
+                ->select(['id', ...array_keys($fields)])
                 ->orderBy('id')
-                ->chunk(500, function ($rows) use ($domain, $table, $col, &$items): void {
+                ->chunk(500, function ($rows) use ($domain, $table, $fields, &$items): void {
                     foreach ($rows as $row) {
-                        $val = $row->{$col} ?? null;
-                        if (! $this->unicode->validateText($val)['valid']) {
-                            $items[] = [
-                                'domain' => $domain,
-                                'table' => $table,
-                                'id' => (int) $row->id,
-                                'column' => $col,
-                                'before_sha256' => hash('sha256', (string) $val),
-                                'before_value' => (string) $val,
-                            ];
+                        foreach (array_keys($fields) as $col) {
+                            $val = $row->{$col} ?? null;
+                            if (! $this->unicode->validateText($val)['valid']) {
+                                $items[] = [
+                                    'domain' => $domain,
+                                    'table' => $table,
+                                    'id' => (int) $row->id,
+                                    'column' => $col,
+                                    'before_sha256' => hash('sha256', (string) $val),
+                                    'before_value' => (string) $val,
+                                ];
+                            }
                         }
                     }
                 });
@@ -345,10 +412,10 @@ final class ArkanArabicRepairService
                 $domain = $domains[$i];
                 $meta = self::TARGETS[$domain];
                 $table = $meta['target_table'];
-                $col = $meta['column'];
+                $fields = $this->targetFields($meta);
                 $afterId = $i === $domainIdx ? (int) $run['cursor_id'] : 0;
 
-                if (! Schema::hasTable($table)) {
+                if ($fields === []) {
                     continue;
                 }
 
@@ -356,44 +423,49 @@ final class ArkanArabicRepairService
                     ->where('id', '>', $afterId)
                     ->orderBy('id')
                     ->limit($batchSize - $handled)
-                    ->get(['id', $col]);
+                    ->get(['id', ...array_keys($fields)]);
 
                 foreach ($rows as $row) {
                     $handled++;
                     $run['scanned_rows'] = (int) ($run['scanned_rows'] ?? 0) + 1;
                     $run['cursor_domain'] = $domain;
                     $run['cursor_id'] = (int) $row->id;
-                    $currentVal = (string) ($row->{$col} ?? '');
 
-                    if ($this->unicode->validateText($currentVal)['valid']) {
-                        continue;
-                    }
-
-                    $run['processed']++;
-                    $replacement = $this->resolveCleanSourceText($run['environment'], $domain, $meta, (int) $row->id);
-                    if ($replacement === null || ! $this->unicode->validateText($replacement)['valid']) {
-                        $run['unresolved']++;
-
-                        continue;
-                    }
-
-                    try {
-                        DB::table($table)->where('id', $row->id)->update([
-                            $col => mb_substr($replacement, 0, 255),
-                            'updated_at' => now(),
-                        ]);
-                        $run['repaired']++;
-                        if (count($run['evidence']) < 25) {
-                            $run['evidence'][] = [
-                                'domain' => $domain,
-                                'target_id' => (int) $row->id,
-                                'before_sha256' => hash('sha256', $currentVal),
-                                'after_sha256' => hash('sha256', $replacement),
-                                'after_len' => mb_strlen($replacement, 'UTF-8'),
-                            ];
+                    foreach ($fields as $col => $sourceFields) {
+                        $currentVal = (string) ($row->{$col} ?? '');
+                        if ($this->unicode->validateText($currentVal)['valid']) {
+                            continue; // idempotent: clean fields untouched
                         }
-                    } catch (Throwable) {
-                        $run['failed']++;
+
+                        $run['processed']++;
+                        $replacement = $this->resolveCleanSourceText($run['environment'], $domain, $meta, (int) $row->id, $sourceFields);
+                        if ($replacement === null || ! $this->unicode->validateText($replacement)['valid']) {
+                            $run['unresolved']++; // quarantined: ambiguous/no clean source
+
+                            continue;
+                        }
+
+                        try {
+                            $update = [$col => mb_substr($replacement, 0, 255)];
+                            if (Schema::hasColumn($table, 'updated_at')) {
+                                $update['updated_at'] = now();
+                            }
+                            DB::table($table)->where('id', $row->id)->update($update);
+                            $run['repaired']++;
+                            if (count($run['evidence']) < 25) {
+                                $run['evidence'][] = [
+                                    'domain' => $domain,
+                                    'table' => $table,
+                                    'column' => $col,
+                                    'target_id' => (int) $row->id,
+                                    'before_sha256' => hash('sha256', $currentVal),
+                                    'after_sha256' => hash('sha256', $replacement),
+                                    'after_len' => mb_strlen($replacement, 'UTF-8'),
+                                ];
+                            }
+                        } catch (Throwable) {
+                            $run['failed']++;
+                        }
                     }
                 }
 
@@ -492,33 +564,37 @@ final class ArkanArabicRepairService
 
         foreach (self::TARGETS as $domain => $meta) {
             $table = $meta['target_table'];
-            $col = $meta['column'];
-            if (! Schema::hasTable($table)) {
+            $fields = $this->targetFields($meta);
+            if ($fields === []) {
                 continue;
             }
 
-            $rows = DB::table($table)->orderBy('id')->limit(max(1, $limit))->get(['id', $col]);
+            $rows = DB::table($table)->orderBy('id')->limit(max(1, $limit))->get(['id', ...array_keys($fields)]);
             foreach ($rows as $row) {
-                $current = (string) ($row->{$col} ?? '');
-                if ($this->unicode->validateText($current)['valid']) {
-                    continue;
-                }
-                $checked++;
-                $clean = $this->resolveCleanSourceText($environment, $domain, $meta, (int) $row->id);
-                $isResolvable = $clean !== null && $this->unicode->validateText($clean)['valid'];
-                if ($isResolvable) {
-                    $resolvable++;
-                } else {
-                    $unresolved++;
-                }
-                if (count($candidates) < $limit) {
-                    $candidates[] = [
-                        'domain' => $domain,
-                        'target_id' => (int) $row->id,
-                        'current_sha256' => hash('sha256', $current),
-                        'resolvable' => $isResolvable,
-                        'proposed_sha256' => $isResolvable ? hash('sha256', (string) $clean) : null,
-                    ];
+                foreach ($fields as $col => $sourceFields) {
+                    $current = (string) ($row->{$col} ?? '');
+                    if ($this->unicode->validateText($current)['valid']) {
+                        continue;
+                    }
+                    $checked++;
+                    $clean = $this->resolveCleanSourceText($environment, $domain, $meta, (int) $row->id, $sourceFields);
+                    $isResolvable = $clean !== null && $this->unicode->validateText($clean)['valid'];
+                    if ($isResolvable) {
+                        $resolvable++;
+                    } else {
+                        $unresolved++;
+                    }
+                    if (count($candidates) < $limit) {
+                        $candidates[] = [
+                            'domain' => $domain,
+                            'table' => $table,
+                            'column' => $col,
+                            'target_id' => (int) $row->id,
+                            'current_sha256' => hash('sha256', $current),
+                            'resolvable' => $isResolvable,
+                            'proposed_sha256' => $isResolvable ? hash('sha256', (string) $clean) : null,
+                        ];
+                    }
                 }
             }
         }
@@ -535,10 +611,16 @@ final class ArkanArabicRepairService
     /**
      * @param  array{source_table:string,target_table:string,column:string,source_fields:list<string>}  $meta
      */
-    private function resolveCleanSourceText(string $environment, string $domain, array $meta, int $targetId): ?string
+    private function resolveCleanSourceText(string $environment, string $domain, array $meta, int $targetId, ?array $sourceFields = null): ?string
     {
-        $sourceKey = null;
-        if (Schema::hasTable('arkan_import_links')) {
+        $sourceFields ??= $meta['source_fields'];
+        $resolved = $this->resolveSourceKey($domain, $meta, $targetId);
+        if ($resolved === false) {
+            return null; // ambiguous mapping: quarantine, never guess
+        }
+        $sourceKey = $resolved['key'] ?? null;
+        $sourceTable = $resolved['source_table'] ?? $meta['source_table'];
+        if ($sourceKey === null && Schema::hasTable('arkan_import_links')) {
             $sourceKey = DB::table('arkan_import_links')
                 ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
                 ->where('source_table', $meta['source_table'])
@@ -565,13 +647,13 @@ final class ArkanArabicRepairService
         if (Schema::hasTable('arkan_preview_rows')) {
             $payload = DB::table('arkan_preview_rows')
                 ->where('environment', $environment)
-                ->where('source_table', $meta['source_table'])
+                ->where('source_table', $sourceTable)
                 ->where('source_id', (string) $sourceKey)
                 ->value('payload');
 
             $decoded = is_string($payload) ? json_decode($payload, true) : null;
             if (is_array($decoded)) {
-                foreach ($meta['source_fields'] as $field) {
+                foreach ($sourceFields as $field) {
                     $candidate = trim((string) ($decoded[$field] ?? ''));
                     if ($candidate !== '' && $this->unicode->validateText($candidate)['valid']) {
                         return $candidate;
@@ -589,12 +671,12 @@ final class ArkanArabicRepairService
                     $source = $this->directSource ?? app(ArkanDirectSqlSource::class);
                     $liveRow = $source->fetchRecordById(
                         $conn,
-                        $meta['source_table'],
+                        $sourceTable,
                         (int) $sourceKey,
-                        array_values(array_unique(array_merge(['ID'], $meta['source_fields']))),
+                        array_values(array_unique(array_merge(['ID'], $sourceFields))),
                     );
                     if (is_array($liveRow)) {
-                        foreach ($meta['source_fields'] as $field) {
+                        foreach ($sourceFields as $field) {
                             $candidate = trim((string) ($liveRow[$field] ?? ''));
                             if ($candidate !== '' && $this->unicode->validateText($candidate)['valid']) {
                                 return $candidate;
@@ -605,6 +687,102 @@ final class ArkanArabicRepairService
             } catch (Throwable) {
                 return null;
             }
+        }
+
+        return null;
+    }
+    /**
+     * Direct link, else related legacy customer link for expanded domains.
+     * Returns false when multiple distinct source keys map to the target
+     * (ambiguous -> quarantine), null when unmapped.
+     *
+     * @param  array<string,mixed>  $meta
+     * @return array{key:string,source_table:string}|null|false
+     */
+    private function resolveSourceKey(string $domain, array $meta, int $targetId): array|null|false
+    {
+        $direct = $this->linkedSourceKeys((string) $meta['source_table'], (string) $meta['target_table'], $targetId);
+        if (count($direct) > 1) {
+            return false;
+        }
+        if ($direct !== []) {
+            return ['key' => $direct[0], 'source_table' => (string) $meta['source_table']];
+        }
+
+        $legacyCustomerId = match ($domain) {
+            'platform_customers', 'b2b_customers' => $this->columnValue((string) $meta['target_table'], $targetId, 'legacy_customer_id'),
+            'b2b_accounts' => $this->b2bAccountLegacyCustomerId($targetId),
+            'users' => $this->userLegacyCustomerId($targetId),
+            default => null,
+        };
+        if ($legacyCustomerId === null) {
+            return null;
+        }
+
+        $related = $this->linkedSourceKeys('wh_Customers', 'customers', $legacyCustomerId);
+        if (count($related) > 1) {
+            return false;
+        }
+
+        return $related === [] ? null : ['key' => $related[0], 'source_table' => 'wh_Customers'];
+    }
+
+    /** @return list<string> distinct source keys */
+    private function linkedSourceKeys(string $sourceTable, string $targetTable, int $targetId): array
+    {
+        $keys = [];
+        foreach (['arkan_import_links', 'legacy_import_mappings'] as $links) {
+            if (! Schema::hasTable($links)) {
+                continue;
+            }
+            $found = DB::table($links)
+                ->where('source_system', ArkanAdditiveMaterializer::SOURCE_SYSTEM)
+                ->where('source_table', $sourceTable)
+                ->where('target_table', $targetTable)
+                ->where('target_id', $targetId)
+                ->pluck('source_key')
+                ->map(static fn ($key): string => (string) $key)
+                ->all();
+            $keys = array_values(array_unique([...$keys, ...$found]));
+        }
+
+        return $keys;
+    }
+
+    private function columnValue(string $table, int $id, string $column): ?int
+    {
+        if (! Schema::hasTable($table) || ! Schema::hasColumn($table, $column)) {
+            return null;
+        }
+        $value = DB::table($table)->where('id', $id)->value($column);
+
+        return $value === null ? null : (int) $value;
+    }
+
+    private function b2bAccountLegacyCustomerId(int $accountId): ?int
+    {
+        $b2bCustomerId = $this->columnValue('b2b_accounts', $accountId, 'b2b_customer_id');
+        if ($b2bCustomerId !== null) {
+            return $this->columnValue('b2b_customers', $b2bCustomerId, 'legacy_customer_id');
+        }
+
+        return $this->columnValue('b2b_accounts', $accountId, 'customer_id');
+    }
+
+    private function userLegacyCustomerId(int $userId): ?int
+    {
+        foreach (['b2b_customers', 'platform_customers'] as $table) {
+            if (Schema::hasTable($table) && Schema::hasColumn($table, 'user_id') && Schema::hasColumn($table, 'legacy_customer_id')) {
+                $value = DB::table($table)->where('user_id', $userId)->value('legacy_customer_id');
+                if ($value !== null) {
+                    return (int) $value;
+                }
+            }
+        }
+        if (Schema::hasTable('customers') && Schema::hasColumn('customers', 'user_id')) {
+            $value = DB::table('customers')->where('user_id', $userId)->value('id');
+
+            return $value === null ? null : (int) $value;
         }
 
         return null;

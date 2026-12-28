@@ -1,25 +1,34 @@
-# FOODEX v1.0.153 execution state
+# FOODEX v1.0.155 execution state
 
-- Implementation: #4511, draft PR #4510, `release/1.0.153-arkan-operational-convergence`.
-- Baseline: published v1.0.152; main release sync `6e350fca510266a155a6e7888d621b2665d9118b`.
-- Resumed implementation head: `7ddf600df909a577b0be3494a0aab70d3d09759d`; existing PR reopened. This checkpoint changes only `EXECUTION_STATE.md`.
-- Last observed PR run `52242087723` was cancelled on the older PR head `43939ec5c997274572775741da324b4ffe88fda3`. No exact-head pass or artifact acceptance recorded.
+- Scope D implemented on top of published v1.0.154: driver delivery adjustment, invoice visibility, Play production track option, version bump to 1.0.155 (`VERSION` + customer/driver/van pubspecs `1.0.155+155`, synchronized for `scripts/validate-premerge-release-version.sh`; `docs/release/RELEASE_REGISTRY.json` intentionally not edited — release factory owns it).
+- Root `UPDATE_NOTES_1.0.155.md` not created: root update-notes pattern ended at 1.0.142; canonical notes are `docs/release/UPDATE_NOTES_1.0.155.md`.
 
-| Phase | Evidence and remaining acceptance |
+## Checklist / matrix
+
+| Item | State | Evidence / notes |
+| --- | --- | --- |
+| Driver delivery adjustment API | Implemented | `POST /api/v1/driver/orders/{order}/delivery-adjustment` (driver runtime + fresh-location group). Assigned driver only, active assignment + in-progress order only, rejected after delivered/completed/cancelled/failed. Mandatory reason, delivered qty 0..ordered per item, final unit price for this order only, partial delivery supported (at least one item delivered). |
+| Original preservation | Implemented | Migration `2026_12_28_230000_add_driver_delivery_adjustment_columns`: `order_items.delivered_quantity`/`final_unit_price`; original `quantity`/`unit_price` never overwritten, master product price untouched. Order keeps `pre_adjustment_grand_total`, reason/actor/at, `partial_delivery`, `expected_collection_amount`. |
+| Totals / tax / collection recalc | Implemented | Subtotal from delivered lines; header discount/tax scaled by delivered-subtotal ratio; grand total via delta (delivery preserved). Issued invoice voided + reissued at adjusted lines (payments re-linked); expected collection from `DeliverySettlementService` settlement (`amount_to_collect_now`). |
+| Audit | Implemented | Existing `AuditLogger`, event `delivery.order.adjusted` with before/after items + totals + reason. Invoice void/reissue audited by `InvoiceService`. |
+| Driver app UI | Implemented (needs device/CI verification) | Completion sheet optional adjustment section (delivered qty + final price per item + mandatory reason + apply), wired from journey runtime only when repository supports it; `HttpDriverAssignmentRepository.submitDeliveryAdjustment`. No Flutter SDK in the authoring environment — analyze/test not run locally. |
+| Invoice visibility | Implemented | Customer (`/invoices`, detail, `/download` PDF) and B2B finance (`/b2b/invoices`, detail, `/download` PDF) auto-visible; canonical `visibility_status`: `open` (issued, unpaid, not due), `unpaid` (past due), `partial`, `paid`, `pending_arkan_approval` (Arkan outbox blocked/pending for the order), `cancelled`. Paid/outstanding + `pdf_path` in payloads; status filter accepts canonical and raw values. |
+| Play production option | Implemented (workflow only) | `.github/workflows/three-app-play-store.yml`: `delivery=production` → `upload-production` job, `tracks: production`, `environment: google-play-production`. Default stays `build_only`; `internal_testing`/`google-play-internal` unchanged. Docs: `docs/release/THREE_APP_STORE_SUBMISSION.md`. |
+| Version bump | Implemented | `VERSION` 1.0.155; three pubspecs `1.0.155+155`; `CHANGELOG.md`, `docs/release/RELEASE_NOTES.md`, `docs/release/UPDATE_NOTES_1.0.155.md`. Registry untouched (factory). |
+| Tests | Written, not run locally | `backend/tests/Feature/DriverDeliveryAdjustmentTest.php` (adjustment+partial+reissue+audit, non-assigned driver rejected, after-completion rejected, reason/qty validation, invoice visibility status + PDF). No `vendor/` in authoring environment; `php -l` clean on touched PHP. Run in CI. |
+
+## External blockers (not code)
+
+| Blocker | Owner / next step |
 | --- | --- |
-| 1 | Partial prior warehouse/routing work. `backend/app/Services/Arkan/ArkanManagedProductGuard.php` still gates specialized price/quantity locks on runtime authority. Review all mutation callers, preserve linked ownership during outages, validate canonical warehouse across all buying paths, then verify pricing, reservation and currency/document parity. |
-| 2 | Open: pending B2B linkage, duplicate-phone handling, Customer/Driver authentication and opt-in OTP. |
-| 3 | Partial prior routing work; no regression certification. Verify Driver-first/Van fallback, active assignment exclusion, credit commitments, idempotency and delivery/custody adjustments. |
-| 4 | Open: local versus official accounting, invoice convergence and durable outboxes. Do not enable Arkan writes without approved posting contract. |
-| 5 | Open: Customer/Driver integration and Van/B2C regressions without redesign. |
-| 6 | Open: diagnostics, cPanel backup/retention and recovery, exact-head CI and final signed Setup/Update/mobile artifacts, fresh install and v1.0.152 upgrade. |
+| Arkan writer approval | Arkan orders remain `pending_arkan_approval` (outbox `blocked`/`writer_not_approved`) until the approved Arkan posting contract/writer exists. No Arkan writes were enabled. |
+| Production data verification | Verify on production/staging data: migration applied, a real partial-delivery adjustment reissues the invoice and updates expected collection, B2B ledger entries on a voided invoice revision (manual ledger adjustments stay on the old revision; payments re-link automatically), and invoice visibility for Arkan-pending orders. |
+| Play service account | Create `google-play-production` Environment with required reviewers + `FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret; service account needs production-release permission for all three apps in Play Console. First AAB per app still manual. |
+| Release factory | Registry entry, signed artifacts and publication for 1.0.155 are produced by the release factory, not this change. |
 
-## Owner decisions and evidence boundaries
+## Decisions
 
-Arkan owns linked B2B master data, prices, physical warehouse stock and official accounting, even when source reads are stale or disabled. FOODEX owns merchandising, reservations, operations and settlements. B2B routing is Driver first, eligible Van fallback, otherwise awaiting dispatch; preserve existing assignments and never dispatch imported history. B2C behavior is unchanged. Keep FOODEX promotions installed but block application in integrated B2B. Source key 17 is a warehouse candidate, not an approved production default. Keep delivered commitments until matching posting and reflected stock are both evidenced; 75% allocation and five-minute checkout freshness are configurable defaults. Keep EGP/USD separate and quarantine ambiguous documents; no historical financial mutation based on counts alone.
-
-Production evidence still required: original currency/rate/allocation documents for six accounting discrepancies, current grouped customer conflicts, approved warehouse mapping and package/tier/contract parity. No production writes or deployment were performed from this checkpoint.
-
-## Next executable action
-
-Use an authenticated repository checkout with PHP, Composer and repository dependencies. Run `bash ./scripts/worker-start.sh` on the canonical branch and inspect reopened exact-head checks. Add a regression for linked price/quantity edits with authority off, then update the existing write guard and its relevant callers without affecting native B2C records. Run `bash ./scripts/worker-preflight.sh --ci-parity` before pushing executable changes. Current shell Git access returned 403 and PHP/Composer were unavailable, so no application changes or tests were run in this checkpoint. Do not promote v1.0.153 without full acceptance.
+- Adjustment is an authorized, audited exception to the commercial-snapshot lock (`saveQuietly` on totals); originals survive on items + `pre_adjustment_grand_total` + audit before/after.
+- Delivered quantity cannot exceed ordered quantity; all-zero delivery is rejected (use failed delivery).
+- Unlisted items keep their prior adjustment, or count as fully delivered at original price on first adjustment.
+- `pending_arkan_approval` takes precedence over paid/partial while the Arkan outbox is blocked.

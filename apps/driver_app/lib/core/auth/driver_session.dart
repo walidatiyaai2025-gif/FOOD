@@ -23,6 +23,12 @@ abstract interface class DriverAuthRepository {
   Future<void> logout(String token);
 }
 
+/// Optional SMS OTP login; fakes/preview repositories need not implement it.
+abstract interface class DriverOtpAuthRepository {
+  Future<void> requestOtp({required String phone});
+  Future<DriverSession> verifyOtp({required String phone, required String code});
+}
+
 class DriverAuthenticationException implements Exception {
   const DriverAuthenticationException();
 }

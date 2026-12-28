@@ -6,6 +6,7 @@ use App\Models\Setting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -25,6 +26,8 @@ final class ArkanIntegrationSettings
             'stock_allocation_percent' => 75,
             'price_authority_enabled' => false,
             'stock_authority_enabled' => false,
+            'canonical_warehouse_source_key' => '',
+            'integrated_b2b_offers_disabled' => true,
             'revision' => 0,
             'connections' => [
                 'local' => $this->defaultConnection(),
@@ -71,6 +74,8 @@ final class ArkanIntegrationSettings
             'stock_allocation_percent' => (int) $state['stock_allocation_percent'],
             'price_authority_enabled' => (bool) $state['price_authority_enabled'],
             'stock_authority_enabled' => (bool) $state['stock_authority_enabled'],
+            'canonical_warehouse_source_key' => trim((string) ($state['canonical_warehouse_source_key'] ?? '')),
+            'integrated_b2b_offers_disabled' => (bool) ($state['integrated_b2b_offers_disabled'] ?? true),
             'revision' => (int) $state['revision'],
             'connection' => [
                 'mode' => $connection['mode'],
@@ -84,6 +89,67 @@ final class ArkanIntegrationSettings
                 'token_configured' => $connection['token'] !== '',
             ],
         ];
+    }
+
+    /** Approved persisted selector wins; env is fallback only. '' = unconfigured. */
+    public function canonicalWarehouseSourceKey(): string
+    {
+        try {
+            $selected = trim((string) ($this->load()['canonical_warehouse_source_key'] ?? ''));
+        } catch (\Throwable) {
+            $selected = '';
+        }
+
+        return $selected !== '' ? $selected : trim((string) config('arkan.canonical_warehouse_source_key', ''));
+    }
+
+    /** Default true; unreadable settings fail closed (offers stay disabled). */
+    public function integratedB2bOffersDisabled(): bool
+    {
+        try {
+            return (bool) ($this->load()['integrated_b2b_offers_disabled'] ?? true);
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
+    /**
+     * Mapped active Arkan warehouses for the selector.
+     *
+     * @return list<array{source_key:string,warehouse_id:int,name:string,code:?string,store_id:int}>
+     */
+    public function mappedCanonicalWarehouses(?int $storeId = null): array
+    {
+        if (! Schema::hasTable('arkan_import_links') || ! Schema::hasTable('warehouses')) {
+            return [];
+        }
+
+        return DB::table('arkan_import_links')
+            ->join('warehouses', 'warehouses.id', '=', 'arkan_import_links.target_id')
+            ->where('arkan_import_links.source_system', 'foodex_sqlserver')
+            ->where('arkan_import_links.source_table', 'wh_Stores')
+            ->where('arkan_import_links.target_table', 'warehouses')
+            ->where('arkan_import_links.scope_key', 'global')
+            ->where('warehouses.is_active', true)
+            ->when($storeId !== null, fn ($q) => $q->where('warehouses.store_id', $storeId))
+            ->orderBy('warehouses.name')
+            ->get([
+                'arkan_import_links.source_key',
+                'warehouses.id as warehouse_id',
+                'warehouses.name',
+                'warehouses.code',
+                'warehouses.store_id',
+            ])
+            ->map(static fn (object $row): array => [
+                'source_key' => (string) $row->source_key,
+                'warehouse_id' => (int) $row->warehouse_id,
+                'name' => (string) $row->name,
+                'code' => $row->code === null ? null : (string) $row->code,
+                'store_id' => (int) $row->store_id,
+            ])
+            ->unique('source_key')
+            ->values()
+            ->all();
     }
 
     /** @return array<string,mixed> */
@@ -141,6 +207,12 @@ final class ArkanIntegrationSettings
                 $state['stock_allocation_percent'] = min(100, max(0, (int) ($input['stock_allocation_percent'] ?? 75)));
                 $state['price_authority_enabled'] = (bool) ($input['price_authority_enabled'] ?? false);
                 $state['stock_authority_enabled'] = (bool) ($input['stock_authority_enabled'] ?? false);
+                if (array_key_exists('canonical_warehouse_source_key', $input)) {
+                    $state['canonical_warehouse_source_key'] = trim((string) ($input['canonical_warehouse_source_key'] ?? ''));
+                }
+                if (array_key_exists('integrated_b2b_offers_disabled', $input)) {
+                    $state['integrated_b2b_offers_disabled'] = (bool) $input['integrated_b2b_offers_disabled'];
+                }
                 if ($state['enabled']
                     && ($state['price_authority_enabled'] || $state['stock_authority_enabled'])
                     && ! app(ArkanGateService::class)->allowsRuntimeAuthority()) {

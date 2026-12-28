@@ -173,6 +173,10 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 @foreach($tabList as $slug => $labelKey)
 <a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab' => $slug, 'environment' => $state['environment']]) }}" @if($effectiveTab === $slug) aria-current="page" @endif>{{ __($labelKey) }}</a>
 @endforeach
+<a class="arkan-tab" href="{{ route('admin.arkan-transfer.orders') }}">{{ __('arkan_transfer.nav_orders') }}</a>
+<a class="arkan-tab" href="{{ route('admin.arkan-transfer.customers') }}">{{ __('arkan_transfer.nav_customers') }}</a>
+<a class="arkan-tab" href="{{ route('admin.arkan-transfer.duplicate-phones') }}">{{ __('arkan_transfer.nav_duplicate_phones') }}</a>
+<a class="arkan-tab" href="{{ route('admin.arkan-transfer.driver-assignments') }}">{{ __('arkan_transfer.nav_driver_assignments') }}</a>
 </nav>
 
 @if($effectiveTab === 'overview')
@@ -278,6 +282,15 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink);font-f
 <label>{{ __('arkan_integration.allocation_percent_label') }}<input name="stock_allocation_percent" type="number" min="0" max="100" required value="{{ $state['stock_allocation_percent'] }}"></label>
 <div class="arkan-switch-row"><span>{{ __('arkan_integration.price_authority') }}</span><label class="arkan-switch"><input type="checkbox" name="price_authority_enabled" value="1" @checked($state['price_authority_enabled'])><span class="arkan-switch-slider"></span></label></div>
 <div class="arkan-switch-row wide"><span>{{ __('arkan_integration.stock_authority') }}</span><label class="arkan-switch"><input type="checkbox" name="stock_authority_enabled" value="1" @checked($state['stock_authority_enabled'])><span class="arkan-switch-slider"></span></label></div>
+<label class="wide">{{ __('arkan_integration.canonical_warehouse') }}
+<select name="canonical_warehouse_source_key">
+<option value="" @selected(($canonicalWarehouseKey ?? '') === '')>{{ __('arkan_integration.canonical_warehouse_none') }}</option>
+@foreach($canonicalWarehouses ?? [] as $wh)
+<option value="{{ $wh['source_key'] }}" @selected(($canonicalWarehouseKey ?? '') === $wh['source_key'])>{{ $wh['name'] }}@if($wh['code']) ({{ $wh['code'] }})@endif — {{ __('arkan_integration.canonical_warehouse_source') }}: {{ $wh['source_key'] }} · #{{ $wh['warehouse_id'] }}</option>
+@endforeach
+</select></label>
+@if($canonicalWarehouseWarning ?? false)<div class="arkan-notice warn wide" role="alert">{{ __('arkan_integration.canonical_warehouse_warning') }}</div>@endif
+<div class="arkan-switch-row wide"><span>{{ __('arkan_integration.integrated_b2b_offers_disabled') }}</span><label class="arkan-switch"><input type="checkbox" name="integrated_b2b_offers_disabled" value="1" @checked($state['integrated_b2b_offers_disabled'] ?? true)><span class="arkan-switch-slider"></span></label></div>
 <p class="wide arkan-mini">{{ __('arkan_integration.secret_help') }}</p>
 <div class="arkan-actions wide">
 <button type="submit" class="arkan-btn primary">{{ __('arkan_integration.save') }}</button>

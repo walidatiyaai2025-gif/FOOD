@@ -75,7 +75,10 @@ class B2bFinanceController extends Controller
 
         if ($status !== '') {
             $rows = $rows
-                ->filter(fn (array $row): bool => $row['display_status'] === $status)
+                ->filter(fn (array $row): bool => $row['display_status'] === $status
+                    || $row['visibility_status'] === $status
+                    || ($status === 'partial' && $row['display_status'] === 'partially_paid')
+                    || ($status === 'unpaid' && $row['display_status'] === 'overdue'))
                 ->values();
         }
 
@@ -333,6 +336,11 @@ class B2bFinanceController extends Controller
             'display_invoice_number' => DisplayNumber::reference($invoice->getKey()),
             'status' => (string) $invoice->status,
             'display_status' => $displayStatus,
+            'visibility_status' => InvoiceService::visibilityStatus(
+                $invoice,
+                (float) $amounts['paid_amount'],
+                (float) $amounts['outstanding_amount'],
+            ),
             'currency' => (string) $invoice->currency,
             'subtotal' => (float) ($invoice->subtotal ?? $invoice->total),
             'discount_total' => (float) ($invoice->discount_total ?? 0),

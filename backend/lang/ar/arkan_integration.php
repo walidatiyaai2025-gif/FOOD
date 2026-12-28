@@ -375,4 +375,10 @@ return [
     'parity_plan_ready' => 'تم إنشاء خطة إعادة المزامنة (:count فروقات مفتوحة).',
     'parity_resync_done' => 'اكتملت إعادة المزامنة المعتمدة (الفروقات المتبقية: :remaining).',
     'parity_resync_queued' => 'تمت جدولة مهمة إعادة المزامنة التصحيحية في الخلفية (:job_id).',
+    'canonical_warehouse' => 'مخزن أركان الأساسي (كتالوج ودفع B2B)',
+    'canonical_warehouse_none' => 'غير مختار (احتياطي من البيئة)',
+    'canonical_warehouse_source' => 'معرف مصدر أركان',
+    'canonical_warehouse_warning' => 'تحذير: لم يتم إعداد مخزن أساسي صالح. سيكون كتالوج B2B فارغًا وسيتوقف دفع B2B حتى اختيار مخزن نشط مربوط.',
+    'canonical_warehouse_invalid' => 'اختر مخزن أركان نشطًا مربوطًا.',
+    'integrated_b2b_offers_disabled' => 'تعطيل العروض والخصومات لـ B2B المتكامل (عروض فلاش، ترويجات، كوبونات)',
 ];

@@ -32,11 +32,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             throw new RuntimeException('Release root is not writable.');
         }
 
-        $backupRoot = $this->backupRoot();
-        $freeSpace = disk_free_space($backupRoot);
-        if ($freeSpace === false || $freeSpace < ($packageSize * 3)) {
-            throw new RuntimeException('Insufficient free disk space for safe update and rollback.');
-        }
+        $this->assertDiskPreflight($packageSize * 3);
 
         $this->archiveEntries($packagePath);
 
@@ -96,6 +92,8 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             throw new RuntimeException('File rollback manifest could not be written.');
         }
 
+        $this->pruneOldBackupsQuietly();
+
         return $backupDirectory;
     }
 
@@ -137,6 +135,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             }
 
             $this->writeDatabaseMetadata($backupDirectory, 'sqlite', $snapshot);
+            $this->pruneOldBackupsQuietly();
 
             return $backupDirectory;
         }
@@ -164,6 +163,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             }
 
             $this->writeDatabaseMetadata($backupDirectory, 'mysql', $snapshot);
+            $this->pruneOldBackupsQuietly();
 
             return $backupDirectory;
         }
@@ -190,11 +190,148 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             }
 
             $this->writeDatabaseMetadata($backupDirectory, 'pgsql', $snapshot);
+            $this->pruneOldBackupsQuietly();
 
             return $backupDirectory;
         }
 
         throw new RuntimeException('Database backup is not supported for this database driver.');
+    }
+
+
+    /** @return array{root:string,free_bytes:int|null,required_bytes:int,ok:bool} */
+    public function diskPreflight(int $requiredBytes = 0): array
+    {
+        $root = $this->backupRoot();
+        $free = disk_free_space($root);
+        $requiredBytes = max(0, $requiredBytes);
+
+        return [
+            'root' => $root,
+            'free_bytes' => $free === false ? null : (int) $free,
+            'required_bytes' => $requiredBytes,
+            'ok' => $free !== false && $free >= $requiredBytes,
+        ];
+    }
+
+    public function assertDiskPreflight(int $requiredBytes = 0): void
+    {
+        if (! $this->diskPreflight($requiredBytes)['ok']) {
+            throw new RuntimeException('Insufficient free disk space for safe update and rollback.');
+        }
+    }
+
+    /**
+     * Pure retention selection (unit-testable). Per kind: newest verified
+     * backup is always kept; if none verified, newest overall is kept, so
+     * the only usable backup is never deleted. Others older than retention
+     * are selected for pruning.
+     *
+     * @param  list<array{reference:string,kind?:string,created_at:int|string,verified?:bool,available?:bool}>  $backups
+     * @return list<string> references to delete
+     */
+    public static function selectBackupsToPrune(array $backups, int $retentionDays, ?int $nowTimestamp = null): array
+    {
+        $cutoff = ($nowTimestamp ?? time()) - (max(1, $retentionDays) * 86400);
+        $byKind = [];
+        foreach ($backups as $backup) {
+            $created = is_int($backup['created_at']) ? $backup['created_at'] : strtotime((string) $backup['created_at']);
+            $byKind[(string) ($backup['kind'] ?? 'database')][] = [
+                'reference' => (string) $backup['reference'],
+                'created_at' => $created === false ? 0 : $created,
+                'verified' => (bool) ($backup['verified'] ?? $backup['available'] ?? false),
+            ];
+        }
+
+        $delete = [];
+        foreach ($byKind as $rows) {
+            usort($rows, static fn (array $a, array $b): int => $b['created_at'] <=> $a['created_at']);
+            $keep = null;
+            foreach ($rows as $row) {
+                if ($row['verified']) {
+                    $keep = $row['reference'];
+                    break;
+                }
+            }
+            $keep ??= $rows[0]['reference'] ?? null;
+            foreach ($rows as $row) {
+                if ($row['reference'] !== $keep && $row['created_at'] < $cutoff) {
+                    $delete[] = $row['reference'];
+                }
+            }
+        }
+
+        return $delete;
+    }
+
+    /** @return list<string> pruned references */
+    public function pruneOldBackups(?int $retentionDays = null): array
+    {
+        $retentionDays = max(1, $retentionDays ?? (int) config('foodex.update_backup_retention_days', 30));
+        $root = $this->backupRoot();
+        $rows = [];
+        foreach (glob($root.'/*', GLOB_ONLYDIR) ?: [] as $directory) {
+            $reference = basename($directory);
+            if (preg_match('/^(\d{8}-\d{6})-(database|files)-[a-f0-9]{10}$/', $reference, $m) !== 1) {
+                continue;
+            }
+            $created = \DateTimeImmutable::createFromFormat('Ymd-His', $m[1]);
+            $rows[] = [
+                'reference' => $reference,
+                'kind' => $m[2],
+                'created_at' => $created === false ? (int) filemtime($directory) : $created->getTimestamp(),
+                'verified' => $this->backupVerified($directory, $m[2]),
+            ];
+        }
+
+        $pruned = [];
+        foreach (self::selectBackupsToPrune($rows, $retentionDays) as $reference) {
+            $path = $root.'/'.$reference;
+            // Pattern-matched direct child of backup root only.
+            if (dirname($path) === $root && is_dir($path) && $this->deleteDirectory($path)) {
+                $pruned[] = $reference;
+            }
+        }
+
+        return $pruned;
+    }
+
+    private function pruneOldBackupsQuietly(): void
+    {
+        try {
+            $this->pruneOldBackups();
+        } catch (\Throwable) {
+            // Retention failure must not fail a successful backup/update.
+        }
+    }
+
+    private function backupVerified(string $directory, string $kind): bool
+    {
+        try {
+            if ($kind === 'files') {
+                $manifest = json_decode((string) @file_get_contents($directory.'/files.json'), true);
+
+                return is_array($manifest) && isset($manifest['targets'], $manifest['existing']);
+            }
+            $this->verifyDatabaseBackup($directory);
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function deleteDirectory(string $path): bool
+    {
+        $items = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($path, \RecursiveDirectoryIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($items as $item) {
+            $item->isDir() && ! $item->isLink() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+        }
+
+        return @rmdir($path);
     }
 
     public function enterMaintenanceMode(): void

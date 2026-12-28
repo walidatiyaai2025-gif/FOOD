@@ -5,6 +5,7 @@ namespace App\Services\Sms;
 use App\Jobs\SendSmsJob;
 use App\Models\SmsMessageLog;
 use App\Models\SmsProviderSetting;
+use App\Services\PhoneNormalizer;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -182,32 +183,14 @@ final class SmsGateway
 
     public function normalizePhone(string $phone, string $countryCode = '20'): string
     {
-        $digits = preg_replace('/\D+/', '', $phone) ?? '';
-        $countryCode = preg_replace('/\D+/', '', $countryCode) ?? '';
-
-        if ($digits === '' || $countryCode === '') {
+        $canonical = app(PhoneNormalizer::class)->normalize($phone, $countryCode);
+        if ($canonical === null) {
             throw ValidationException::withMessages([
                 'phone' => __('sms.errors.invalid_phone'),
             ]);
         }
 
-        if (str_starts_with($digits, '00')) {
-            $digits = substr($digits, 2);
-        }
-
-        if (str_starts_with($digits, '0')) {
-            $digits = $countryCode.substr($digits, 1);
-        } elseif (! str_starts_with($digits, $countryCode)) {
-            $digits = $countryCode.$digits;
-        }
-
-        if (strlen($digits) < 10 || strlen($digits) > 15) {
-            throw ValidationException::withMessages([
-                'phone' => __('sms.errors.invalid_phone'),
-            ]);
-        }
-
-        return $digits;
+        return ltrim($canonical, '+');
     }
 
     public function resolveOperator(string $phone, string $mode = 'automatic'): ?int

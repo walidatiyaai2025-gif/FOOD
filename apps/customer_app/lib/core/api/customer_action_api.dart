@@ -154,7 +154,7 @@ class HttpCustomerActionApi
       Uri.parse('$baseUrl/api/v1/auth/login'),
       headers: _headers,
       body: jsonEncode({
-        'email': email.trim().toLowerCase(),
+        'identifier': email.trim(),
         'password': password,
         'app': 'customer',
       }),
@@ -178,6 +178,51 @@ class HttpCustomerActionApi
         .toList(growable: false)
       ..sort();
 
+    return CustomerLoginResult(
+      token: value,
+      platformCustomer: user['platform_customer'] == true,
+      retailStoreIds: retailStoreIds,
+    );
+  }
+
+  Future<void> requestOtp({required String phone}) async {
+    final response = await _client.post(
+      Uri.parse('$baseUrl/api/v1/auth/otp/request'),
+      headers: _headers,
+      body: jsonEncode({'phone': phone.trim(), 'app': 'customer'}),
+    );
+    _decode(response);
+  }
+
+  Future<CustomerLoginResult> verifyOtp({
+    required String phone,
+    required String code,
+  }) async {
+    final response = await _client.post(
+      Uri.parse('$baseUrl/api/v1/auth/otp/verify'),
+      headers: _headers,
+      body: jsonEncode({
+        'phone': phone.trim(),
+        'code': code.trim(),
+        'app': 'customer',
+      }),
+    );
+    final body = _decode(response);
+    final value = body is Map ? body['token'] : null;
+    if (value is! String || value.isEmpty) {
+      throw const CustomerActionException('invalid_login_response');
+    }
+    final user = body is Map && body['user'] is Map
+        ? Map<String, dynamic>.from(body['user'] as Map)
+        : const <String, dynamic>{};
+    final retailStoreIds = (user['retail_store_ids'] as List? ??
+            const <Object>[])
+        .map((raw) => raw is int ? raw : int.tryParse(raw.toString()))
+        .whereType<int>()
+        .where((id) => id > 0)
+        .toSet()
+        .toList(growable: false)
+      ..sort();
     return CustomerLoginResult(
       token: value,
       platformCustomer: user['platform_customer'] == true,

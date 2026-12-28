@@ -56,7 +56,7 @@ Check live HTTP availability before the first submission. Fill in real owner/leg
 - Van: Login, Assigned Routes, Customer Visits, Van Order/Sales, Account.
 - Prepare genuine screenshots from working apps, a 512x512 PNG icon and a 1024x500 feature graphic for Google Play. Confirm all artwork sizes and content in the current console.
 
-## GitHub Actions: Android build and internal-test upload
+## GitHub Actions: Android build, internal-test and production upload
 
 Go to repository Settings > Secrets and variables > Actions. For each app add the four secret keys below. The keystore MUST be the original production upload key recognized by Google Play App Signing. Never store an upload key, key password, reviewer credentials or service-account JSON in Git.
 
@@ -72,7 +72,9 @@ Create repository Environment **google-play-internal**, enable **Required review
 
 After merging the PR, go to Actions > **FOODEX Three-App Google Play AAB** > Run workflow. Choose app=all/customer/driver/van and delivery=build_only for the first run. Each selected app produces a signed AAB file, a SHA-256 checksum and BUILD_INFO.json as downloadable GitHub Actions artifacts. The workflow checks synchronized VERSION, 3 pubspecs, 6 submission metadata lanes, the repository store audit, Flutter analysis/tests and AAB signing. Missing production signing data stops the job; it never silently falls back to debug signing.
 
-To upload the next build to Google Play **Internal testing only**, choose delivery=internal_testing. This requires the Environment approval and configured service account. The upload action never targets the public production track.
+To upload the next build to Google Play **Internal testing only**, choose delivery=internal_testing. This requires the **google-play-internal** Environment approval and configured service account, and uploads to the `internal` track only.
+
+To release to the public **Production** track, choose delivery=production. This is never the default (the default stays build_only, and internal_testing remains the testing path): it runs the separate `upload-production` job, uploads with `tracks: production`, and is gated by the **google-play-production** repository Environment. Create that Environment before first use, enable **Required reviewers** (environment protection/approval, ideally different from the internal approvers), and store the same `FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret inside it — environment secrets are not shared between Environments. The service account needs Play Console permission to release to production for all three apps. Production upload uses `status: completed` (full rollout once Play review passes); for a staged rollout, change the release in Play Console after upload or adjust the workflow deliberately in a reviewed PR.
 
 **First-time requirement:** Register each app in Google Play Console, complete its setup and manually upload the first signed AAB / enroll in Play App Signing. The publishing API cannot create an unknown package. Later updates must use strictly higher unused versionCodes. The current source is version 1.0.128 with build 128, which may be already consumed on a store account; use the canonical FOODEX version promotion process to update VERSION and all three pubspecs in sync for later releases.
 

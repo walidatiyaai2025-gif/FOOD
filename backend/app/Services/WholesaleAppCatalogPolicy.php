@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Arkan\CanonicalWarehouseConfigurationException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -17,11 +18,30 @@ final class WholesaleAppCatalogPolicy
         return filter_var($branding['show_in_stock_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
     }
 
+    public function canonicalWarehouseUnavailable(int $storeId): bool
+    {
+        if ($storeId !== $this->principal->storeId()) {
+            return false;
+        }
+        try {
+            $this->principal->warehouseId();
+
+            return false;
+        } catch (CanonicalWarehouseConfigurationException) {
+            return true;
+        }
+    }
+
     public function restrictToAvailableStock(Builder $products, int $storeId): Builder
     {
-        $warehouseId = $storeId === $this->principal->storeId()
-            ? $this->principal->warehouseId()
-            : null;
+        try {
+            $warehouseId = $storeId === $this->principal->storeId()
+                ? $this->principal->warehouseId()
+                : null;
+        } catch (CanonicalWarehouseConfigurationException) {
+            // Missing/invalid canonical warehouse: empty B2B catalog, never 500.
+            return $products->whereRaw('1 = 0');
+        }
 
         return $products->whereExists(static function (Builder $query) use ($storeId, $warehouseId): void {
             $query->selectRaw('1')

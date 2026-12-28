@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\FlashOffer;
+use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Models\FlashOfferProduct;
 use App\Models\FlashReservation;
 use Illuminate\Support\Collection;
@@ -21,7 +22,8 @@ final class FlashOfferService
     public function activeOffers(int $storeId, string $channel, ?int $audienceUserId = null): Collection
     {
         if (! $this->flags->flashOffersEnabled()
-            || ($channel === 'van' && ! $this->flags->vanOffersEnabled())) {
+            || ($channel === 'van' && ! $this->flags->vanOffersEnabled())
+            || $this->integratedB2bOffersDisabled($storeId)) {
             return collect();
         }
 
@@ -290,8 +292,18 @@ final class FlashOfferService
         }
     }
 
+    private function integratedB2bOffersDisabled(int $storeId): bool
+    {
+        return app(OperationalTenantScope::class)->storeChannel($storeId) === 'b2b'
+            && app(ArkanIntegrationSettings::class)->integratedB2bOffersDisabled();
+    }
+
     private function assertFeatureAndAudience(FlashOffer $offer, string $channel, int $userId): void
     {
+        if ($this->integratedB2bOffersDisabled((int) $offer->store_id)) {
+            throw new HttpException(409, 'INTEGRATED_B2B_OFFERS_DISABLED');
+        }
+
         // Customer on a B2B offer is Offers-page discovery only, never checkout.
         if ($channel === 'customer'
             && app(OperationalTenantScope::class)->storeChannel((int) $offer->store_id) === 'b2b') {

@@ -32,6 +32,9 @@ class DriverLoginPage extends StatefulWidget {
 class _DriverLoginPageState extends State<DriverLoginPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _otpCode = TextEditingController();
+  bool _otpMode = false;
+  bool _otpSent = false;
   final _emailFocus = FocusNode();
   final _passwordFocus = FocusNode();
   bool _submitting = false;
@@ -145,6 +148,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
   @override
   void dispose() {
     _email.dispose();
+    _otpCode.dispose();
     _password.dispose();
     _emailFocus.dispose();
     _passwordFocus.dispose();
@@ -171,7 +175,8 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
     final email = _email.text.trim();
     final password = _password.text;
     final emailMissing = email.isEmpty;
-    final passwordMissing = password.isEmpty;
+    final passwordMissing =
+        _otpMode ? _otpCode.text.trim().length != 6 : password.isEmpty;
     if (emailMissing || passwordMissing) {
       setState(() {
         _emailErrorKey = emailMissing ? 'driver.login.required' : null;
@@ -194,7 +199,10 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
     });
 
     try {
-      final session = await repository.login(email: email, password: password);
+      final session = _otpMode && repository is DriverOtpAuthRepository
+          ? await (repository as DriverOtpAuthRepository)
+              .verifyOtp(phone: email, code: _otpCode.text.trim())
+          : await repository.login(email: email, password: password);
       if (mounted) {
         widget.onAuthenticated(session, _rememberMe, _enableBiometrics);
       }
@@ -206,6 +214,24 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
       if (mounted) setState(() => _errorKey = 'driver.offline');
     } catch (_) {
       if (mounted) setState(() => _errorKey = 'driver.error');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _requestOtp() async {
+    final repository = widget.repository;
+    if (repository is! DriverOtpAuthRepository || _submitting) return;
+    setState(() {
+      _submitting = true;
+      _errorKey = null;
+    });
+    try {
+      await (repository as DriverOtpAuthRepository)
+          .requestOtp(phone: _email.text.trim());
+      if (mounted) setState(() => _otpSent = true);
+    } catch (_) {
+      if (mounted) setState(() => _errorKey = 'driver.login.invalid');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -351,7 +377,7 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                   autocorrect: false,
                                   enableSuggestions: false,
                                   decoration: InputDecoration(
-                                    labelText: context.tr('driver.login.email'),
+                                    labelText: 'Email or phone',
                                     prefixIcon: const Icon(
                                         Icons.alternate_email_rounded),
                                     errorText: _emailErrorKey == null
@@ -443,7 +469,40 @@ class _DriverLoginPageState extends State<DriverLoginPage> {
                                   label:
                                       Text(context.tr('driver.login.submit')),
                                 ),
-                                const SizedBox(height: 10),
+                                TextButton(
+                                  key: const Key('driver-login-otp-toggle'),
+                                  onPressed: _submitting
+                                      ? null
+                                      : () => setState(() {
+                                            _otpMode = !_otpMode;
+                                            _otpSent = false;
+                                          }),
+                                  child: Text(
+                                    _otpMode
+                                        ? 'Login with password'
+                                        : 'Login with SMS code',
+                                  ),
+                                ),
+                                if (_otpMode) ...[
+                                  TextField(
+                                    key: const Key('driver-login-otp-code'),
+                                    controller: _otpCode,
+                                    keyboardType: TextInputType.number,
+                                    maxLength: 6,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Verification code',
+                                    ),
+                                  ),
+                                  OutlinedButton(
+                                    key: const Key('driver-login-otp-request'),
+                                    onPressed:
+                                        _submitting ? null : _requestOtp,
+                                    child: Text(
+                                      _otpSent ? 'Resend code' : 'Send code',
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
                                 CheckboxListTile(
                                   key: const Key('driver-login-remember'),
                                   contentPadding: EdgeInsets.zero,

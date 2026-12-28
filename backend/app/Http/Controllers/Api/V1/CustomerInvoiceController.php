@@ -28,23 +28,34 @@ final class CustomerInvoiceController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
-        $paginator = $this->owned($user)
+        // Every owned invoice is auto-visible (issued/reissued/voided and
+        // Arkan-pending alike); status filter accepts the canonical
+        // visibility mapping as well as the raw stored status.
+        $rows = $this->owned($user)
             ->when(isset($validated['store_id']), fn (Builder $q) => $q->where('store_id', (int) $validated['store_id']))
             ->when(isset($validated['channel']), fn (Builder $q) => $q->where('channel', (string) $validated['channel']))
-            ->when(isset($validated['status']), fn (Builder $q) => $q->where('status', (string) $validated['status']))
             ->orderByDesc('issued_at')
             ->orderByDesc('id')
-            ->paginate((int) ($validated['per_page'] ?? 20));
+            ->get()
+            ->map(fn (Invoice $invoice): array => $invoices->payload($invoice, false));
+
+        $status = strtolower(trim((string) ($validated['status'] ?? '')));
+        if ($status !== '') {
+            $status = ['partially_paid' => 'partial', 'overdue' => 'unpaid'][$status] ?? $status;
+            $rows = $rows->filter(
+                fn (array $row): bool => $row['visibility_status'] === $status || $row['status'] === $status,
+            )->values();
+        }
+
+        $perPage = (int) ($validated['per_page'] ?? 20);
+        $page = max(1, (int) ($validated['page'] ?? 1));
 
         return response()->json([
-            'data' => collect($paginator->items())
-                ->map(fn (Invoice $invoice): array => $invoices->payload($invoice, false))
-                ->values()
-                ->all(),
+            'data' => $rows->slice(($page - 1) * $perPage, $perPage)->values()->all(),
             'meta' => [
-                'current_page' => $paginator->currentPage(),
-                'per_page' => $paginator->perPage(),
-                'total' => $paginator->total(),
+                'current_page' => $page,
+                'per_page' => $perPage,
+                'total' => $rows->count(),
             ],
         ]);
     }
