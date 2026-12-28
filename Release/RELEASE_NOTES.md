@@ -1,3 +1,9 @@
+# FOODEX 1.0.155 Release Notes
+
+- Driver delivery adjustment at the door: delivered quantities (partial delivery) and final unit price for that order only, with a mandatory reason; invoice reissued and expected collection recalculated automatically.
+- Invoices are visible to customers/B2B with a clear status (open, unpaid, partial, paid, pending Arkan approval, cancelled) and PDF download.
+- Google Play workflow can now release the three apps to the Production track behind Environment approval.
+
 # FOODEX 1.0.154 Release Notes
 
 - Driver-first B2B fulfillment with Van fallback and an explicit Arkan warehouse mapping.

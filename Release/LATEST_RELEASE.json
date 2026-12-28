@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "version": "1.0.154",
-  "build_number": 154,
-  "source_commit": "40604d6925d6ef766e40b9426992ab4e595b2663",
+  "version": "1.0.155",
+  "build_number": 155,
+  "source_commit": "099b0312c1cbe237593b2f9d377a8650cd6e6dd8",
   "dashboard_update": {
     "directory": "Updates",
     "package": "FOODEX-Update.zip",
@@ -11,34 +11,34 @@
   "android_apps": [
     {
       "app": "customer",
-      "version": "1.0.154",
-      "build_number": 154,
-      "file": "FOODEX-Customer-1.0.154.apk",
+      "version": "1.0.155",
+      "build_number": 155,
+      "file": "FOODEX-Customer-1.0.155.apk",
       "latest_alias": "FOODEX-Customer.apk",
-      "bytes": 83231586,
-      "sha256": "29c3766da1332a01bfbecc7e9a5f6ced22ae55cf6db253254ce94800575cfea5",
-      "release_version": "1.0.154",
+      "bytes": 83247974,
+      "sha256": "5211539d0116195af9b63c5c7a20e537468f24468633dc9fb71d4aa05a0e56ad",
+      "release_version": "1.0.155",
       "lineage_mode": "synchronized",
-      "source_commit": "40604d6925d6ef766e40b9426992ab4e595b2663",
-      "tree_sha": "87dd2afb8cc30ba70374dc6de5faa40983ff9bfa"
+      "source_commit": "099b0312c1cbe237593b2f9d377a8650cd6e6dd8",
+      "tree_sha": "3c015075f746519faf98d87a36d8bfc07290a344"
     },
     {
       "app": "driver",
-      "version": "1.0.154",
-      "build_number": 154,
-      "file": "FOODEX-Driver-1.0.154.apk",
+      "version": "1.0.155",
+      "build_number": 155,
+      "file": "FOODEX-Driver-1.0.155.apk",
       "latest_alias": "FOODEX-Driver.apk",
-      "bytes": 59172219,
-      "sha256": "8be289cb89264184bf875cbcab44808835a0ee307fc736d7a637998abfba6211"
+      "bytes": 59598247,
+      "sha256": "deaaa23f001d96de4970406e8b3add72d314482722837a98e3d255c65eef2e4c"
     },
     {
       "app": "van",
-      "version": "1.0.154",
-      "build_number": 154,
-      "file": "FOODEX-Van-1.0.154.apk",
+      "version": "1.0.155",
+      "build_number": 155,
+      "file": "FOODEX-Van-1.0.155.apk",
       "latest_alias": "FOODEX-Van.apk",
       "bytes": 58948898,
-      "sha256": "bef10b54180be68d9e767ae6f70c85da3cc9bb8b897c5f4b08ec4ac8bec874da"
+      "sha256": "c58ae494f5b33aa17ee226513504e127f6a3924186e8e2e7c2499b77d4c4be7d"
     }
   ]
 }
