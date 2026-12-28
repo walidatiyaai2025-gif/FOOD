@@ -73,7 +73,7 @@ final class WholesalePrincipal
         $storeId = $this->storeId();
         $sourceKey = trim((string) config('arkan.canonical_warehouse_source_key', ''));
 
-        if (app()->environment('testing')) {
+        if (! app()->environment('production')) {
             $testWarehouse = DB::table('warehouses')
                 ->where('store_id', $storeId)
                 ->where('code', self::WAREHOUSE_CODE)
