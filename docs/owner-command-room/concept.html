@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="color-scheme" content="dark"/>
+<link rel="icon" href="data:,"/>
+<title>FOODEX — تطبيق صاحب المصنع</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--navy:#071423;--navy2:#0b1e33;--card:rgba(255,255,255,.055);--line:rgba(255,255,255,.09);--txt:#eef4f8;--mut:#8fa6b8;--em:#10c98d;--em2:#0aa877;--gold:#e8b64c;--red:#ff6b6b;--amber:#ffb020;--blue:#4da3ff}
+html,body{margin:0;min-height:100%;background:#040b14;color:var(--txt);font-family:"Segoe UI",Tahoma,Arial,sans-serif}
+body{background:radial-gradient(900px 600px at 85% -10%,rgba(16,201,141,.16),transparent 60%),radial-gradient(800px 600px at 0% 110%,rgba(232,182,76,.10),transparent 55%),linear-gradient(160deg,#040b14,#071423 55%,#050f1c);padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+.stage{min-height:100vh;display:flex;align-items:center;justify-content:center;gap:56px;padding:28px 20px}
+.side{max-width:380px}
+.side .brand{font-size:13px;letter-spacing:3px;color:var(--gold);font-weight:700}
+.side h1{font-size:40px;line-height:1.25;margin:14px 0 12px;font-weight:800}
+.side h1 em{color:var(--em);font-style:normal}
+.side p{color:var(--mut);line-height:1.9;font-size:15px;margin:0 0 18px}
+.feat{display:grid;gap:10px}
+.feat div{display:flex;gap:10px;align-items:flex-start;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:13.5px;line-height:1.7;color:#cfe0ec}
+.feat b{color:#fff}
+.dot{flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--em);margin-top:8px;box-shadow:0 0 12px var(--em)}
+.note{margin-top:16px;font-size:12px;color:#6e8699;line-height:1.8}
+/* phone */
+.phone{flex:0 0 auto;width:392px;max-width:100%;height:min(844px,calc(100vh - 40px));min-height:640px;background:linear-gradient(180deg,#0a1c30,#071423 40%,#060f1c);border:1px solid rgba(255,255,255,.14);border-radius:46px;box-shadow:0 40px 90px rgba(0,0,0,.65),0 0 0 10px #0d1622,0 0 80px rgba(16,201,141,.12);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:110px;height:26px;background:#04090f;border-radius:20px;z-index:30}
+.statusbar{display:flex;justify-content:space-between;align-items:center;padding:14px 24px 4px;font-size:12px;color:#c9d9e6;font-weight:600}
+.statusbar .icons{display:flex;gap:6px;align-items:center}
+.screen{flex:1;overflow-y:auto;overflow-x:hidden;padding:10px 18px 18px;scrollbar-width:none}
+.screen::-webkit-scrollbar{display:none}
+.view{display:none}
+.view.on{display:block;animation:fade .38s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* header */
+.apphead{display:flex;justify-content:space-between;align-items:center;padding:8px 2px 14px}
+.apphead .hi{font-size:12.5px;color:var(--mut)}
+.apphead .name{font-size:19px;font-weight:800;margin-top:2px}
+.bell{position:relative;width:42px;height:42px;border-radius:14px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;cursor:pointer;color:#dbe9f3}
+.bell .bdg{position:absolute;top:-5px;inset-inline-start:-5px;min-width:19px;height:19px;border-radius:10px;background:var(--red);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;padding:0 5px}
+.src{font-size:10.5px;color:#6e8699;display:flex;gap:6px;align-items:center;margin:0 2px 12px}
+.src i{width:6px;height:6px;border-radius:50%;background:var(--em);box-shadow:0 0 8px var(--em);display:inline-block}
+/* cards */
+.card{background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.03));border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px;backdrop-filter:blur(8px)}
+.card h3{margin:0 0 4px;font-size:15px;font-weight:800}
+.card .sub{font-size:11.5px;color:var(--mut);line-height:1.6}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.kpi{background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.025));border:1px solid var(--line);border-radius:18px;padding:13px 14px 10px;cursor:pointer;transition:transform .18s,border-color .18s}
+.kpi:active{transform:scale(.97)}
+.kpi .lb{font-size:11.5px;color:var(--mut);display:flex;justify-content:space-between;align-items:center}
+.kpi .vl{font-size:23px;font-weight:800;margin:5px 0 2px;font-variant-numeric:tabular-nums}
+.kpi .vl small{font-size:11px;color:var(--mut);font-weight:600}
+.chip{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:20px}
+.up{background:rgba(16,201,141,.16);color:#2fe0a8}.down{background:rgba(255,107,107,.16);color:#ff8f8f}.warn{background:rgba(255,176,32,.16);color:#ffc14d}.info{background:rgba(77,163,255,.16);color:#7db9ff}
+.spark{margin-top:6px;display:block}
+.hero{background:linear-gradient(140deg,#0d3b2e,#0a2a3f 60%,#0b1e33);border:1px solid rgba(16,201,141,.35);border-radius:22px;padding:18px;margin-bottom:12px;position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(16,201,141,.28),transparent 70%);top:-90px;inset-inline-end:-60px}
+.hero .lb{font-size:12px;color:#9fd8c3;position:relative;z-index:1}
+.hero .big{font-size:36px;font-weight:800;margin:4px 0 2px;position:relative;z-index:1;font-variant-numeric:tabular-nums}
+.hero .big small{font-size:13px;color:#9fd8c3}
+.hero .row{display:flex;gap:8px;position:relative;z-index:1;margin-top:10px;flex-wrap:wrap}
+.seg{display:flex;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:13px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;color:var(--mut);font:inherit;font-size:12.5px;font-weight:700;padding:8px 4px;border-radius:10px;cursor:pointer;min-height:36px;transition:.2s}
+.seg button.on{background:linear-gradient(140deg,var(--em),var(--em2));color:#04241a;box-shadow:0 4px 14px rgba(16,201,141,.35)}
+.secttl{display:flex;justify-content:space-between;align-items:center;margin:16px 2px 10px}
+.secttl h2{font-size:16px;margin:0;font-weight:800}
+.secttl a{color:var(--em);font-size:12px;font-weight:700;text-decoration:none;cursor:pointer;padding:8px 4px}
+.item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06);cursor:pointer}
+.item:last-child{border-bottom:0}
+.ic{flex:0 0 42px;width:42px;height:42px;border-radius:13px;display:grid;place-items:center}
+.ic.g{background:rgba(232,182,76,.15);color:var(--gold)}.ic.r{background:rgba(255,107,107,.14);color:var(--red)}.ic.b{background:rgba(77,163,255,.14);color:var(--blue)}.ic.e{background:rgba(16,201,141,.14);color:var(--em)}
+.item .tx{flex:1;min-width:0}
+.item .t1{font-size:13.5px;font-weight:700;line-height:1.5}
+.item .t2{font-size:11.5px;color:var(--mut);line-height:1.6}
+.item .amt{font-size:13.5px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:8px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:7px}
+.bar i{display:block;height:100%;border-radius:6px;width:0;transition:width 1s cubic-bezier(.2,.8,.2,1)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin-top:8px}
+.legend i{width:9px;height:9px;border-radius:3px;display:inline-block;margin-inline-end:5px}
+.btn{border:0;font:inherit;font-weight:800;font-size:13.5px;border-radius:13px;padding:12px 16px;cursor:pointer;min-height:44px;transition:.18s}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:linear-gradient(140deg,var(--em),var(--em2));color:#04241a;flex:1}
+.btn.ghost{background:rgba(255,255,255,.07);color:#dbe9f3;border:1px solid var(--line);flex:1}
+.btn.dng{background:rgba(255,107,107,.13);color:#ff8f8f;border:1px solid rgba(255,107,107,.3);flex:1}
+.actrow{display:flex;gap:9px;margin-top:12px}
+.mini{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#dbe9f3;display:grid;place-items:center;cursor:pointer;flex:0 0 38px}
+.mini:active{transform:scale(.93)}
+/* sliders */
+.sl{margin:14px 0}
+.sl .hd{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:8px}
+.sl .hd output{color:var(--em);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;appearance:none;height:6px;border-radius:4px;background:linear-gradient(to left,var(--em) var(--p,50%),rgba(255,255,255,.12) var(--p,50%));outline:none;min-height:36px;background-clip:content-box;padding:15px 0}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid var(--em);box-shadow:0 3px 12px rgba(0,0,0,.45);cursor:pointer}
+.outgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}
+.out{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:15px;padding:11px 10px;text-align:center}
+.out .lb{font-size:10.5px;color:var(--mut);line-height:1.5}
+.out .vl{font-size:16.5px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
+.out .vl small{font-size:10px;color:var(--mut)}
+/* tabbar */
+.tabbar{display:flex;background:rgba(7,20,35,.92);border-top:1px solid var(--line);padding:8px 8px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));backdrop-filter:blur(14px);z-index:20}
+.tab{flex:1;border:0;background:transparent;color:#7d95aa;font:inherit;font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px;border-radius:14px;cursor:pointer;min-height:52px;position:relative;transition:.2s}
+.tab.on{color:var(--em)}
+.tab.on:before{content:"";position:absolute;top:-9px;width:26px;height:3px;border-radius:3px;background:var(--em);box-shadow:0 0 10px var(--em)}
+.tab .tb{position:absolute;top:2px;inset-inline-end:calc(50% - 22px);min-width:17px;height:17px;border-radius:9px;background:var(--red);color:#fff;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px}
+.toast{position:absolute;bottom:96px;left:50%;transform:translate(-50%,16px);background:#0e2b22;border:1px solid rgba(16,201,141,.5);color:#c9f5e4;font-size:13px;font-weight:700;padding:12px 18px;border-radius:14px;opacity:0;pointer-events:none;transition:.35s;z-index:40;white-space:nowrap;box-shadow:0 14px 34px rgba(0,0,0,.5)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.finger{width:74px;height:74px;margin:8px auto;border-radius:50%;border:2px solid rgba(16,201,141,.5);display:grid;place-items:center;color:var(--em);position:relative}
+.finger:after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid transparent;border-top-color:var(--em);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.done{color:var(--em);font-weight:800;text-align:center;font-size:14px;padding:10px 0}
+svg text{font-family:inherit}
+.card svg,.hero svg{direction:ltr}
+@media(max-width:900px){.side{display:none}.stage{padding:0}.phone{width:100%;height:100dvh;min-height:0;border-radius:0;box-shadow:none;border:0}.notch{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="side">
+    <div class="brand">FOODEX · OWNER</div>
+    <h1>غرفة قيادة<br/>صاحب المصنع<br/><em>في جيبه.</em></h1>
+    <p>تصوّر تفاعلي لتطبيق موبايل مستقل، مبني على بيانات موجودة فعلًا: أركان مصدر الحقيقة للأسعار والتكلفة والمخزون، وFOODEX للطلبات والتسليم والتحصيل.</p>
+    <div class="feat">
+      <div><span class="dot"></span><span><b>خمس شاشات قرار:</b> الرئيسية، الفلوس، المبيعات والربح، المخزون، الاعتمادات.</span></div>
+      <div><span class="dot"></span><span><b>فوركاستنج تفاعلي:</b> توقّع مبيعات وتحصيل ونفاد مخزون، بسيناريوهات وسلايدرز بتتحرك لحظيًا.</span></div>
+      <div><span class="dot"></span><span><b>اعتماد بالبصمة:</b> الخصومات فوق الحد والتعديلات، وكل إجراء متسجل في الـ audit.</span></div>
+    </div>
+    <p class="note">الأرقام المعروضة أمثلة توضيحية لشرح الشاشات، وليست بيانات حقيقية من المصنع.</p>
+  </aside>
+
+  <div class="phone" id="phone">
+    <div class="notch"></div>
+    <div class="statusbar"><span id="clock">9:41</span>
+      <span class="icons">
+        <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1" opacity=".35"/></svg>
+        <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".5" y=".5" width="21" height="11" rx="3.5" stroke="currentColor" opacity=".5"/><rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor"/><path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".5"/></svg>
+      </span>
+    </div>
+
+    <div class="screen" id="screen">
+
+    <!-- ===== HOME ===== -->
+    <section class="view on" id="v-home">
+      <div class="apphead">
+        <div><div class="hi">الخميس 31 ديسمبر · صباح الخير</div><div class="name">ملخص المصنع اليوم</div></div>
+        <button class="bell" onclick="go('approvals')" aria-label="التنبيهات">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>
+          <span class="bdg" id="bellBadge">3</span>
+        </button>
+      </div>
+      <p class="src"><i></i>مزامنة أركان + FOODEX · آخر تحديث قبل 4 دقائق · الأرقام أمثلة توضيحية</p>
+
+      <div class="kpis">
+        <div class="kpi" onclick="go('sales')"><div class="lb">مبيعات اليوم <span class="chip up">+12%</span></div><div class="vl"><span data-count="48250">0</span> <small>ج.م</small></div><svg class="spark" width="100%" height="30" viewBox="0 0 120 30" preserveAspectRatio="none"><path d="M0 24 L18 20 L36 22 L54 15 L72 17 L90 10 L108 12 L120 5" fill="none" stroke="#10c98d" stroke-width="2.4" stroke-linecap="round"/><path d="M0 24 L18 20 L36 22 L54 15 L72 17 L90 10 L108 12 L120 5 L120 30 L0 30Z" fill="rgba(16,201,141,.14)"/></svg></div>
+        <div class="kpi" onclick="go('money')"><div class="lb">المحصّل اليوم <span class="chip info">66%</span></div><div class="vl"><span data-count="31900">0</span> <small>ج.م</small></div><svg class="spark" width="100%" height="30" viewBox="0 0 120 30" preserveAspectRatio="none"><path d="M0 26 L20 22 L40 24 L60 17 L80 19 L100 12 L120 9" fill="none" stroke="#4da3ff" stroke-width="2.4" stroke-linecap="round"/><path d="M0 26 L20 22 L40 24 L60 17 L80 19 L100 12 L120 9 L120 30 L0 30Z" fill="rgba(77,163,255,.14)"/></svg></div>
+        <div class="kpi" onclick="go('money')"><div class="lb">آجل مستحق <span class="chip warn">متابعة</span></div><div class="vl"><span data-count="126400">0</span> <small>ج.م</small></div><svg class="spark" width="100%" height="30" viewBox="0 0 120 30" preserveAspectRatio="none"><path d="M0 10 L20 13 L40 11 L60 16 L80 15 L100 20 L120 22" fill="none" stroke="#e8b64c" stroke-width="2.4" stroke-linecap="round"/><path d="M0 10 L20 13 L40 11 L60 16 L80 15 L100 20 L120 22 L120 30 L0 30Z" fill="rgba(232,182,76,.13)"/></svg></div>
+        <div class="kpi" onclick="go('sales')"><div class="lb">هامش الربح <span class="chip up">+1.2</span></div><div class="vl"><span data-count="18.4" data-dec="1">0</span><small>%</small></div><svg class="spark" width="100%" height="30" viewBox="0 0 120 30" preserveAspectRatio="none"><path d="M0 22 L20 19 L40 21 L60 15 L80 16 L100 10 L120 8" fill="none" stroke="#c792ff" stroke-width="2.4" stroke-linecap="round"/><path d="M0 22 L20 19 L40 21 L60 15 L80 16 L100 10 L120 8 L120 30 L0 30Z" fill="rgba(199,146,255,.13)"/></svg></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+          <div><h3>حركة المبيعات والتحصيل</h3><div class="sub" id="chartSub">اليوم بالساعة · فواتير FOODEX مقابل المحصّل</div></div>
+          <span class="chip up" id="chartDelta">+12%</span>
+        </div>
+        <div class="seg" style="margin:12px 0 6px" id="periodSeg">
+          <button class="on" data-p="day">اليوم</button><button data-p="week">الأسبوع</button><button data-p="month">الشهر</button>
+        </div>
+        <div id="mainChart"></div>
+        <div class="legend"><span><i style="background:#10c98d"></i>مبيعات</span><span><i style="background:#4da3ff"></i>محصّل</span><span id="chartTotal" style="margin-inline-start:auto;color:#dbe9f3;font-weight:700"></span></div>
+      </div>
+
+      <div class="hero" onclick="go('forecast')" style="cursor:pointer">
+        <div class="lb">توقّع الأسبوع الجاي · فوركاستنج</div>
+        <div class="big">312,000 <small>ج.م مبيعات متوقعة</small></div>
+        <div class="sub" style="color:#b7d9cb">تحصيل متوقع 238,000 ج.م · صنف «زيت 1 لتر» ممكن يخلص خلال 4 أيام</div>
+        <div class="row"><span class="chip up">ثقة التوقع 84%</span><span class="chip warn">تنبيه مخزون واحد</span><span class="chip info">افتح السيناريوهات ←</span></div>
+      </div>
+
+      <div class="secttl"><h2>يحتاج قرارك</h2><a onclick="go('approvals')">كل الاعتمادات</a></div>
+      <div class="card" style="padding:4px 16px" id="decisionList"></div>
+    </section>
+
+    <!-- ===== MONEY ===== -->
+    <section class="view" id="v-money">
+      <div class="apphead"><div><div class="hi">دفتر العملاء · أركان + تحصيل FOODEX</div><div class="name">الفلوس</div></div></div>
+      <div class="hero">
+        <div class="lb">إجمالي الآجل المستحق</div>
+        <div class="big">126,400 <small>ج.م</small></div>
+        <div class="sub" style="color:#b7d9cb">من 43 عميل · المتأخر أكثر من 30 يوم: 11,700 ج.م (9%)</div>
+        <div class="row"><span class="chip up">محصّل الأسبوع 186,300</span><span class="chip warn">متأخرات تحتاج متابعة</span></div>
+      </div>
+      <div class="card">
+        <h3>التحصيل آخر 7 أيام</h3><div class="sub">حسب يوم التحصيل الفعلي في FOODEX</div>
+        <div id="moneyChart" style="margin-top:10px"></div>
+      </div>
+      <div class="card">
+        <h3>أعمار الديون</h3><div class="sub">من دفتر أركان · كل ما اللون احمرّ، التأخير أخطر</div>
+        <div id="aging" style="margin-top:8px"></div>
+      </div>
+      <div class="secttl"><h2>أكتر عملاء متأخرين</h2></div>
+      <div class="card" style="padding:4px 16px" id="overdueList"></div>
+      <div class="card">
+        <h3>تحصيل كل مندوب وفان اليوم</h3><div class="sub">نقدي وآجل من تسليمات FOODEX</div>
+        <div id="repCash" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <!-- ===== SALES ===== -->
+    <section class="view" id="v-sales">
+      <div class="apphead"><div><div class="hi">بعد الخصم والتكلفة · أسعار وعقود أركان</div><div class="name">المبيعات والربح</div></div></div>
+      <div class="kpis">
+        <div class="kpi"><div class="lb">مبيعات الشهر <span class="chip up">+9%</span></div><div class="vl">1.24 <small>مليون ج.م</small></div></div>
+        <div class="kpi"><div class="lb">ربح إجمالي <span class="chip up">18.4%</span></div><div class="vl">228 <small>ألف ج.م</small></div></div>
+      </div>
+      <div class="card">
+        <h3>العميل الكبير مش دايمًا بيكسبك</h3>
+        <div class="sub">حجم المبيعات مقابل هامش الربح بعد خصم العقد وتكلفة العبوة</div>
+        <div id="marginChart" style="margin-top:12px"></div>
+        <div class="legend"><span><i style="background:#4da3ff"></i>مبيعات الشهر (ألف)</span><span><i style="background:#10c98d"></i>هامش الربح %</span></div>
+      </div>
+      <div class="card">
+        <h3>مزيج المبيعات حسب القناة</h3><div class="sub">B2B فان · B2C توصيل · عقود عملاء</div>
+        <div style="display:flex;align-items:center;gap:16px;margin-top:12px">
+          <div id="donut"></div>
+          <div style="flex:1;display:grid;gap:9px;font-size:12.5px">
+            <div style="display:flex;justify-content:space-between"><span><i style="width:9px;height:9px;border-radius:3px;background:#10c98d;display:inline-block;margin-inline-end:6px"></i>B2B فان</span><b>54%</b></div>
+            <div style="display:flex;justify-content:space-between"><span><i style="width:9px;height:9px;border-radius:3px;background:#e8b64c;display:inline-block;margin-inline-end:6px"></i>عقود عملاء</span><b>31%</b></div>
+            <div style="display:flex;justify-content:space-between"><span><i style="width:9px;height:9px;border-radius:3px;background:#4da3ff;display:inline-block;margin-inline-end:6px"></i>B2C توصيل</span><b>15%</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>هامش الربح حسب المنتج</h3><div class="sub">سعر بيع أركان Pkg1..Pkg5 ناقص تكلفة العبوة والخصم</div>
+        <div id="prodMargin" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <h3>أداء المندوبين والفانات</h3><div class="sub">مبيعات وهامش وتحصيل اليوم</div>
+        <div id="repPerf" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <!-- ===== INVENTORY ===== -->
+    <section class="view" id="v-stock">
+      <div class="apphead"><div><div class="hi">مخزون فعلي · مخزن وفانات أركان</div><div class="name">المخزون</div></div></div>
+      <div class="card" style="border-color:rgba(255,176,32,.4)">
+        <div style="display:flex;gap:12px;align-items:center">
+          <div class="ic g"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4M12 17.5v.5"/></svg></div>
+          <div class="tx" style="flex:1"><div class="t1" style="font-size:14px;font-weight:800">قرار إنتاج: زيت 1 لتر</div><div class="t2" style="font-size:12px;color:var(--mut);line-height:1.7">المخزون يكفي 4 أيام بمعدل البيع الحالي، وطلبات محجوزة في FOODEX بتسحب منه. التوصية: تشغيل خط الإنتاج قبل الأحد.</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>أيام تغطية المخزون</h3><div class="sub">المخزون الحالي ÷ متوسط البيع اليومي · أقل من 5 أيام = خطر نفاد</div>
+        <div id="coverChart" style="margin-top:12px"></div>
+      </div>
+      <div class="secttl"><h2>قرب يخلص</h2><span class="chip down">3 أصناف</span></div>
+      <div class="card" style="padding:4px 16px" id="lowStock"></div>
+      <div class="secttl"><h2>سريع الحركة</h2><span class="chip up">طلب عالي</span></div>
+      <div class="card" style="padding:4px 16px" id="fastStock"></div>
+      <div class="secttl"><h2>راكد</h2><span class="chip warn">فلوس نايمة</span></div>
+      <div class="card" style="padding:4px 16px" id="deadStock"></div>
+    </section>
+
+    <!-- ===== APPROVALS ===== -->
+    <section class="view" id="v-approvals">
+      <div class="apphead"><div><div class="hi">اعتماد بالبصمة · كل إجراء متسجل</div><div class="name">الاعتمادات والتنبيهات</div></div></div>
+      <div id="approvalArea"></div>
+      <div class="secttl"><h2>تنبيهات مهمة</h2></div>
+      <div class="card" style="padding:4px 16px" id="alertList"></div>
+    </section>
+
+    <!-- ===== FORECAST ===== -->
+    <section class="view" id="v-forecast">
+      <div class="apphead">
+        <div><div class="hi">مبني على مبيعات وتحصيل ومخزون فعلي</div><div class="name">الفوركاستنج</div></div>
+        <button class="mini" onclick="go('home')" aria-label="رجوع"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg></button>
+      </div>
+      <div class="seg" id="scenSeg" style="margin-bottom:12px">
+        <button data-s="cons">متحفظ</button><button data-s="base" class="on">متوقع</button><button data-s="opt">متفائل</button>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start">
+          <div><h3>توقّع المبيعات</h3><div class="sub">آخر 14 يوم فعلي + 14 يوم توقّع مع نطاق ثقة</div></div>
+          <span class="chip info" id="fcConf">ثقة 84%</span>
+        </div>
+        <div id="fcChart" style="margin-top:10px"></div>
+        <div class="legend"><span><i style="background:#10c98d"></i>فعلي</span><span><i style="background:#e8b64c"></i>توقّع</span><span><i style="background:rgba(232,182,76,.35)"></i>نطاق الثقة</span></div>
+      </div>
+      <div class="card">
+        <h3>جرّب السيناريو بنفسك</h3>
+        <div class="sub">حرّك السلايدرز وشوف أثرها لحظيًا على مبيعات وكاش وهامش الـ 30 يوم الجايين</div>
+        <div class="sl"><div class="hd"><span>نمو المبيعات</span><output id="oGrowth">+8%</output></div><input type="range" id="rGrowth" min="-10" max="30" value="8"></div>
+        <div class="sl"><div class="hd"><span>نسبة تحصيل الآجل</span><output id="oCollect">72%</output></div><input type="range" id="rCollect" min="40" max="95" value="72"></div>
+        <div class="sl"><div class="hd"><span>خصم إضافي للعملاء</span><output id="oDisc">0%</output></div><input type="range" id="rDisc" min="0" max="10" value="0"></div>
+        <div class="outgrid">
+          <div class="out"><div class="lb">مبيعات 30 يوم</div><div class="vl" id="outSales">—</div></div>
+          <div class="out"><div class="lb">كاش داخل متوقع</div><div class="vl" id="outCash" style="color:var(--em)">—</div></div>
+          <div class="out"><div class="lb">هامش الربح</div><div class="vl" id="outMargin" style="color:var(--gold)">—</div></div>
+        </div>
+        <p class="sub" id="fcVerdict" style="margin-top:12px;line-height:1.8"></p>
+      </div>
+      <div class="card">
+        <h3>توقّع التحصيل الأسبوعي</h3><div class="sub">من أعمار الديون الحالية ومواعيد استحقاق الفواتير</div>
+        <div id="cashChart" style="margin-top:10px"></div>
+      </div>
+      <div class="secttl"><h2>نفاد مخزون متوقع</h2></div>
+      <div class="card" style="padding:4px 16px" id="stockoutList"></div>
+    </section>
+
+    </div>
+
+    <nav class="tabbar" id="tabbar">
+      <button class="tab on" data-v="home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10.5 9-7.5 9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>الرئيسية</button>
+      <button class="tab" data-v="money"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5h.01M18 14.5h.01"/></svg>الفلوس</button>
+      <button class="tab" data-v="sales"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/></svg>المبيعات</button>
+      <button class="tab" data-v="stock"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>المخزون</button>
+      <button class="tab" data-v="approvals"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>اعتمادات<span class="tb" id="tabBadge">3</span></button>
+    </nav>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+var $=function(s){return document.querySelector(s)}, $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+function fmt(n){return Math.round(n).toLocaleString('en-US')}
+function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show')},2600)}
+
+/* clock */
+(function(){var d=new Date(),h=d.getHours()%12||12,m=('0'+d.getMinutes()).slice(-2);$('#clock').textContent=h+':'+m})();
+
+/* navigation */
+var current='home';
+function go(v){
+  current=v;
+  $$('.view').forEach(function(el){el.classList.toggle('on',el.id==='v-'+v)});
+  $$('.tab').forEach(function(el){el.classList.toggle('on',el.dataset.v===v)});
+  $('#screen').scrollTop=0;
+  animateBars();
+}
+$$('.tab').forEach(function(t){t.addEventListener('click',function(){go(t.dataset.v)})});
+
+/* counters */
+$$('[data-count]').forEach(function(el){
+  var target=parseFloat(el.dataset.count),dec=parseInt(el.dataset.dec||0),t0=null;
+  function step(ts){if(!t0)t0=ts;var p=Math.min((ts-t0)/1100,1),e=1-Math.pow(1-p,3),v=target*e;
+    el.textContent=dec?v.toFixed(dec):fmt(v);if(p<1)requestAnimationFrame(step)}
+  requestAnimationFrame(step);
+});
+
+/* ---- generic line chart ---- */
+function lineChart(el,sales,cash,labels){
+  var W=330,H=150,P=8,max=Math.max.apply(null,sales.concat(cash))*1.15;
+  function pts(a){return a.map(function(v,i){return [P+i*(W-2*P)/(a.length-1),H-18-(v/max)*(H-38)]})}
+  function path(p){return p.map(function(q,i){return (i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)}).join(' ')}
+  var ps=pts(sales),pc=pts(cash);
+  var grid='';[0.25,0.55,0.85].forEach(function(f){var y=H-18-f*(H-38);grid+='<line x1="'+P+'" x2="'+(W-P)+'" y1="'+y+'" y2="'+y+'" stroke="rgba(255,255,255,.07)" stroke-dasharray="3 4"/>'});
+  var lab=labels.map(function(l,i){var x=P+i*(W-2*P)/(labels.length-1);return '<text x="'+x+'" y="'+(H-3)+'" fill="#7d95aa" font-size="9.5" text-anchor="middle">'+l+'</text>'}).join('');
+  var dots=ps.map(function(q){return '<circle cx="'+q[0]+'" cy="'+q[1]+'" r="3" fill="#0b1e33" stroke="#10c98d" stroke-width="2"/>'}).join('');
+  el.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" width="100%">'+grid+
+    '<path d="'+path(ps)+' L'+(W-P)+' '+(H-18)+' L'+P+' '+(H-18)+' Z" fill="rgba(16,201,141,.13)"/>'+
+    '<path class="draw" d="'+path(pc)+'" fill="none" stroke="#4da3ff" stroke-width="2.2" stroke-linecap="round"/>'+
+    '<path class="draw" d="'+path(ps)+'" fill="none" stroke="#10c98d" stroke-width="2.8" stroke-linecap="round"/>'+dots+lab+'</svg>';
+  $$('.draw',el).forEach(function(p){var L=p.getTotalLength();p.style.strokeDasharray=L;p.style.strokeDashoffset=L;p.getBoundingClientRect();p.style.transition='stroke-dashoffset 1s ease';p.style.strokeDashoffset=0});
+}
+var periods={
+  day:{s:[2.1,4.8,7.9,11.4,16.2,22.5,29.8,37.6,43.9,48.25],c:[1.2,2.9,4.6,7.1,10.8,15.4,20.9,26.3,29.7,31.9],l:['8ص','10ص','12ظ','2م','4م','6م','8م'],sub:'اليوم بالساعة · فواتير FOODEX مقابل المحصّل (ألف ج.م)',delta:'+12%',total:'إجمالي اليوم 48,250 ج.م'},
+  week:{s:[38,42,39,46,51,44,48.25],c:[29,33,30,36,39,34,31.9],l:['السبت','الأحد','الاتنين','الثلاثاء','الأربعاء','الخميس','اليوم'],sub:'آخر 7 أيام · مبيعات مقابل تحصيل (ألف ج.م)',delta:'+8%',total:'إجمالي الأسبوع 308,250 ج.م'},
+  month:{s:[212,238,226,264,291,308],c:[168,189,181,214,236,252],l:['أسبوع 1','أسبوع 2','أسبوع 3','أسبوع 4','أسبوع 5','الحالي'],sub:'آخر 6 أسابيع · مبيعات مقابل تحصيل (ألف ج.م)',delta:'+9%',total:'إجمالي الفترة 1.54 مليون ج.م'}
+};
+function drawMain(p){var d=periods[p];lineChart($('#mainChart'),d.s,d.c,d.l);$('#chartSub').textContent=d.sub;$('#chartDelta').textContent=d.delta;$('#chartTotal').textContent=d.total}
+drawMain('day');
+$$('#periodSeg button').forEach(function(b){b.addEventListener('click',function(){
+  $$('#periodSeg button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');drawMain(b.dataset.p)})});
+
+/* ---- decisions / approvals state ---- */
+var pending=[
+ {id:1,cls:'g',icon:'%',t:'خصم فوق الحد: سوبر ماركت النور',s:'طلب خصم 14% والحد المسموح 10% · فاتورة 38,500 ج.م',amt:'-5,390 ج.م',type:'discount'},
+ {id:2,cls:'b',icon:'⏳',t:'طلب معلق على اعتماد أركان',s:'طلب B2B رقم 10482 في الـ outbox من ساعتين',amt:'61,200 ج.م',type:'order'},
+ {id:3,cls:'r',icon:'!',t:'تعديل تسليم سائق',s:'تسليم جزئي وتعديل كمية · فان 3 · يحتاج مراجعة',amt:'-2,140 ج.م',type:'delivery'}
+];
+function iconSvg(k){
+  if(k==='%')return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="17" r="2.6"/></svg>';
+  if(k==='!')return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v9M12 17.5v.5"/><circle cx="12" cy="12" r="9.2"/></svg>';
+  return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="M12 7v5l3.5 2"/></svg>';
+}
+function renderDecisions(){
+  var el=$('#decisionList');
+  if(!pending.length){el.innerHTML='<div class="done">مفيش حاجة محتاجة قرارك دلوقتي</div>';return}
+  el.innerHTML=pending.map(function(p){
+    return '<div class="item" onclick="go(\'approvals\')"><div class="ic '+p.cls+'">'+iconSvg(p.icon)+'</div><div class="tx"><div class="t1">'+p.t+'</div><div class="t2">'+p.s+'</div></div><div class="amt">'+p.amt+'</div></div>'}).join('');
+}
+function renderApprovals(){
+  var el=$('#approvalArea');
+  if(!pending.length){el.innerHTML='<div class="card"><div class="done">كل الاعتمادات خلصت · مفيش طلبات معلقة</div><div class="sub" style="text-align:center">آخر إجراء اتسجل في الـ audit بتوقيت اليوم</div></div>';return}
+  el.innerHTML=pending.map(function(p){
+    return '<div class="card" id="ap-'+p.id+'"><div style="display:flex;gap:12px;align-items:center"><div class="ic '+p.cls+'">'+iconSvg(p.icon)+'</div><div class="tx" style="flex:1"><div class="t1" style="font-size:14px;font-weight:800;line-height:1.5">'+p.t+'</div><div class="t2" style="font-size:12px;color:var(--mut);line-height:1.7">'+p.s+'</div></div><div class="amt" style="font-weight:800">'+p.amt+'</div></div>'+
+    '<div class="actrow"><button class="btn pri" onclick="approve('+p.id+')">اعتماد بالبصمة</button><button class="btn dng" onclick="reject('+p.id+')">رفض</button></div></div>'}).join('');
+}
+function syncBadges(){
+  var n=pending.length;
+  ['#bellBadge','#tabBadge'].forEach(function(s){var e=$(s);e.textContent=n;e.style.display=n?'grid':'none'});
+  renderDecisions();renderApprovals();
+}
+function approve(id){
+  var card=$('#ap-'+id);if(!card)return;
+  card.innerHTML='<div class="finger"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 11a3 3 0 0 1 3 3c0 2.5-.5 4.5-1 6"/><path d="M9 14c0 3-.3 5-1 7"/><path d="M5.5 10.5A8 8 0 0 1 20 12c0 2-.2 4-.6 5.8"/><path d="M4 12c0 3.5-.4 6.5-1.2 9"/></svg></div><div class="sub" style="text-align:center">جارٍ التحقق بالبصمة…</div>';
+  setTimeout(function(){
+    pending=pending.filter(function(p){return p.id!==id});syncBadges();
+    toast('تم الاعتماد واتسجل في الـ audit');
+  },1200);
+}
+function reject(id){
+  pending=pending.filter(function(p){return p.id!==id});syncBadges();
+  toast('تم الرفض وإبلاغ صاحب الطلب');
+}
+syncBadges();
+
+$('#alertList').innerHTML=[
+ ['r','!','عميل تجاوز حد الائتمان','هايبر المدينة: آجل 24,800 والحد 20,000 · الطلبات الجديدة واقفة','الآن'],
+ ['e','%','طلب كبير جديد','طلب B2B بقيمة 92,000 ج.م من سلسلة ماركت الوفاء','قبل ساعة'],
+ ['g','!','فرق مطابقة مع أركان','فاتورة 8812: فرق 340 ج.م بين FOODEX ودفتر أركان','قبل 3 ساعات'],
+ ['b','⏳','تحصيل متأخر','مندوب منطقة الجيزة: 18,600 ج.م مستحقة من 9 أيام','اليوم']
+].map(function(a){return '<div class="item"><div class="ic '+a[0]+'">'+iconSvg(a[1])+'</div><div class="tx"><div class="t1">'+a[2]+'</div><div class="t2">'+a[3]+'</div></div><span class="chip info">'+a[4]+'</span></div>'}).join('');
+
+/* ---- money ---- */
+(function(){
+  var data=[22,27,24,31,29,35,31.9],labels=['السبت','الأحد','الاتنين','الثلاثاء','الأربعاء','الخميس','اليوم'],max=40,W=330,H=140;
+  var bw=30,gap=(W-data.length*bw)/(data.length+1);
+  var bars=data.map(function(v,i){var h=(v/max)*100,x=gap+i*(bw+gap),y=H-22-h;
+    return '<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" rx="7" fill="'+(i===data.length-1?'url(#gg)':'rgba(77,163,255,.55)')+'"><animate attributeName="height" from="0" to="'+h+'" dur=".8s" fill="freeze"/><animate attributeName="y" from="'+(H-22)+'" to="'+y+'" dur=".8s" fill="freeze"/></rect>'+
+    '<text x="'+(x+bw/2)+'" y="'+(y-6)+'" fill="#dbe9f3" font-size="10" font-weight="700" text-anchor="middle">'+v+'</text>'+
+    '<text x="'+(x+bw/2)+'" y="'+(H-6)+'" fill="#7d95aa" font-size="9.5" text-anchor="middle">'+labels[i]+'</text>'}).join('');
+  $('#moneyChart').innerHTML='<svg viewBox="0 0 '+W+' '+H+'" width="100%"><defs><linearGradient id="gg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fe0a8"/><stop offset="1" stop-color="#0aa877"/></linearGradient></defs>'+bars+'</svg>';
+})();
+var aging=[['حالي (لسه ما استحقش)',58200,'#10c98d'],['متأخر 1 – 7 أيام',34900,'#e8b64c'],['متأخر 8 – 30 يوم',21600,'#ff8a3d'],['متأخر أكثر من 30 يوم',11700,'#ff6b6b']];
+$('#aging').innerHTML=aging.map(function(a){
+  var pct=Math.round(a[1]/126400*100);
+  return '<div style="padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div style="display:flex;justify-content:space-between;font-size:13px"><span style="font-weight:700">'+a[0]+'</span><b>'+fmt(a[1])+' ج.م · '+pct+'%</b></div><div class="bar"><i data-w="'+pct+'" style="background:'+a[2]+'"></i></div></div>'}).join('');
+var overdue=[['هايبر المدينة','متأخر 38 يوم · حد ائتمان متجاوز','24,800'],['سوبر ماركت النور','متأخر 21 يوم · 3 فواتير','17,450'],['ماركت الوفاء','متأخر 12 يوم · فاتورتين','13,900'],['جملة الأهرام','متأخر 9 أيام · فاتورة واحدة','9,650']];
+$('#overdueList').innerHTML=overdue.map(function(o){
+  return '<div class="item"><div class="ic r" style="font-weight:800;font-size:15px">'+o[0].charAt(0)+'</div><div class="tx"><div class="t1">'+o[0]+'</div><div class="t2">'+o[1]+'</div></div><div class="amt">'+o[2]+'</div>'+
+  '<button class="mini" onclick="toast(\'جارٍ الاتصال بـ '+o[0]+'\')" aria-label="اتصال"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 4h4l2 5-2.5 1.5a12 12 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg></button>'+
+  '<button class="mini" style="color:#2fe0a8" onclick="toast(\'تم فتح محادثة واتساب مع '+o[0]+'\')" aria-label="واتساب"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-16.6 4.6L3 21l4.5-1.3A9 9 0 0 1 21 12Z"/><path d="M9 9.5c.5 2.5 3 5 5.5 5.5l1.5-1.5 2.5 1c-.3 1.5-1.5 2.5-3 2.3C10.5 16.3 7.7 13.5 7.2 8.5 7 7 8 5.8 9.5 5.5l1 2.5L9 9.5Z" fill="currentColor" stroke="none"/></svg></button></div>'}).join('');
+$('#repCash').innerHTML=[['أحمد سامي · فان 1',14200,88],['محمود رضا · فان 2',11800,74],['كريم عادل · فان 3',5900,52]].map(function(r){
+  return '<div style="padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div style="display:flex;justify-content:space-between;font-size:13px"><span style="font-weight:700">'+r[0]+'</span><b>'+fmt(r[1])+' ج.م · '+r[2]+'% من المستحق</b></div><div class="bar"><i data-w="'+r[2]+'" style="background:linear-gradient(to left,#2fe0a8,#0aa877)"></i></div></div>'}).join('');
+
+/* ---- sales ---- */
+(function(){
+  var rows=[['ماركت الوفاء',186,22],['هايبر المدينة',214,9],['سوبر ماركت النور',142,19],['جملة الأهرام',98,16]];
+  $('#marginChart').innerHTML=rows.map(function(r){
+    return '<div style="margin-bottom:13px"><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px"><b>'+r[0]+'</b><span style="color:var(--mut)">مبيعات '+r[1]+' ألف · هامش <b style="color:'+(r[2]<12?'#ff8f8f':'#2fe0a8')+'">'+r[2]+'%</b></span></div>'+
+    '<div class="bar" style="margin:0 0 4px"><i data-w="'+Math.round(r[1]/214*100)+'" style="background:rgba(77,163,255,.75)"></i></div>'+
+    '<div class="bar" style="margin:0;height:6px"><i data-w="'+Math.round(r[2]/25*100)+'" style="background:'+(r[2]<12?'#ff6b6b':'#10c98d')+'"></i></div></div>'}).join('')+
+    '<p class="sub" style="line-height:1.8">هايبر المدينة أكبر عميل مبيعات، لكن هامشه 9% بس بسبب خصم العقد — وده كمان متأخر في السداد.</p>';
+  var C=2*Math.PI*44;
+  function seg(pct,color,off){return '<circle cx="60" cy="60" r="44" fill="none" stroke="'+color+'" stroke-width="17" stroke-dasharray="'+(pct/100*C)+' '+C+'" stroke-dashoffset="'+(-off/100*C)+'" transform="rotate(-90 60 60)"><animate attributeName="stroke-dasharray" from="0 '+C+'" to="'+(pct/100*C)+' '+C+'" dur="1s" fill="freeze"/></circle>'}
+  $('#donut').innerHTML='<svg width="120" height="120" viewBox="0 0 120 120">'+seg(54,'#10c98d',0)+seg(31,'#e8b64c',54)+seg(15,'#4da3ff',85)+'<text x="60" y="57" fill="#fff" font-size="17" font-weight="800" text-anchor="middle">1.24M</text><text x="60" y="73" fill="#8fa6b8" font-size="10" text-anchor="middle">ج.م / شهر</text></svg>';
+})();
+$('#prodMargin').innerHTML=[['زيت 1 لتر',21,'#10c98d'],['سكر 1 كجم',17,'#10c98d'],['أرز 5 كجم',14,'#e8b64c'],['مكرونة 400 جم',11,'#ff8a3d']].map(function(p){
+  return '<div style="padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div style="display:flex;justify-content:space-between;font-size:13px"><span style="font-weight:700">'+p[0]+'</span><b style="color:'+p[2]+'">'+p[1]+'%</b></div><div class="bar"><i data-w="'+(p[1]*4)+'" style="background:'+p[2]+'"></i></div></div>'}).join('');
+$('#repPerf').innerHTML=[['أحمد سامي · فان 1','مبيعات 19,400 · هامش 20% · تحصيل 88%','up','الأفضل'],['محمود رضا · فان 2','مبيعات 16,850 · هامش 17% · تحصيل 74%','info','جيد'],['كريم عادل · فان 3','مبيعات 12,000 · هامش 13% · تحصيل 52%','warn','متابعة']].map(function(r){
+  return '<div class="item"><div class="ic e" style="font-weight:800">'+r[0].charAt(0)+'</div><div class="tx"><div class="t1">'+r[0]+'</div><div class="t2">'+r[1]+'</div></div><span class="chip '+r[2]+'">'+r[3]+'</span></div>'}).join('');
+
+/* ---- inventory ---- */
+var cover=[['زيت 1 لتر',4,'#ff6b6b'],['سكر 1 كجم',6,'#ffb020'],['أرز 5 كجم',13,'#10c98d'],['مكرونة 400 جم',21,'#10c98d'],['صلصة 320 جم',47,'#4da3ff']];
+$('#coverChart').innerHTML=cover.map(function(c){
+  return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><span style="flex:0 0 92px;font-size:12px;font-weight:700">'+c[0]+'</span><div class="bar" style="flex:1;margin:0"><i data-w="'+Math.min(c[1]/50*100,100)+'" style="background:'+c[2]+'"></i></div><b style="flex:0 0 52px;font-size:12px;color:'+c[2]+'">'+c[1]+' يوم</b></div>'}).join('');
+function stockRows(id,rows){$(id).innerHTML=rows.map(function(r){
+  return '<div class="item"><div class="ic '+r[3]+'"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg></div><div class="tx"><div class="t1">'+r[0]+'</div><div class="t2">'+r[1]+'</div></div><span class="chip '+r[2]+'">'+r[4]+'</span></div>'}).join('')}
+stockRows('#lowStock',[['زيت 1 لتر','مخزن 1,240 عبوة · فانات 310 · بيع يومي ~390','down','r','4 أيام'],['سكر 1 كجم','مخزن 2,050 كجم · بيع يومي ~340','warn','g','6 أيام'],['لبن بودرة 400 جم','مخزن 480 عبوة · حجوزات مفتوحة 190','warn','g','7 أيام']]);
+stockRows('#fastStock',[['أرز 5 كجم','بيع الأسبوع +18% · مخزون آمن 13 يوم','up','e','+18%'],['مكرونة 400 جم','بيع الأسبوع +11% · هامش 11%','up','e','+11%']]);
+stockRows('#deadStock',[['صلصة 320 جم','47 يوم تغطية · قيمة راكدة 38,000 ج.م','warn','b','راكد'],['خل 1 لتر','62 يوم تغطية · قيمة راكدة 21,500 ج.م','warn','b','راكد']]);
+
+/* ---- forecast ---- */
+var scenarios={cons:{g:2,c:60,conf:'ثقة 78%'},base:{g:8,c:72,conf:'ثقة 84%'},opt:{g:16,c:84,conf:'ثقة 71%'}};
+var actual=[38,41,39,44,42,47,45,43,48,46,50,47,49,48.25];
+function drawForecast(){
+  var g=parseFloat($('#rGrowth').value);
+  var fc=[],lo=[],hi=[],last=actual[actual.length-1];
+  for(var i=1;i<=14;i++){var v=last*Math.pow(1+g/100,i/14)*(1+0.03*Math.sin(i*1.4));fc.push(v);lo.push(v*(1-0.04-i*0.006));hi.push(v*(1+0.04+i*0.006))}
+  var all=actual.concat(fc),W=330,H=170,P=8,max=Math.max.apply(null,hi)*1.12,min=Math.min.apply(null,lo.concat(actual))*0.82;
+  function X(i){return P+i*(W-2*P)/(all.length-1)}
+  function Y(v){return H-24-((v-min)/(max-min))*(H-48)}
+  function path(vals,start){return vals.map(function(v,i){return (i?'L':'M')+X(start+i).toFixed(1)+' '+Y(v).toFixed(1)}).join(' ')}
+  var band=path(hi,14)+' '+lo.slice().reverse().map(function(v,i){return 'L'+X(27-i).toFixed(1)+' '+Y(v).toFixed(1)}).join(' ')+' Z';
+  var splitX=X(13);
+  $('#fcChart').innerHTML='<svg viewBox="0 0 '+W+' '+H+'" width="100%">'+
+    [0.3,0.6,0.9].map(function(f){var y=H-24-f*(H-48);return '<line x1="'+P+'" x2="'+(W-P)+'" y1="'+y+'" y2="'+y+'" stroke="rgba(255,255,255,.07)" stroke-dasharray="3 4"/>'}).join('')+
+    '<path d="'+band+'" fill="rgba(232,182,76,.16)"/>'+
+    '<line x1="'+splitX+'" x2="'+splitX+'" y1="14" y2="'+(H-24)+'" stroke="rgba(255,255,255,.18)" stroke-dasharray="3 4"/>'+
+    '<text x="'+(splitX-4)+'" y="12" fill="#7d95aa" font-size="9.5" text-anchor="end">فعلي</text>'+
+    '<text x="'+(splitX+4)+'" y="12" fill="#e8b64c" font-size="9.5">توقّع</text>'+
+    '<path class="draw" d="'+path(actual,0)+'" fill="none" stroke="#10c98d" stroke-width="2.8" stroke-linecap="round"/>'+
+    '<path class="draw" d="M'+X(13)+' '+Y(last)+' '+path(fc,14).substring(1)+'" fill="none" stroke="#e8b64c" stroke-width="2.8" stroke-dasharray="6 5" stroke-linecap="round"/>'+
+    '<circle cx="'+X(27)+'" cy="'+Y(fc[13])+'" r="4" fill="#e8b64c"/>'+
+    '<text x="'+X(27)+'" y="'+(Y(fc[13])-10)+'" fill="#e8b64c" font-size="11" font-weight="800" text-anchor="end">'+fc[13].toFixed(0)+' ألف/يوم</text>'+
+    '<text x="'+P+'" y="'+(H-6)+'" fill="#7d95aa" font-size="9.5">من 14 يوم</text>'+
+    '<text x="'+(W-P)+'" y="'+(H-6)+'" fill="#7d95aa" font-size="9.5" text-anchor="end">بعد 14 يوم</text></svg>';
+}
+function sliderFill(r){var p=(r.value-r.min)/(r.max-r.min)*100;r.style.setProperty('--p',p+'%')}
+function recompute(){
+  var g=parseFloat($('#rGrowth').value),c=parseFloat($('#rCollect').value),d=parseFloat($('#rDisc').value);
+  $('#oGrowth').textContent=(g>0?'+':'')+g+'%';$('#oCollect').textContent=c+'%';$('#oDisc').textContent=d+'%';
+  ['#rGrowth','#rCollect','#rDisc'].forEach(function(s){sliderFill($(s))});
+  var base30=1240000, sales=base30*(1+g/100)*(1+d*0.012);
+  var cash=sales*0.62 + 126400*(c/100) + sales*0.38*(c/100)*0.55;
+  var margin=18.4 - d*0.92 + g*0.05;
+  $('#outSales').innerHTML=(sales/1000000).toFixed(2)+' <small>مليون</small>';
+  $('#outCash').innerHTML=fmt(cash/1000)+' <small>ألف ج.م</small>';
+  $('#outMargin').innerHTML=margin.toFixed(1)+'<small>%</small>';
+  var v;
+  if(d>=5)v='تنبيه: خصم إضافي '+d+'% بياكل الهامش وينزّله لـ '+margin.toFixed(1)+'% — الزيادة في الحجم ما تعوّضش خسارة الربح إلا لو التحصيل اتحسن معاه.';
+  else if(c<60)v='أكبر فرصة هنا مش المبيعات، دي التحصيل: رفع نسبة التحصيل لـ 80% يجيب كاش أكتر من نمو مبيعات 10% من غير ما يضغط على الإنتاج.';
+  else if(g>=14)v='سيناريو طموح: النمو ده محتاج تأكيد مخزون الزيت والسكر الأول، وإلا الطلبات هتتعلق على نفاد الأصناف.';
+  else v='سيناريو متوازن: كاش داخل متوقع '+fmt(cash/1000)+' ألف ج.م خلال 30 يوم، والهامش ثابت حوالين '+margin.toFixed(1)+'%.';
+  $('#fcVerdict').textContent=v;
+  drawForecast();
+}
+['#rGrowth','#rCollect','#rDisc'].forEach(function(s){$(s).addEventListener('input',recompute)});
+$$('#scenSeg button').forEach(function(b){b.addEventListener('click',function(){
+  $$('#scenSeg button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');
+  var s=scenarios[b.dataset.s];$('#rGrowth').value=s.g;$('#rCollect').value=s.c;$('#rDisc').value=0;
+  $('#fcConf').textContent=s.conf;recompute();
+})});
+recompute();
+(function(){
+  var data=[86,74,63,48],labels=['الأسبوع الجاي','اللي بعده','الأسبوع 3','الأسبوع 4'],max=100,W=330,H=140;
+  var bw=44,gap=(W-data.length*bw)/(data.length+1);
+  $('#cashChart').innerHTML='<svg viewBox="0 0 '+W+' '+H+'" width="100%">'+data.map(function(v,i){
+    var h=v/max*96,x=gap+i*(bw+gap),y=H-24-h;
+    return '<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+h+'" rx="8" fill="rgba(16,201,141,'+(0.95-i*0.18)+')"><animate attributeName="height" from="0" to="'+h+'" dur=".8s" fill="freeze"/><animate attributeName="y" from="'+(H-24)+'" to="'+y+'" dur=".8s" fill="freeze"/></rect>'+
+    '<text x="'+(x+bw/2)+'" y="'+(y-6)+'" fill="#dbe9f3" font-size="11" font-weight="800" text-anchor="middle">'+v+' ألف</text>'+
+    '<text x="'+(x+bw/2)+'" y="'+(H-7)+'" fill="#7d95aa" font-size="9.5" text-anchor="middle">'+labels[i]+'</text>'}).join('')+'</svg>'+
+    '<p class="sub" style="line-height:1.8;margin-top:6px">إجمالي تحصيل متوقع 271 ألف ج.م خلال 4 أسابيع، أغلبه من فواتير حالية ومتأخرات قصيرة الأجل.</p>';
+})();
+stockRows('#stockoutList',[
+ ['زيت 1 لتر','نفاد متوقع: الأحد القادم · بيع يومي 390 عبوة','down','r','4 أيام'],
+ ['سكر 1 كجم','نفاد متوقع: بعد 6 أيام · طلبات محجوزة بتزيد','warn','g','6 أيام'],
+ ['لبن بودرة 400 جم','نفاد متوقع: بعد 7 أيام','warn','g','7 أيام'],
+ ['أرز 5 كجم','آمن · إعادة طلب بعد 8 أيام تكفي','up','e','13 يوم']]);
+
+/* animated bars when visible */
+function animateBars(){$$('.bar i').forEach(function(b){if(b.dataset.w)b.style.width=b.dataset.w+'%'})}
+setTimeout(animateBars,250);
+</script>
+</body>
+</html>
